@@ -1,0 +1,97 @@
+# Scheduled revenue assurance in your own repository: copy to .github/workflows/.
+#
+# Every day it reconciles last month (or the month you pick) and:
+#   - writes the report to the job summary
+#   - opens a GitHub issue when it finds NEW confirmed discrepancies (GitHub emails watchers)
+#   - fails, which GitHub also emails, when the reconciliation itself cannot run
+#   - keeps each finding's status between runs (edit report.json in the cache artifact to mark one resolved)
+#
+# It reads your LIVE billing data, read-only. It runs in your own CI with your own key, and nothing is sent to Kirbege.
+#   - Stripe: create a restricted key (rk_live_...) with Read access to Billing Meters, Invoices and Prices and
+#     nothing else, and save it as the STRIPE_READ_ONLY_KEY secret. Kirbege refuses live secret keys (sk_live_)
+#     and sends only GET requests.
+#   - Metronome: swap --stripe-usage --stripe-invoices for --metronome-usage --metronome-invoices and set
+#     METRONOME_API_TOKEN instead. Ask Metronome support for a read-only token.
+#   - --allow-live-read is the explicit consent to read live data. Remove it to run against test mode.
+#
+# PRIVATE REPOSITORIES ONLY. The job summary, the issue and the cached report contain customer IDs, usage and
+# amounts. Anyone who can read the repository's Actions and issues can read them.
+name: Revenue assurance
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Month to reconcile, YYYY-MM (default: last month)'
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  assure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Period
+        id: period
+        run: |
+          month="${{ inputs.month }}"
+          [ -z "$month" ] && month=$(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m)
+          echo "month=$month" >> "$GITHUB_OUTPUT"
+          echo "start=${month}-01T00:00:00Z" >> "$GITHUB_OUTPUT"
+          echo "end=$(date -u -d "${month}-01 +1 month" +%Y-%m-01)T00:00:00Z" >> "$GITHUB_OUTPUT"
+
+      # Replace with your own export: one row per billable usage event, with the identifier your app sends
+      # to Stripe as "id" (customer, quantity, timestamp, id, optional billable). kirbege.yml's assure.ledger
+      # points at ledger.csv. `npx kirbege ledger check` validates it.
+      - name: Export usage from the application
+        run: ./scripts/export-usage.sh "${{ steps.period.outputs.start }}" "${{ steps.period.outputs.end }}" > ledger.csv
+
+      - name: Restore the previous report
+        uses: actions/cache/restore@v4
+        with:
+          path: report.json
+          key: assure-${{ steps.period.outputs.month }}-${{ github.run_id }}
+          restore-keys: assure-${{ steps.period.outputs.month }}-
+
+      - name: Reconcile
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_READ_ONLY_KEY }}
+        run: |
+          previous=""
+          if [ -f report.json ]; then mv report.json previous.json; previous="--previous previous.json"; fi
+          # Sources, customer mapping and consent live in kirbege.yml (assure: section); see the README.
+          npx --yes kirbege assure --period "${{ steps.period.outputs.month }}" $previous \
+            -o report.json --markdown report.md --fail-on never
+          # With the Kirbege hub: set KIRBEGE_HUB_URL and KIRBEGE_HUB_TOKEN and add --upload. The hub then keeps
+          # history and statuses and sends the alerts, and the cache and issue steps below are not needed.
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the report for the next run
+        uses: actions/cache/save@v4
+        with:
+          path: report.json
+          key: assure-${{ steps.period.outputs.month }}-${{ github.run_id }}
+
+      - name: Alert on new confirmed discrepancies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          new=$(node -e "
+            const fs = require('fs');
+            const r = JSON.parse(fs.readFileSync('report.json', 'utf8'));
+            const first = !fs.existsSync('previous.json');
+            const ids = new Set(first ? r.discrepancies.map((d) => d.id) : r.newSincePrevious);
+            console.log(r.discrepancies.filter((d) => ids.has(d.id) && d.confidence === 'confirmed' && d.status === 'open').length);
+          ")
+          if [ "$new" -gt 0 ]; then
+            gh issue create --title "Revenue assurance: $new new confirmed billing discrepancies (${{ steps.period.outputs.month }})" --body-file report.md
+          fi

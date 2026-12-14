@@ -1,0 +1,10 @@
+# For run-live.sh: a real, local Lago (docker compose) with a billable metric `litellm_tokens` (sum of
+# total_tokens) and a plan charging 0.001 USD per token.
+version: 1
+meter: { eventName: litellm_tokens, profile: lago, unit: tokens }
+plans:
+  tokens:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.001" }
+    lago: { billableMetric: litellm_tokens, plan: tokens }
+assure: { ledger: usage.csv, usage: lago, invoices: lago, allowLiveRead: true, failOn: never }

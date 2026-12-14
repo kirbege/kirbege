@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pricing and event rules, plan import, drift · Kirbege</title>
+  <meta name="description" content="The order a period is priced in, how each provider treats duplicate, late and rejected events, importing plans from a provider and catching price drift.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Pricing and event rules</span></nav>
+      <h1>Pricing and event rules</h1>
+      <p class="lede">Kirbege prices a period with the plans in your config, and treats events the way your provider does. This page gives both sets of rules, and the commands that keep your plans in step with the provider's prices.</p>
+      <!-- on-this-page -->
+
+      <h2 id="pricing">Pricing rules</h2>
+      <p>Each period is priced in this order:</p>
+      <ol>
+        <li><code>maxBillableUnits</code> caps usage. Units above the cap are reported as <code>unitsOverLimit</code> and not billed.</li>
+        <li><code>includedUnits</code> is subtracted. <strong>Tiers measure the billable units left after the allowance.</strong> To have tiers count from total usage, use a $0 first tier instead.</li>
+        <li>The usage price applies to billable units.</li>
+        <li><code>baseFee</code> is added.</li>
+        <li>Each line is rounded to the currency's minor unit on its own (<code>half_up</code> by default, <code>half_even</code> optional).</li>
+        <li><code>minimumCharge</code> adds a top-up line if the subtotal falls short.</li>
+        <li>Credits are applied last. The total never goes below zero.</li>
+      </ol>
+
+      <h3 id="price-types">Price types</h3>
+      <dl class="defs">
+        <div><dt><code>per_unit</code> <small>Fields: <code>unitPrice</code></small></dt><dd>Every unit costs the same.</dd></div>
+        <div><dt><code>package</code> <small>Fields: <code>packageSize</code>, <code>packagePrice</code>, <code>round</code></small></dt><dd>Units are bundled. <code>up</code> bills every started package, <code>down</code> only complete ones.</dd></div>
+        <div><dt><code>graduated</code> <small>Fields: <code>tiers</code></small></dt><dd>Each tier prices only the units inside it.</dd></div>
+        <div><dt><code>volume</code> <small>Fields: <code>tiers</code></small></dt><dd>The tier containing the total prices all units. Bounds are inclusive, so 1,000 units on an <code>upTo: 1000</code> tier stay in it.</dd></div>
+      </dl>
+      <p>Tiers take <code>upTo</code> (increasing, last one <code>inf</code>), <code>unitPrice</code> and an optional <code>flatFee</code>, charged only when billable units are above zero.</p>
+      <div class="callout warn">Volume pricing can make a larger usage cost less: 1,001 units at $0.05 is $50.05, while 1,000 units at $0.10 is $100.00. The starter suite includes this case.</div>
+
+      <h3 id="minor-units">Currencies without cents</h3>
+      <p>Set <code>minorUnitDigits: 0</code> for currencies such as JPY, and <code>3</code> for those counted in thousandths, such as KWD. It must be the scale your billing provider uses for the currency, or every amount is out by 10 or 100 times.</p>
+      <p><code>import --from stripe</code> writes it for you, and <code>drift --from stripe</code> and <code>assure</code> warn when a plan’s scale is not Stripe’s.</p>
+
+      <h2 id="events">Event rules</h2>
+      <p>Events are processed in the order they arrive (<code>receivedAt</code>). Defaults follow Stripe Billing Meters' documented behavior where it is documented. Override any of them on the meter, or for one scenario with <code>scenario.meter</code>.</p>
+      <dl class="defs">
+        <div><dt><code>profile</code> <small>Default: stripe</small></dt><dd><p>Provider defaults.</p>
+          <ul>
+            <li><code>metronome</code>: 34-day dedupe, 34-day backdating, 24 hours of future skew, all-or-nothing batches and 128-character IDs, from Metronome's docs.</li>
+            <li><code>lago</code>: a <code>transaction_id</code> (with its subscription) is never billed twice and batches are all-or-nothing. With Lago's ClickHouse event store the latest copy wins instead, which is not modelled.</li>
+            <li><code>orb</code>: an <code>idempotency_key</code> is never billed twice and events are accepted at most 5 minutes ahead. Set <code>maxEventAgeDays</code> to your account's grace period.</li>
+            <li><code>openmeter</code>: a 24-hour dedupe window and all-or-nothing batches. Self-hosted OpenMeter does not deduplicate by default: set <code>dedupeWindowHours: 0</code>.</li>
+            <li><code>polar</code>: an identifier is never billed twice and batches are all-or-nothing.</li>
+          </ul></dd></div>
+        <div><dt><code>dedupeWindowHours</code> <small>Default: 24</small></dt><dd>A repeated identifier inside the window (inclusive) is dropped. After it, the event counts again. <code>null</code> means forever. Identifiers are account-wide: a second customer reusing one loses that usage.</dd></div>
+        <div><dt><code>maxEventAgeDays</code> <small>Default: 35</small></dt><dd>Events older than this at arrival are rejected.</dd></div>
+        <div><dt><code>maxFutureSkewMinutes</code> <small>Default: 5</small></dt><dd>Events timestamped further ahead than this are rejected.</dd></div>
+        <div><dt><code>lateArrivalGraceSeconds</code> <small>Default: 3600 (stripe)</small></dt><dd>When the period's invoice closes, in seconds after the period ends. Events for the period arriving later are marked late and not billed. Stripe's default finalization grace period is one hour (up to 72 hours in its Billing settings); the other profiles use 0, the safe side: set it to your account's.</dd></div>
+        <div><dt><code>allowNegative</code> <small>Default: true (stripe)</small></dt><dd>Negative quantities, such as reversals, are subtracted. Verified against Stripe test mode. When false, they are rejected.</dd></div>
+        <div><dt><code>integerOnly</code> <small>Default: false</small></dt><dd>Reject quantities with a fractional part.</dd></div>
+        <div><dt><code>batchAtomic</code> <small>Default: false</small></dt><dd>One invalid event (bad timestamp, too old, too far ahead, ID too long) refuses every event with the same <code>batch</code> label. Events in a batch share one <code>receivedAt</code>.</dd></div>
+        <div><dt><code>maxIdLength</code> <small>Default: none</small></dt><dd>Identifiers longer than this are rejected.</dd></div>
+        <div><dt><code>cancelWindowHours</code> <small>Default: 24 (stripe)</small></dt><dd>How long after an event arrives a correction can cancel it. Later corrections are rejected and the usage stays billed; one arriving after the invoice cutoff is <code>late</code>. <code>null</code> (Metronome) means no per-event cancellation. From Stripe's docs; not yet confirmed in test mode.</dd></div>
+        <div><dt><code>metricActiveFrom</code> <small>Default: unset</small></dt><dd>Events arriving before this time are stored but never counted, and a resend with the same ID is a duplicate. Metronome streaming metrics do not backfill.</dd></div>
+        <div><dt><code>aggregation</code> <small>Default: sum</small></dt><dd><code>count</code> ignores quantity; <code>last</code> takes the latest timestamp, then the latest arrival.</dd></div>
+      </dl>
+
+      <h3 id="periods">Periods and timestamps</h3>
+      <ul>
+        <li>Billing periods are <code>[start, end)</code>: an event at exactly <code>end</code> belongs to the next period.</li>
+        <li>Duplicates are detected across periods, since identifiers are global. A rejected event does not reserve its identifier.</li>
+        <li>Timestamps must be real calendar instants: <code>2026-02-29</code> or <code>T24:00</code> is rejected rather than rolled forward.</li>
+        <li>Offsets are compared as instants, so DST and timezones never shift an event between periods.</li>
+      </ul>
+
+      <h3 id="verified">What is confirmed against Stripe</h3>
+      <p>The 24-hour window, 35-day age, 5-minute skew, account-wide identifiers and subtracted negatives are confirmed against Stripe test mode with <code>kirbege stripe probe</code>. The length of the dedupe window and late-arrival handling are not yet confirmed. The <a href="/providers/">provider matrix</a> says the same for every provider.</p>
+
+      <h2 id="import">Import plans</h2>
+      <p>Rather than copying prices by hand, read them from the provider. Every import only reads, and keeps the comments, other plans and scenarios already in the file.</p>
+
+      <h3 id="import-stripe">From Stripe</h3>
+<pre class="code">kirbege import --from stripe --plan api=price_123</pre>
+      <p>Use <code>api=&lt;lookup key&gt;</code> instead of a price ID if you prefer, and add <code>--base-price api=price_...</code> for a flat fee. The command reads the price and its meter, read-only and in test mode, and writes the plan into <code>billing-tests.yml</code>, creating the file if needed.</p>
+      <ul>
+        <li>Settings a Stripe price cannot express are kept: <code>rounding</code>, <code>minimumCharge</code>, <code>maxBillableUnits</code>.</li>
+        <li>A graduated price with a free first tier becomes <code>includedUnits</code>.</li>
+        <li><code>--dry-run</code> prints the result instead.</li>
+      </ul>
+      <p>The file is left holding what Stripe cannot know: what each customer should owe.</p>
+
+      <h3 id="import-other">From Metronome or Lago</h3>
+      <ul>
+        <li><code>kirbege import --from metronome --plan api=&lt;rate card id&gt;:&lt;product id&gt;</code> reads the rate in force (a FLAT rate per unit, a TIERED rate as graduated tiers) and the product's billable metric.</li>
+        <li><code>kirbege import --from lago --plan api=&lt;plan code&gt;[:&lt;billable metric&gt;]</code> reads the plan's subscription fee and its charge (standard, graduated, volume, or package with free units).</li>
+      </ul>
+
+      <h2 id="drift">Pricing drift</h2>
+      <p>Plans in the scenario file are written by hand, so a price edited in the Stripe dashboard leaves every scenario passing against old numbers. To catch it:</p>
+      <ol>
+        <li>Add <code>stripe: { price: price_... }</code> or <code>stripe: { lookupKey: ... }</code> to a plan, and <code>basePrice</code> for the base fee.</li>
+        <li>Run <code>kirbege drift --from stripe billing-tests.yml</code>.</li>
+      </ol>
+      <p>It reads the price and its meter (GET only, test mode), checks currency, metering, the meter's event name, aggregation and payload keys, and compares the usage charge at every tier boundary. Equivalent shapes agree, such as <code>includedUnits: 1000</code> and a $0 first tier. It exits 1 on drift.</p>
+      <p><code>kirbege drift</code> does the same for every provider with a price reader:</p>
+      <ul>
+        <li>Stripe;</li>
+        <li>Metronome: link a plan with <code>metronome: { rateCard, product }</code>. It reads the rate in force now, or at <code>--at</code>. Rates overridden in a Metronome customer's contract are not read.</li>
+        <li>Lago: link a plan with <code>lago: { plan, billableMetric }</code>.</li>
+      </ul>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

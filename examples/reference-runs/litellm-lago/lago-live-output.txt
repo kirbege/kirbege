@@ -1,0 +1,32 @@
+Reading Lago data, read-only.
+Revenue assurance · 2026-12-01 to 2027-01-01 · plan tokens
+Compared: what Lago counted; invoices: quantities, usage prices and base fees.
+Not compared:
+  - Discounts, credits, proration and tax on invoices are not compared with the plan.
+
+2 customers · 5 records · 4500 tokens recorded · 3300 billed
+2 discrepancies: 1 confirmed, 0 potential, 1 to investigate.
+  Confirmed, not billed     1.50 USD
+  To investigate            0.30 USD (not counted above)
+
+Causes, largest first:
+  1. [high] 1 customer was billed for less usage than your records show (bolt): confirmed +1.50 USD
+     → The provider counted less than your records. Without an ID per event, Kirbege cannot say which events: export the identifier you send, or record a test run, to find out.
+  2. [low] 1 customer's total differs and no event explains it (acme): to investigate 0.30 USD
+     → Check that your export and the provider cover the same period, customers and meter, and that IDs match.
+
+── 1 customer was billed for less usage than your records show (bolt) ──
+[high] Confirmed · Missing usage · bolt · not billed 1.50 USD
+  The provider counted 1500 tokens less than the ledger for bolt
+  - ledger usage.csv: bolt: 2200 billable tokens in the period
+  - provider_total Lago litellm_tokens (closed periods as Lago invoiced them): bolt: 700 tokens billed
+  → How to recover: Too late to send it the normal way: Lago has already finalized the invoice for this period, so usage sent now is not billed on it. Bill 1.50 USD by hand, as a one-off charge on the next invoice for bolt.
+  disc_40897c3e687e08ab
+
+── 1 customer's total differs and no event explains it (acme) ──
+[low] Investigate · Unexplained difference · acme · over-billed 0.30 USD
+  300 tokens billed to acme beyond the ledger and no event explains it
+  - ledger usage.csv: acme: 2300 billable tokens in the period
+  - provider_total Lago litellm_tokens (closed periods as Lago invoiced them): acme: 2600 tokens billed
+  → How to recover: Investigate before acting: find out whether your records or the provider are right, then credit or bill the difference.
+  disc_2c2688a1ce97b535

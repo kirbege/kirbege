@@ -1,0 +1,21 @@
+# Quillmark's Kirbege config. `node examples/demo-company/demo.mjs` runs the whole story; this file is what a
+# daily job would use (`kirbege assure -c examples/demo-company/kirbege.yml`).
+version: 1
+meter: { eventName: api_requests, profile: stripe, unit: API requests }
+plans:
+  growth:
+    currency: usd
+    baseFee: "49"
+    includedUnits: 1000
+    usage:
+      type: graduated
+      tiers:
+        - { upTo: 10000, unitPrice: "0.20" }
+        - { upTo: inf, unitPrice: "0.10" }
+assure:
+  ledger: data/ledger.csv
+  period: 2026-01
+  recording: data/recording.jsonl
+  usage: { file: data/provider-usage.csv }
+  invoices: { file: data/invoices.json }
+  failOn: confirmed

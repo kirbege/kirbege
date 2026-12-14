@@ -1,0 +1,4 @@
+version: 1
+meter: { eventName: api_requests, profile: stripe }
+plans:
+  api: { currency: usd, usage: { type: per_unit, unitPrice: "0.05" } }

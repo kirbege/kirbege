@@ -1,0 +1,95 @@
+# Lago, OpenMeter, Polar, Chargebee and 3scale: documentation checks and open questions. Their modelled rules come
+# mostly from a local run or from source (see source.yaml); these jobs watch the documentation for disagreements.
+# Format: README.md in this folder.
+provider: others
+jobs:
+  - id: chargebee-usages
+    kind: doc
+    schedule: monthly
+    urls:
+      - https://apidocs.chargebee.com/docs/api/usages
+    checks:
+      - rule: chargebee.late_events
+        model: null
+        look_for: What happens to usage dated in a period that is already invoiced.
+        expect: Stored but never invoiced unless the invoice is regenerated.
+        contradicted_if: Such usage now goes on the next invoice.
+    last_result: { on: 2026-12-08, status: unchecked }
+
+  - id: polar-ingest-docs
+    kind: doc
+    schedule: monthly
+    urls:
+      - https://polar.sh/docs/api-reference/events/ingest
+    checks:
+      - rule: polar.future_skew
+        model: 5s
+        look_for: A limit on how far in the future an event timestamp may be (the source allows 5 seconds).
+        expect: Not stated; "The timestamp of the event." (as of 2026-12-08).
+        contradicted_if: A documented limit other than 5 seconds.
+      - rule: polar.duplicate_key
+        model: null
+        look_for: What external_id deduplicates, and what happens to a duplicate.
+        expect: '"Your unique identifier for this event. Useful for deduplication ..."; response field "duplicates: Number of duplicate events skipped."'
+        contradicted_if: Duplicates refused with an error, or deduplication on another field.
+      - rule: polar.identifier_scope
+        model: false
+        look_for: Whether external_id is unique per meter or per organization.
+        contradicted_if: Stated as per meter (the model gap would then close).
+    last_result: { on: 2026-12-08, status: supports }
+
+  - id: lago-open-questions
+    kind: search
+    schedule: quarterly
+    sites: [getlago.com, doc.getlago.com]
+    look_for: >-
+      The grace period page is https://getlago.com/docs/guide/invoicing/invoicing-settings/grace-period; correcting
+      events is on https://getlago.com/docs/guide/events/ingesting-usage ("Correcting events").
+    checks:
+      - rule: lago.late_arrival_grace
+        model: 0s
+        look_for: The invoice grace period setting and a default for it (none is stated as of 2026-12-09).
+      - rule: lago.cancel_window
+        model: null
+        look_for: >-
+          Deleting or correcting a single event after it is ingested. As of 2026-12-09: "Use a new `transaction_id` to
+          correct an event" (Postgres store); a new endpoint to delete or change an event would contradict the rule.
+      - rule: lago.max_identifier_length
+        model: null
+        look_for: A maximum length for transaction_id (none in the docs or the code as of 2026-12-09).
+    last_result: { on: 2026-12-09, status: supports, note: no default grace period and no identifier limit stated }
+
+  - id: openmeter-polar-open-questions
+    kind: search
+    schedule: quarterly
+    sites: [openmeter.io, polar.sh]
+    checks:
+      - rule: openmeter.cancel_window
+        model: null
+        look_for: Retracting a single event after ingestion in OpenMeter.
+      - rule: openmeter.max_identifier_length
+        model: null
+        look_for: A maximum length for a CloudEvents id in OpenMeter.
+      - rule: polar.cancel_window
+        model: null
+        look_for: Deleting a single event in Polar after ingestion.
+      - rule: polar.late_arrival_grace
+        model: 0s
+        look_for: When Polar closes a billing period for metered usage, and any grace period.
+      - rule: polar.max_identifier_length
+        model: null
+        look_for: A maximum length for external_id.
+    last_result: { on: 2026-12-08, status: not_mentioned }
+
+  - id: chargebee-threescale-open-questions
+    kind: search
+    schedule: quarterly
+    sites: [apidocs.chargebee.com, chargebee.com, github.com/3scale]
+    checks:
+      - rule: chargebee.duplicate_key
+        model: null
+        look_for: Whether Chargebee deduplicates usage records (a usage_id or idempotency key), and how.
+      - rule: threescale.duplicate_key
+        model: null
+        look_for: Whether 3scale's backend deduplicates reported usage.
+    last_result: { on: 2026-12-08, status: not_mentioned }

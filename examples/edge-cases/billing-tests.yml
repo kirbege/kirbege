@@ -1,0 +1,258 @@
+# Kirbege edge-case suite: the P0 financial-correctness cases that apply at the metering and pricing layer.
+# Every expected value is computed by hand (shown in descriptions), never by Kirbege itself.
+# Run: npx kirbege run examples/edge-cases/billing-tests.yml
+
+version: 1
+
+meter:
+  eventName: api_call
+  profile: stripe            # scenarios below switch to metronome where the provider matters
+
+plans:
+  metered:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.01" }
+
+  tiered:
+    currency: usd
+    baseFee: "10"
+    usage:
+      type: graduated
+      tiers:
+        - { upTo: 1000, unitPrice: "0.01" }
+        - { upTo: 10000, unitPrice: "0.005" }
+        - { upTo: inf, unitPrice: "0.001" }
+
+  half_cent_tiers:
+    currency: usd
+    usage:
+      type: graduated
+      tiers:
+        - { upTo: 1, unitPrice: "0.005" }
+        - { upTo: inf, unitPrice: "0.005" }
+
+  fractional_half_up:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.0125" }
+
+  fractional_half_even:
+    currency: usd
+    rounding: half_even
+    usage: { type: per_unit, unitPrice: "0.0125" }
+
+  micro:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.000001" }
+
+scenarios:
+  # ---------- Duplicates, retries and ambiguous outcomes ----------
+  - name: concurrent identical submissions are billed once
+    description: Two workers send the same event at the same instant. 100 x $0.01 = $1.00.
+    plan: metered
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:01Z" }
+      - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:01Z" }
+    expect:
+      usage: 100
+      total: "1.00"
+      eventStatus: { evt_1: [counted, duplicate] }
+
+  - name: response lost after acceptance, retried 30s later with the same key
+    description: The provider accepted the first send; the app timed out and retried. Billed once.
+    plan: metered
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: evt_1, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: evt_1_retry, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:30Z" }
+    expect:
+      total: "1.00"
+      eventStatus: { evt_1: counted, evt_1_retry: duplicate }
+
+  - name: "Metronome: crash recovery replays after 25 hours and is billed once"
+    description: Metronome deduplicates transaction_id for 34 days (Stripe's 24h window would bill this twice).
+    plan: metered
+    meter: { profile: metronome }
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-06T11:00:00Z" }
+    expect:
+      usage: 100
+      eventStatus: { evt_1: [counted, duplicate] }
+
+  - name: "Metronome: a replay after 35 days is rejected as too old, never double-billed"
+    plan: metered
+    meter: { profile: metronome }
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-02-09T10:00:00Z" }
+    expect:
+      usage: 100
+      eventStatus: { evt_1: [counted, rejected] }
+
+  - name: same idempotency key with a different payload keeps the first accepted payload
+    plan: metered
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: first, idempotencyKey: k1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: second, idempotencyKey: k1, quantity: 999, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:05Z" }
+    expect:
+      usage: 100
+      eventStatus: { first: counted, second: duplicate }
+
+  # ---------- Customer isolation ----------
+  - name: "PITFALL: an identifier reused by another customer drops that customer's usage"
+    description: Identifiers are account-wide. Per-customer sequence IDs (evt_1, evt_2...) collide across customers.
+    plan: metered
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    events:
+      - { id: evt_1, customer: cus_a, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: evt_1, customer: cus_b, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:02Z" }
+    expect:
+      customers:
+        cus_a: { usage: 100, total: "1.00" }
+        cus_b: { usage: 0, total: "0.00" }
+      eventStatus: { evt_1: [counted, duplicate] }
+
+  - name: one customer's duplicates and bad events do not affect another customer on the same meter
+    description: cus_a 100 (dup and invalid dropped) = $1.00; cus_b 7 + 5 = 12 = $0.12.
+    plan: metered
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    events:
+      - { id: a1, customer: cus_a, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: a1, customer: cus_a, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:09Z" }
+      - { id: a2, customer: cus_a, quantity: "x", timestamp: "2026-01-05T10:00:00Z" }
+      - { id: b1, customer: cus_b, quantity: 7, timestamp: "2026-01-06T10:00:00Z" }
+      - { id: b2, customer: cus_b, quantity: 5, timestamp: "2026-01-07T10:00:00Z" }
+    expect:
+      customers:
+        cus_a: { usage: 100, total: "1.00" }
+        cus_b: { usage: 12, total: "0.12" }
+
+  # ---------- Billing-period boundaries ----------
+  - name: offset timestamps are compared as instants at both period edges
+    description: "Counted: 18:59:59-05:00 Jan 31 (=23:59:59Z) and 05:30+05:30 Jan 1 (=00:00Z, exact start). Excluded: 19:00-05:00 Jan 31 (=Feb 1) and 05:29:59.999+05:30 Jan 1 (=Dec 31). 1 + 100 = 101."
+    plan: metered
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: ny_last_second, quantity: 1, timestamp: "2026-01-31T18:59:59-05:00" }
+      - { id: ny_february, quantity: 10, timestamp: "2026-01-31T19:00:00-05:00" }
+      - { id: india_exact_start, quantity: 100, timestamp: "2026-01-01T05:30:00+05:30" }
+      - { id: india_before, quantity: 1000, timestamp: "2026-01-01T05:29:59.999+05:30", receivedAt: "2026-01-01T00:00:00Z" }
+    expect:
+      usage: 101
+      eventStatus: { ny_february: outside_period, india_before: outside_period }
+
+  - name: a local-time month across the DST spring-forward gap
+    description: "New York March 2026 as [00:00-05:00 Mar 1, 00:00-04:00 Apr 1). 01:59:59-05:00 and 03:00-04:00 are one second apart. 1 + 2 + 4 = 7."
+    plan: metered
+    period: { start: "2026-03-01T00:00:00-05:00", end: "2026-04-01T00:00:00-04:00" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: before_gap, quantity: 1, timestamp: "2026-03-08T01:59:59-05:00" }
+      - { id: after_gap, quantity: 2, timestamp: "2026-03-08T03:00:00-04:00" }
+      - { id: month_last_second, quantity: 4, timestamp: "2026-03-31T23:59:59-04:00" }
+      - { id: april, quantity: 8, timestamp: "2026-04-01T00:00:00-04:00" }
+    expect:
+      usage: 7
+      eventStatus: { april: outside_period }
+
+  - name: leap-year February includes Feb 29
+    plan: metered
+    period: { start: "2028-02-01T00:00:00Z", end: "2028-03-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: leap_day, quantity: 5, timestamp: "2028-02-29T23:59:59Z" }
+      - { id: march, quantity: 7, timestamp: "2028-03-01T00:00:00Z" }
+    expect:
+      usage: 5
+      eventStatus: { march: outside_period }
+
+  - name: a non-existent date is rejected, not rolled into March
+    description: 2026 is not a leap year; 2026-02-29 must not become March 1.
+    plan: metered
+    period: { start: "2026-02-01T00:00:00Z", end: "2026-03-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: feb28, quantity: 3, timestamp: "2026-02-28T23:59:59Z" }
+      - { id: feb29, quantity: 9, timestamp: "2026-02-29T12:00:00Z" }
+    expect:
+      usage: 3
+      eventStatus: { feb29: rejected }
+
+  - name: late arrival exactly at the grace cutoff is billed, 1 ms later is not
+    plan: metered
+    meter: { lateArrivalGraceSeconds: 3600 }
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: on_cutoff, quantity: 10, timestamp: "2026-01-31T23:00:00Z", receivedAt: "2026-02-01T01:00:00.000Z" }
+      - { id: after_cutoff, quantity: 20, timestamp: "2026-01-31T23:00:00Z", receivedAt: "2026-02-01T01:00:00.001Z" }
+    expect:
+      usage: 10
+      eventStatus: { on_cutoff: counted, after_cutoff: late }
+
+  # ---------- Pricing and rounding ----------
+  - name: graduated tier edges
+    description: "Base $10. 999 = 10 + 9.99. 1000 = 10 + 10. 1001 = 10 + 10 + 0.005->0.01. 10000 = 10 + 10 + 45. 10001 adds 0.001, which rounds to 0.00 on its own line."
+    plan: tiered
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    events:
+      - { id: e999, customer: c999, quantity: 999, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: e1000, customer: c1000, quantity: 1000, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: e1001, customer: c1001, quantity: 1001, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: e10000, customer: c10000, quantity: 10000, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: e10001, customer: c10001, quantity: 10001, timestamp: "2026-01-05T10:00:00Z" }
+    expect:
+      customers:
+        c999: { total: "19.99" }
+        c1000: { total: "20.00" }
+        c1001: { total: "20.01" }
+        c10000: { total: "65.00" }
+        c10001: { total: "65.00" }
+
+  - name: "VERIFY: per-line rounding bills $0.02 for an exact $0.01"
+    description: Two tier lines of $0.005 each round up separately. Confirm your provider rounds per line before relying on this.
+    plan: half_cent_tiers
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: e1, quantity: 2, timestamp: "2026-01-05T10:00:00Z" }
+    expect: { total: "0.02" }
+
+  - name: fractional usage, half-up rounding
+    description: 1.2 + 1.2 + 1.2 = 3.6 exactly; 3.6 x 0.0125 = 0.045 -> 0.05.
+    plan: fractional_half_up
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: f1, quantity: "1.2", timestamp: "2026-01-05T10:00:00Z" }
+      - { id: f2, quantity: "1.2", timestamp: "2026-01-06T10:00:00Z" }
+      - { id: f3, quantity: "1.2", timestamp: "2026-01-07T10:00:00Z" }
+    expect: { usage: "3.6", total: "0.05" }
+
+  - name: fractional usage, half-even rounding
+    description: Same 0.045, rounded to even -> 0.04.
+    plan: fractional_half_even
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: f1, quantity: "3.6", timestamp: "2026-01-05T10:00:00Z" }
+    expect: { total: "0.04" }
+
+  - name: extremely large usage stays exact
+    description: 123,456,789,012,345 x $0.000001 = $123,456,789.012345 -> 123456789.01.
+    plan: micro
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: big, quantity: "123456789012345", timestamp: "2026-01-05T10:00:00Z" }
+    expect: { total: "123456789.01" }

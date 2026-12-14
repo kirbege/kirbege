@@ -1,0 +1,10 @@
+# The tutorial's full price list (BILLABLE_PRICES in its config.py): one billable metric, priced per image_type.
+version: 1
+meter: { eventName: image_generation, profile: metronome, aggregation: count }
+plans:
+  standard: { currency: usd, usage: { type: per_unit, unitPrice: "0.02" } }
+  high_res: { currency: usd, usage: { type: per_unit, unitPrice: "0.05" } }
+  ultra:    { currency: usd, usage: { type: per_unit, unitPrice: "0.10" } }
+dimension:
+  key: image_type
+  plans: { standard: standard, high-res: high_res, ultra: ultra }

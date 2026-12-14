@@ -1,0 +1,120 @@
+# Out-of-order delivery, backfills and corrections on Stripe Billing Meters.
+# Stripe facts used here: identifiers account-wide, first arrival kept, 35-day age limit (all verified in test
+# mode); cancellations within 24 hours of receipt (from Stripe's docs, not yet verified in test mode).
+# Run: npx kirbege run examples/backfill-and-corrections/billing-tests.yml
+
+version: 1
+
+meter:
+  eventName: api_requests
+  profile: stripe
+
+plans:
+  api:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.10" }
+
+scenarios:
+  # --- Out-of-order delivery -------------------------------------------------------------------------
+  - name: "out of order: the copy that ARRIVES first is kept, not the one sent first"
+    description: >
+      The app sends 10 units, then resends the same identifier with a corrected 12, expecting it to replace
+      the first. The first send sat in a queue for an hour, so the correction arrived first and was kept;
+      the original 10 was then dropped as a duplicate. A resend never replaces usage: cancel and resend instead.
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: sent-first, idempotencyKey: req_1, quantity: 10, timestamp: "2026-01-10T09:00:00Z", receivedAt: "2026-01-10T10:00:00Z" }
+      - { id: sent-second, idempotencyKey: req_1, quantity: 12, timestamp: "2026-01-10T09:00:00Z", receivedAt: "2026-01-10T09:01:00Z" }
+    expect:
+      usage: 12
+      eventStatus: { sent-first: duplicate, sent-second: counted }
+
+  - name: "out of order: a gauge (last) uses the latest timestamp, not the latest arrival"
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    meter: { aggregation: last }
+    defaults: { customer: cus_a }
+    events:
+      - { id: seats-jan-20, quantity: 8, timestamp: "2026-01-20T00:00:00Z", receivedAt: "2026-01-20T00:00:05Z" }
+      - { id: seats-jan-15, quantity: 5, timestamp: "2026-01-15T00:00:00Z", receivedAt: "2026-01-21T00:00:00Z" }
+    expect: { usage: 8 }
+
+  # --- Backfills --------------------------------------------------------------------------------------
+  - name: "backfill: events up to 35 days old are accepted, older ones are rejected"
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-03-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: day-34, quantity: 5, timestamp: "2026-01-05T00:00:00Z", receivedAt: "2026-02-08T00:00:00Z" }
+      - { id: day-36, quantity: 7, timestamp: "2026-01-03T00:00:00Z", receivedAt: "2026-02-08T00:00:00Z" }
+    expect:
+      usage: 5
+      eventStatus: { day-34: counted, day-36: rejected }
+
+  - name: "backfill: usage for a closed period misses that invoice"
+    description: The invoice is finalized an hour after the period ends; January usage backfilled on February 3 is not billed in January.
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    meter: { lateArrivalGraceSeconds: 3600 }
+    defaults: { customer: cus_a }
+    events:
+      - { id: on-time, quantity: 4, timestamp: "2026-01-31T23:00:00Z", receivedAt: "2026-01-31T23:00:02Z" }
+      - { id: backfilled, quantity: 6, timestamp: "2026-01-20T00:00:00Z", receivedAt: "2026-02-03T00:00:00Z" }
+    expect:
+      usage: 4
+      eventStatus: { backfilled: late }
+
+  - name: "backfill: re-running a backfill within 24 hours is deduplicated"
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: run-1, idempotencyKey: backfill_cus_a_2026-01-12, quantity: 9, timestamp: "2026-01-12T00:00:00Z", receivedAt: "2026-01-14T08:00:00Z" }
+      - { id: run-2, idempotencyKey: backfill_cus_a_2026-01-12, quantity: 9, timestamp: "2026-01-12T00:00:00Z", receivedAt: "2026-01-14T20:00:00Z" }
+    expect: { usage: 9, events: { duplicate: 1 } }
+
+  - name: "PITFALL backfill: re-running it after 24 hours bills it again"
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: run-1, idempotencyKey: backfill_cus_a_2026-01-12, quantity: 9, timestamp: "2026-01-12T00:00:00Z", receivedAt: "2026-01-14T08:00:00Z" }
+      - { id: run-2, idempotencyKey: backfill_cus_a_2026-01-12, quantity: 9, timestamp: "2026-01-12T00:00:00Z", receivedAt: "2026-01-15T09:00:00Z" }
+    expect: { usage: 18, events: { counted: 2 } }
+
+  # --- Corrections ------------------------------------------------------------------------------------
+  - name: "correction: cancel the wrong event and resend under a new identifier"
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: wrong, idempotencyKey: req_7, quantity: 100, timestamp: "2026-01-10T09:00:00Z" }
+      - { id: cancel-wrong, cancels: req_7, timestamp: "2026-01-10T12:00:00Z" }
+      - { id: fixed, idempotencyKey: req_7_v2, quantity: 10, timestamp: "2026-01-10T09:00:00Z", receivedAt: "2026-01-10T12:00:01Z" }
+    expect:
+      usage: 10
+      eventStatus: { wrong: cancelled, cancel-wrong: adjustment, fixed: counted }
+
+  - name: "correction: a cancellation more than 24 hours later is refused and the usage stays billed"
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: wrong, idempotencyKey: req_7, quantity: 100, timestamp: "2026-01-10T09:00:00Z" }
+      - { id: cancel-wrong, cancels: req_7, timestamp: "2026-01-11T10:00:00Z" }
+    expect:
+      usage: 100
+      eventStatus: { wrong: counted, cancel-wrong: rejected }
+
+  - name: "correction: cancelling after the invoice closed cannot change it"
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: wrong, idempotencyKey: req_9, quantity: 50, timestamp: "2026-01-31T22:00:00Z" }
+      - { id: cancel-wrong, cancels: req_9, timestamp: "2026-02-01T08:00:00Z" }
+    expect:
+      usage: 50
+      eventStatus: { wrong: counted, cancel-wrong: late }

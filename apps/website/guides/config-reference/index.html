@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kirbege.yml config reference · Kirbege</title>
+  <meta name="description" content="Every setting in kirbege.yml: the meter, plans and prices, pricing dimensions, and the assure section.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Reference</span></nav>
+      <h1>Config reference</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
+
+      <p class="lede">One file, <code>kirbege.yml</code>, describes your meter, your prices and how to run a reconciliation. <code>npx kirbege init</code> writes a starting point; this page lists everything it can hold.</p>
+      <!-- on-this-page -->
+
+      <h2 id="example">A complete example</h2>
+<pre class="code">version: 1
+
+meter:
+  eventName: llm_tokens        # Stripe event_name / Metronome event_type
+  profile: stripe              # stripe, metronome, lago, orb, openmeter or polar: the provider&#x27;s rules
+  unit: tokens                 # the word reports use
+  aggregation: sum             # sum, count or last
+
+plans:
+  pro:
+    currency: usd
+    baseFee: &quot;99&quot;              # a flat monthly fee
+    includedUnits: 1000000     # free allowance per period
+    minimumCharge: &quot;150&quot;       # optional: bill at least this much
+    usage:
+      type: graduated          # per_unit, package, graduated or volume
+      tiers:
+        - { upTo: 10000000, unitPrice: &quot;0.00002&quot; }
+        - { upTo: inf, unitPrice: &quot;0.000015&quot; }
+    stripe: { price: price_1QxProTokens, basePrice: price_1QxProBase }
+  pro-gpt-large:
+    currency: usd
+    usage: { type: per_unit, unitPrice: &quot;0.00006&quot; }
+
+dimension:                     # optional: price per model
+  key: model
+  plans: { small: pro, large: pro-gpt-large }
+
+assure:
+  ledger: usage.csv
+  period: last-month
+  plan: pro
+  recording: logs/usage-{month}.jsonl
+  usage: stripe
+  invoices: stripe
+  customers: { stripeMetadata: account_id }
+  allowLiveRead: true
+  failOn: confirmed
+  criticalAmount: 500
+  upload: true
+  output: report.json
+  markdown: report.md
+</pre>
+      <p>Paths are relative to the config file. Any <code>assure</code> setting can be overridden on the command line (<code>--period 2026-01</code>, <code>--fail-on never</code>, …).</p>
+
+      <h2 id="meter">meter</h2>
+      <p>What you send to the provider, and the rules it applies. <code>profile</code> fills in the provider’s documented rules; only override them if your account differs.</p>
+      <div class="table-scroll"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><code>eventName</code></td><td>Required. The meter event name (Stripe <code>event_name</code>, Metronome <code>event_type</code>). <code>import --from stripe</code> fills it in.</td></tr><tr><td><code>profile</code></td><td><code>stripe</code> (default), <code>metronome</code>, <code>lago</code>, <code>orb</code>, <code>openmeter</code> or <code>polar</code>.</td></tr><tr><td><code>unit</code></td><td>The word for what you meter, used in every sentence of the report: <code>tokens</code>, <code>GPU-hours</code>. Default <code>units</code>.</td></tr><tr><td><code>aggregation</code></td><td><code>sum</code> (default), <code>count</code> or <code>last</code>, as on your meter.</td></tr><tr><td><code>maxEventAgeDays</code></td><td>How old an event may be when it arrives. Stripe 35, Metronome 34.</td></tr><tr><td><code>dedupeWindowHours</code></td><td>How long an identifier is remembered for deduplication. Stripe 24, Metronome 816 (34 days), OpenMeter 24; Lago, Orb and Polar <code>null</code> (forever). <code>0</code> means the provider doesn’t deduplicate: self-hosted OpenMeter’s default.</td></tr><tr><td><code>cancelWindowHours</code></td><td>How long after arrival a duplicate can still be cancelled. Stripe 24.</td></tr><tr><td><code>lateArrivalGraceSeconds</code></td><td>How long after the period ends usage is still billed for it: when the invoice closes. Stripe 3600 (its default one-hour finalization grace period; up to 72 hours in Billing settings). Others 0, which assumes the invoice closes when the period ends, the safe side: set it to your account’s grace period.</td></tr><tr><td><code>maxFutureSkewMinutes</code></td><td>How far in the future a timestamp may be. Stripe 5, Metronome 1440.</td></tr><tr><td><code>allowNegative, integerOnly</code></td><td>Whether negative or fractional quantities are accepted. Stripe accepts negatives.</td></tr><tr><td><code>batchAtomic, maxIdLength</code></td><td>Metronome: one bad event refuses its whole request; identifiers up to 128 characters.</td></tr></tbody></table></div>
+
+      <h2 id="plans">plans</h2>
+      <p>Your prices. Amounts are strings in major units (<code>"0.20"</code> is 20 cents) and are calculated exactly, never with floating point. Plans can be imported from Stripe: <code>npx kirbege import --from stripe --plan pro=price_...</code>.</p>
+      <div class="table-scroll"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><code>currency</code></td><td>Required. <code>usd</code>, <code>eur</code>, …</td></tr><tr><td><code>usage</code></td><td>Required. The usage price; see the four types below.</td></tr><tr><td><code>baseFee</code></td><td>A flat fee per period.</td></tr><tr><td><code>includedUnits</code></td><td>A free allowance per period, used before the usage price applies.</td></tr><tr><td><code>maxBillableUnits</code></td><td>A cap: units above it are free.</td></tr><tr><td><code>minimumCharge</code></td><td>The plan bills at least this much per period.</td></tr><tr><td><code>minorUnitDigits, rounding</code></td><td>Override the currency’s decimals or the rounding (<code>half_up</code>, <code>half_even</code>).</td></tr><tr><td><code>stripe</code></td><td><code>price</code> or <code>lookupKey</code> (the metered price) and optional <code>basePrice</code>: links the plan to Stripe, for reading usage and invoices and for <code>drift --from stripe</code>.</td></tr><tr><td><code>lago, orb, openmeter, polar, chargebee</code></td><td>Where the plan’s usage is counted: <code>lago: { billableMetric: code }</code>, <code>orb: { billableMetric: id }</code>, <code>openmeter: { meter: slug }</code>, <code>polar: { meter: id, price: id }</code>, <code>chargebee: { itemPrice: id }</code>.</td></tr><tr><td><code>metronome</code></td><td><code>billableMetric</code> and <code>product</code> IDs: where to read usage, and which invoice lines are this plan’s.</td></tr></tbody></table></div>
+      <h3 id="usage-types">Usage price types</h3>
+<pre class="code"><span class="c"># a price per unit</span>
+usage: { type: per_unit, unitPrice: "0.002" }
+
+<span class="c"># a price per package of units, rounded up (or down)</span>
+usage: { type: package, packageSize: 1000, packagePrice: "1.50", round: up }
+
+<span class="c"># graduated: each tier's units at that tier's price</span>
+usage:
+  type: graduated
+  tiers:
+    - { upTo: 10000, unitPrice: "0.20" }
+    - { upTo: inf, unitPrice: "0.10", flatFee: "5" }
+
+<span class="c"># volume: all units at the price of the tier the total lands in</span>
+usage:
+  type: volume
+  tiers:
+    - { upTo: 10000, unitPrice: "0.20" }
+    - { upTo: inf, unitPrice: "0.10" }</pre>
+
+      <h2 id="dimension">dimension</h2>
+      <p>When one meter is priced differently per value of a field, such as per model or image size, each value gets its own plan:</p>
+<pre class="code">dimension:
+  key: model                 <span class="c"># a column in your export, and a property or payload key in what you send</span>
+  plans: { small: pro, large: pro-gpt-large }</pre>
+      <p>Each value is reconciled with its own plan, and findings name the value. With Stripe, where each price usually has its own meter, use <code>key: event_name</code>.</p>
+      <p><b>Several meters</b> (input tokens, output tokens, requests): <code>key: event_name</code>, with one plan per event name, each linked to its own Stripe price or Metronome billable metric. Your export needs an <code>event_name</code> column. With Metronome, each event type’s quantity is read from its own metric.</p>
+
+      <h2 id="pricechanges">priceChanges</h2>
+      <p>A price that changes during a period: from each <code>from</code> (midnight UTC), usage is priced with <code>plan</code>. Usage is split by event time, and each part is priced on its own, as Metronome bills a rate change.</p>
+<pre class="code">priceChanges:
+  - { from: "2026-12-15T00:00:00Z", plan: growth_2027 }</pre>
+      <p>Supported with Stripe, Metronome and files. For another provider, run each part with <code>--start</code> and <code>--end</code>. What Stripe does with usage that arrives after a change is in <a href="/docs/reconcile/#price-changes">A price change during a period</a>.</p>
+
+      <h2 id="ledgercolumns">ledgerColumns</h2>
+      <p>How each field is read from your usage export, when its columns have other names or need adding up. Fields you leave out are found by their usual names. <a href="/guides/export-your-usage/#map">Export your usage</a> explains the expressions.</p>
+<pre class="code"><span class="k">ledgerColumns:</span>
+  <span class="k">customer:</span> tenant_uuid                    <span class="c"># or payload.account, a field inside a JSON column</span>
+  <span class="k">quantity:</span> input_tokens + output_tokens   <span class="c"># exact decimal arithmetic: + - * /</span>
+  <span class="k">timestamp:</span> ms(event_ts)                  <span class="c"># or seconds(col), or a time column</span>
+  <span class="k">id:</span> '"req_" + request_id'
+  <span class="k">billable:</span> not(is_internal)
+  <span class="k">name:</span> company_name                      <span class="c"># shown in reports</span></pre>
+      <p>Read by <code>assure</code>, <code>ledger check</code> and <code>reconcile</code>. <code>kirbege ledger sql</code> writes your database’s export query from it.</p>
+
+      <h2 id="assure">assure</h2>
+      <p>How <code>kirbege assure</code> runs, so a scheduled job needs no flags.</p>
+      <div class="table-scroll"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><code>ledger</code></td><td>Your usage export. <a href="/guides/export-your-usage/">Export your usage</a>.</td></tr><tr><td><code>period</code></td><td><code>closing</code> (the month whose invoice closes next: last month until its invoice closes, then this month), <code>last-month</code>, <code>this-month</code>, <code>yesterday</code>, <code>today</code>, <code>2026-01</code>, <code>2026-01-15</code> or <code>2026-01-01..2026-02-01</code>. Always UTC.</td></tr><tr><td><code>plan</code></td><td>Which plan to price with when there are several.</td></tr><tr><td><code>customerPlans</code></td><td>A CSV of <code>customer,plan</code> when customers are on different plans. With Stripe invoices, plans are otherwise read from each customer’s price.</td></tr><tr><td><code>customerTerms</code></td><td>A CSV of <code>customer,discount_percent</code>: each customer’s agreed discount, checked against the invoices’ discount lines. A difference is potential.</td></tr><tr><td><code>usage</code></td><td>What the provider counted: <code>stripe</code>, <code>metronome</code>, <code>lago</code>, <code>orb</code>, <code>openmeter</code>, <code>polar</code>, <code>chargebee</code>, or <code>{ file: provider-usage.csv }</code>.</td></tr><tr><td><code>invoices</code></td><td>The invoices: any of the same providers, or <code>{ file: invoices.json }</code>. Leave it out to compare usage only.</td></tr><tr><td><code>recording</code></td><td>What your app sent: a <a href="/guides/production-send-log/">send log</a> or a test recording. <code>{month}</code> becomes the period’s month (in <code>ledger</code> too).</td></tr><tr><td><code>recordingSession</code></td><td>The session to read, when the recording holds several (the recorder starts one at each reset). Write it in quotes: <code>"2"</code>.</td></tr><tr><td><code>stripeMeterErrors</code></td><td><code>stripe</code> to read Stripe’s meter error reports from the API (GET only, by meter), or the reports saved as JSON or JSON Lines (the fetched <code>v1.billing.meter.error_report_triggered</code> events), or a CSV export of Stripe’s invalid-events table with <code>identifier</code> and <code>error_code</code> columns. Events in the send log that Stripe reported become confirmed findings with Stripe’s reason. Error reports carry samples only; the CSV export has every event. <a href="/guides/stripe-rejected-events/">Find usage Stripe refused</a>.</td></tr><tr><td><code>customers</code></td><td><code>{ stripeMetadata: account_id }</code> or <code>{ file: customers.csv }</code>. <a href="/guides/map-customer-ids/">Map your customer IDs</a>.</td></tr><tr><td><code>allowLiveRead</code></td><td>Your consent to read live (production) data. Read-only: Kirbege never writes to a live account.</td></tr><tr><td><code>currency</code></td><td>One currency per run, when customers are on plans in several: <code>usd</code>. Customers on other currencies are listed as left out.</td></tr><tr><td><code>failOn</code></td><td>Exit 1 when an open finding is at least this certain: <code>confirmed</code>, <code>potential</code> (default), <code>investigate</code>, <code>never</code>.</td></tr><tr><td><code>tolerance</code></td><td>Per-customer difference in units treated as equal. Default 0.</td></tr><tr><td><code>criticalAmount</code></td><td>Confirmed findings at or above this amount are critical. Default 100.</td></tr><tr><td><code>upload, hubUrl</code></td><td>Send the report to the hub (needs <code>KIRBEGE_HUB_TOKEN</code>). See <a href="/guides/run-it-every-day/#hub">Run it every day</a>.</td></tr><tr><td><code>output, markdown</code></td><td>Also write the report as JSON or Markdown.</td></tr><tr><td><code>evidence</code></td><td>A folder for evidence packs: per customer, usage recorded, sent, counted and invoiced, and a CSV of every event. One customer per file, ready to share with them.</td></tr><tr><td><code>credits</code></td><td>A CSV of <code>customer,balance</code> (and optionally <code>expires_at</code>): prepaid credit at the start of the period, checked against the invoices’ credit lines. Differences are potential.</td></tr><tr><td><code>corrections</code></td><td>A folder for the corrections pack: events to send again, duplicates to cancel and charges to bill by hand, for the confirmed findings. Nothing is sent. See <a href="/guides/how-discrepancies-work/#recover">How to recover</a>.</td></tr><tr><td><code>previous</code></td><td>An earlier report, often the last run’s <code>output</code>: statuses set on its findings (resolved, ignored) carry forward.</td></tr><tr><td><code>meter, metronomeMetric</code></td><td>The Stripe meter or Metronome metric to read, when the plan’s links don’t say.</td></tr><tr><td><code>customerKey, valueKey, quantityProperty</code></td><td>Payload names, when your meter uses others than <code>stripe_customer_id</code> and <code>value</code>.</td></tr></tbody></table></div>
+
+      <h2 id="secrets">Keys never go in the file</h2>
+      <p>Keys and tokens come from the environment only: <code>STRIPE_SECRET_KEY</code>, <code>METRONOME_API_TOKEN</code>, <code>LAGO_API_KEY</code>, <code>ORB_API_KEY</code>, <code>OPENMETER_API_KEY</code>, <code>POLAR_ACCESS_TOKEN</code>, <code>CHARGEBEE_API_KEY</code> with <code>CHARGEBEE_SITE</code>, and <code>KIRBEGE_HUB_TOKEN</code>. The config is safe to commit.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/run-it-every-day/">Next: Run it every day →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

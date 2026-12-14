@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vulnerability disclosure policy · Kirbege</title>
+  <meta name="description" content="How to report a security problem in Kirbege privately, what we most want to hear about, how we respond, and how the code is checked.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">Security</span>
+      <h1>Vulnerability disclosure policy</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">If you find a security problem in Kirbege, please tell us privately first, and give us the chance to fix it before it is published. This page is the website copy of <a href="https://github.com/Kirbege/kirbege/blob/main/SECURITY.md">SECURITY.md</a> in the repository.</p>
+      <!-- on-this-page -->
+
+      <h2 id="report">How to report</h2>
+      <ul>
+        <li>On GitHub: the repository’s <strong>Security</strong> tab, <a href="https://github.com/Kirbege/kirbege/security/advisories/new">Report a vulnerability</a>. Only the maintainers see it.</li>
+        <li>Or by email: <a href="mailto:support@kirbege.com">support@kirbege.com</a>.</li>
+      </ul>
+      <p>Never in a public issue. Our contact details are also in <a href="/.well-known/security.txt">security.txt</a>.</p>
+
+      <h2 id="priorities">What we most want to hear about</h2>
+      <ul>
+        <li>Any way Kirbege could send a write request to a live billing account.</li>
+        <li>A key, token or secret appearing in logs, reports or the hub’s database in plaintext.</li>
+        <li>The hub’s “Connect Stripe” flow accepting a state another user started, a reused or expired state, or a redirect anywhere but the hub’s own page.</li>
+        <li><code>kirbege ledger export</code> writing to a database, or a link on the hub sending someone off-site.</li>
+        <li>One hub organization seeing another’s data.</li>
+      </ul>
+
+      <h2 id="process">What happens next</h2>
+      <ol>
+        <li>We confirm we received it, within a week, and ask anything we need to reproduce it.</li>
+        <li>We assess severity and tell you our assessment and plan. Anything that could expose a customer’s data or credentials, or write to a billing account, comes before other work.</li>
+        <li>We fix it, release, and tell affected hosted customers where the law or our agreements require it.</li>
+        <li>We agree a disclosure date with you, normally once a fix is released. You get credit in the release notes if you want it.</li>
+      </ol>
+
+      <h2 id="good-faith">Testing in good faith</h2>
+      <p>Research within these limits is welcome, and we will not pursue legal action against it or ask others to:</p>
+      <ul>
+        <li>test against your own installation, or your own organization on the hosted hub, never another customer’s data;</li>
+        <li>do not degrade the service (no load or denial-of-service testing), and do not use social engineering;</li>
+        <li>if you reach data that is not yours, stop, do not keep or share it, and tell us.</li>
+      </ul>
+      <p>This is our commitment as the project. It cannot authorize testing of third parties’ systems (billing providers, hosting providers and others), and it does not override laws that apply to you. The wording of this section is still to be confirmed by counsel.</p>
+
+      <h2 id="checks">How the code is checked</h2>
+      <p>Free, open-source tools run in the maintainers’ CI:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">What</th><th scope="col">Tool</th><th scope="col">When</th></tr></thead>
+          <tbody>
+            <tr><td>Secrets in commits</td><td>gitleaks</td><td>Every pipeline; the whole history weekly</td></tr>
+            <tr><td>Code patterns (injection, weak crypto, risky Node APIs)</td><td>Semgrep</td><td>Every pipeline</td></tr>
+            <tr><td>Known vulnerabilities in what ships</td><td><code>npm audit --omit=dev</code> (blocking)</td><td>Every pipeline</td></tr>
+            <tr><td>Known vulnerabilities in every dependency</td><td>osv-scanner (reported)</td><td>Every pipeline</td></tr>
+            <tr><td>The hub’s container image</td><td>Trivy (fails on fixable high or critical)</td><td>Hub changes, weekly</td></tr>
+            <tr><td>The running hub, from outside</td><td>OWASP ZAP baseline (passive)</td><td>Weekly</td></tr>
+            <tr><td>Dependency updates</td><td>Renovate; new releases wait 7 days, security fixes do not</td><td>Weekly</td></tr>
+            <tr><td>Each release</td><td>The scanners above on the exact packages, a security review signed off by a maintainer, and a check that npm serves the same signed packages</td><td>Before and after publishing</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>What Kirbege reads, stores and never does is on <a href="/trust/">Security and privacy</a>.</p>
+      <nav class="guide-next" aria-label="More"><a href="/trust/">Security and privacy</a><a href="/support/">Contact and support →</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/" aria-current="page">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,50 @@
+{
+  "name": "@kirbege/pricing-engine",
+  "version": "0.2.0",
+  "description": "Deterministic usage-based pricing calculator (graduated, volume, package, allowances, minimums, credits).",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kirbege/kirbege.git",
+    "directory": "packages/pricing-engine"
+  },
+  "homepage": "https://github.com/Kirbege/kirbege/tree/main/packages/pricing-engine#readme",
+  "bugs": {
+    "url": "https://github.com/Kirbege/kirbege/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "billing",
+    "usage-based-billing",
+    "metered-billing",
+    "stripe",
+    "metronome",
+    "revenue-assurance",
+    "reconciliation"
+  ]
+}

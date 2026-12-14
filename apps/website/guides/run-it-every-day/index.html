@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Daily billing reconciliation in CI · Kirbege</title>
+  <meta name="description" content="Schedule revenue assurance in GitHub Actions, GitLab CI or cron, and get alerts through the Kirbege hub.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Run it</span></nav>
+      <h1>Run it every day</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+
+      <p class="lede">A daily run catches a problem while it can still be fixed the cheap way: resent before the invoice closes, cancelled within Stripe’s 24 hours. Once a month, it’s an invoice item and an awkward email.</p>
+
+      <h2 id="what">What a daily run does</h2>
+      <ol>
+        <li>Exports your usage for the current month so far (or last month, early in the month).</li>
+        <li>Runs <code>npx kirbege assure</code>, which reads what the provider counted and invoiced, read-only.</li>
+        <li>Tells someone when there is something new: through the hub, an issue, or your CI’s failure email.</li>
+      </ol>
+      <p>Use <code>period: closing</code>: the month whose invoice closes next. It is last month until the provider closes last month’s invoice (Stripe: one hour after the month ends, by default), then this month. Problems are caught while usage can still be sent the normal way, and nobody has to switch the period at the start of a month.</p>
+      <h3 id="close">Around the close</h3>
+      <p>Most lost usage is found too late: after the invoice is finalized, when it can only be billed by hand. Usage sent in the grace period is still billed, so run more often around the month’s end, for example every 15 minutes from 23:00 on the last day until the invoice closes:</p>
+<pre class="code"><span class="c"># the daily run, plus every 15 minutes around midnight UTC; "closing" picks the right month</span>
+schedule:
+  - cron: '0 6 * * *'
+  - cron: '*/15 23 28-31 * *'
+  - cron: '*/15 0 1 * *'</pre>
+      <p>Each report says when the invoice closes, what can still be fixed before then (events to send, duplicates to cancel, with deadlines), which events aren’t in the send log yet, and how long events take to reach the provider.</p>
+      <p>With the hub, each finding that can still be fixed is emailed once, with its deadline, and the overview shows a banner until the invoice closes. <code>--corrections out/</code> writes the events to send as files; Kirbege sends nothing itself.</p>
+
+      <h2 id="github">GitHub Actions</h2>
+      <p>Save as <code>.github/workflows/revenue-assurance.yml</code> in a <strong>private</strong> repository, and add the secrets it names.</p>
+<pre class="code">name: Revenue assurance
+on:
+  schedule: [{ cron: '0 6 * * *' }]      <span class="c"># 06:00 UTC daily</span>
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  assure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Export usage
+        run: ./scripts/export-usage.sh &gt; usage.csv     <span class="c"># your export</span>
+        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
+      - name: Reconcile
+        run: npx --yes kirbege assure --period closing --upload --fail-on never
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_READ_ONLY_KEY }}   <span class="c"># rk_live_...</span>
+          KIRBEGE_HUB_URL: ${{ vars.KIRBEGE_HUB_URL }}
+          KIRBEGE_HUB_TOKEN: ${{ secrets.KIRBEGE_HUB_TOKEN }}</pre>
+      <p>No hub? Drop <code>--upload</code> and use <code>--fail-on confirmed</code>: the job fails, and GitHub emails you, when there is a confirmed finding. For a version that opens an issue for each new finding and keeps statuses between runs without the hub, copy <code>examples/revenue-assurance/scheduled-reconciliation.yml</code> from the Kirbege repository.</p>
+
+      <h2 id="gitlab">GitLab CI</h2>
+      <p>Add a job, then create a pipeline schedule (Build → Pipeline schedules) and the variables as masked CI/CD variables.</p>
+<pre class="code">revenue-assurance:
+  image: node:22
+  rules: [{ if: '$CI_PIPELINE_SOURCE == "schedule"' }]
+  script:
+    - ./scripts/export-usage.sh &gt; usage.csv
+    - npx --yes kirbege assure --period closing --upload --fail-on never</pre>
+
+      <h2 id="cron">cron on a server</h2>
+<pre class="code"><span class="c"># /etc/cron.d/kirbege: 06:00 UTC daily</span>
+0 6 * * * app cd /srv/kirbege &amp;&amp; . ./env &amp;&amp; ./export-usage.sh &gt; usage.csv &amp;&amp; npx --yes kirbege assure --period closing --upload --fail-on never &gt;&gt; assure.log 2&gt;&amp;1</pre>
+      <p>Keep keys in <code>env</code>, readable only by that user (<code>chmod 600</code>).</p>
+
+      <h2 id="hub">With the hub</h2>
+      <p>The hub keeps every run, tracks each finding’s status, and tells the right people:</p>
+      <ul>
+        <li><strong>Alerts</strong> by email or Slack when new confirmed findings appear, when a finding can still be fixed before the invoice closes, when a run fails or doesn’t arrive.</li>
+        <li><strong>A weekly digest</strong> on Monday morning: new findings, what’s open, what was recovered, deadlines this week.</li>
+        <li><strong>Statuses</strong>: move a finding from New through Acknowledged, Investigating and Correction prepared to Recovered (with how much), Accepted risk or False positive, and the next run keeps it.</li>
+        <li><strong>Customer pages and a trend</strong> of revenue found against revenue recovered.</li>
+      </ul>
+      <p>To connect: create a project, open <b>Connect</b>, create a token, and set <code>KIRBEGE_HUB_URL</code> and <code>KIRBEGE_HUB_TOKEN</code> where the job runs. Only the report is uploaded: never your keys, and never your usage file (evidence packs, which hold one customer's events each, only with <code>--upload-evidence</code>). The hub is free to run yourself; the hosted one is the paid plan.</p>
+
+      <h2 id="exit">Exit codes</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>0</code></td><td>Ran; nothing at or above <code>failOn</code>.</td></tr>
+          <tr><td><code>1</code></td><td>Ran; open findings at or above <code>failOn</code>.</td></tr>
+          <tr><td><code>2</code></td><td>Could not run: a config problem, a missing key, the provider unreachable. Always worth an alert.</td></tr>
+          <tr><td><code>3</code></td><td>An unexpected error in Kirbege itself. Please report it.</td></tr>
+        </tbody>
+      </table></div>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/production-send-log/">Next: Name the event in production →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

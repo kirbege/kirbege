@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Export usage for billing reconciliation (SQL) · Kirbege</title>
+  <meta name="description" content="The usage file Kirbege compares against your billing: which columns it reads, which IDs to include, and SQL for Postgres, BigQuery and Snowflake.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Set up</span></nav>
+      <h1>Export your usage</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>9 minute read</span></div>
+
+      <p class="lede">Kirbege compares <em>your</em> record of usage with what the billing provider counted and invoiced. That record is a file you export from your own database: one row per usage event.</p>
+      <!-- on-this-page -->
+
+      <h2 id="columns">The columns</h2>
+      <p>A CSV with a header row, a tab-separated file (as <code>mysql --batch</code> or <code>psql -A</code> write it), or JSON Lines (one JSON object per line). Columns are found by name; the first name that matches is used, and <code>ledger check</code> prints which one it picked. When yours have other names, or need adding up, you <a href="#map">map them</a> instead of changing your export.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>What</th><th>Column names it recognises</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Customer</td><td><code>customer</code>, <code>customer_id</code>, <code>stripe_customer_id</code>, <code>account_id</code>, <code>user_id</code>, <code>workspace_id</code>, <code>org_id</code>, <code>team_id</code>, <code>tenant_id</code></td><td>required</td></tr>
+          <tr><td>Quantity</td><td><code>quantity</code>, <code>value</code>, <code>units</code>, <code>usage</code>, <code>tokens</code>, <code>count</code></td><td>required; a plain decimal like <code>12</code> or <code>0.5</code></td></tr>
+          <tr><td>When it happened</td><td><code>timestamp</code>, <code>time</code>, <code>occurred_at</code>, <code>created_at</code></td><td>strongly recommended</td></tr>
+          <tr><td>Event ID</td><td><code>id</code>, <code>event_id</code>, <code>request_id</code>, <code>identifier</code>, <code>idempotency_key</code>, <code>transaction_id</code></td><td>recommended: see below</td></tr>
+          <tr><td>Billable?</td><td><code>billable</code> (<code>true</code>/<code>false</code>)</td><td>optional: <code>false</code> rows are ignored</td></tr>
+          <tr><td>Customer name</td><td><code>name</code>, <code>customer_name</code>, <code>account_name</code></td><td>optional: shown in reports, never sent anywhere</td></tr>
+        </tbody>
+      </table></div>
+      <p>Any other column is kept and can be used as a <a href="/guides/config-reference/#dimension">pricing dimension</a> (for example <code>model</code>).</p>
+
+      <h2 id="ids">Include the ID you send to the provider</h2>
+      <p>If the event ID in your export is the same value your app sends as Stripe's <code>identifier</code> or Metronome's <code>transaction_id</code>, Kirbege can match events one by one and name the exact event that went missing. Without it, it can still compare totals per customer and price the gap, but it can only say <em>how much</em>, not <em>which</em>.</p>
+      <p>If your app builds the identifier from something (say <code>req_</code> plus your request ID), export it the same way.</p>
+
+      <h2 id="time">Timestamps</h2>
+      <p>Every time needs a timezone, otherwise it's unclear which billing period a row belongs in. These all work:</p>
+<pre class="code">2026-01-15T12:00:00Z
+2026-01-15T13:00:00+01:00
+2026-01-15 12:00:00+00            <span class="c"># Postgres</span>
+2026-01-15 12:00:00 UTC           <span class="c"># BigQuery</span>
+2026-01-15 12:00:00.000 +0000     <span class="c"># Snowflake</span>
+1768478400                        <span class="c"># Unix seconds</span></pre>
+      <p>A time with no zone (<code>2026-01-15 12:00:00</code>) is refused rather than guessed. Use the time the usage happened, which is the timestamp you send to the provider, not when the row was written.</p>
+
+      <h2 id="what">Which rows</h2>
+      <ul>
+        <li><strong>Every billable event in the period</strong>, including ones that failed to send. Those are exactly what Kirbege is looking for.</li>
+        <li><strong>Leave out, or mark <code>billable=false</code>:</strong> internal accounts, free usage you never send, test traffic.</li>
+        <li><strong>Refunds and corrections</strong> can be rows with negative quantities.</li>
+        <li>A few days either side of the period is fine: rows outside it are left out and counted.</li>
+      </ul>
+
+      <h2 id="map">Your columns have other names</h2>
+      <p>Map them in the config, at the top level beside <code>meter:</code>. Each field is one column, or a small expression; fields you leave out are still found by their usual names.</p>
+<pre class="code"><span class="k">ledgerColumns:</span>
+  <span class="k">customer:</span> tenant_uuid
+  <span class="k">quantity:</span> input_tokens + output_tokens  <span class="c"># added exactly, never in floating point</span>
+  <span class="k">timestamp:</span> ms(event_ts)                 <span class="c"># Unix milliseconds, as a UTC time</span>
+  <span class="k">id:</span> '"req_" + request_id'               <span class="c"># the identifier exactly as your app sends it</span>
+  <span class="k">billable:</span> not(is_internal)</pre>
+      <div class="table-scroll"><table><thead><tr><th>You write</th><th>It reads</th></tr></thead><tbody>
+        <tr><td><code>api_calls</code></td><td>A column. Names match exactly, then ignoring case (Snowflake exports them in upper case). Put a name with spaces in backticks: <code>`API Calls`</code>.</td></tr>
+        <tr><td><code>payload.account</code></td><td>A field inside a JSON column: a JSON Lines object, or a CSV cell that holds JSON.</td></tr>
+        <tr><td><code>a + b</code>, <code>a - b</code>, <code>a * 2</code>, <code>duration_ms / 3600000</code></td><td>Arithmetic, in exact decimals. A division that never ends (1 ÷ 3) is rounded half-even to 12 decimal places.</td></tr>
+        <tr><td><code>"req_" + request_id</code></td><td>Text joined together: for an identifier your app builds.</td></tr>
+        <tr><td><code>ms(col)</code>, <code>seconds(col)</code></td><td>A Unix time in milliseconds or seconds, as a time in UTC.</td></tr>
+        <tr><td><code>not(col)</code></td><td>The opposite of a true/false column: <code>billable: not(internal)</code>.</td></tr>
+      </tbody></table></div>
+      <p>An empty cell leaves the field empty: <code>a + b</code> with <code>b</code> empty is not <code>a</code>. A row left without a quantity stops the run and is named, rather than being counted short without anyone noticing. Fill nullable columns with <code>coalesce</code> in a view if you need to. Expressions are read, never run as code. In YAML, quote a value that starts with a quote: <code>id: '"req_" + request_id'</code>.</p>
+      <p>Not sure which column is which? Run <code>kirbege ledger check</code> on a sample export, or on a file with just the header row: when it can’t find a field, it suggests a mapping from the names and values, to check and paste.</p>
+<pre class="code"><span class="c">$ npx kirbege ledger check usage.csv</span>
+<span class="f">✗</span> No customer column. …
+
+Suggested mapping, from the column names and values. Check it, then add it to the config:
+
+  ledgerColumns:
+    customer: TENANT_UUID                     # 4 distinct in 30 rows
+    quantity: "INPUT_TOKENS + OUTPUT_TOKENS"  # every token column, added up
+    timestamp: "ms(EVENT_TS_MS)"              # Unix milliseconds
+    id: REQUEST_UUID                          # unique on every row
+    billable: "not(IS_INTERNAL)"              # true marks usage you do not bill
+  ! INPUT_TOKENS and OUTPUT_TOKENS are added into one quantity. If you price
+    them differently, run one meter per column instead (quantity: INPUT_TOKENS).</pre>
+      <p>It only suggests: a write time taken for the usage time, or a byte count for a request count, would misprice everything after it, so you check it first. It never offers a column like <code>updated_at</code> as the usage time.</p>
+
+      <h2 id="sql">Write the export query</h2>
+      <p>With <code>ledgerColumns</code> set, <code>kirbege ledger sql</code> writes the query for your database: Postgres, BigQuery, Snowflake or MySQL. It selects the columns the mapping reads, filters the period in UTC with exact bounds, and writes the time as ISO-8601 in UTC, so no row is ambiguous. It prints the query and runs nothing.</p>
+<pre class="code"><span class="c">$ npx kirbege ledger sql --dialect postgres --table billing.usage_events --period last-month &gt; usage.sql</span>
+<span class="c">$ PGTZ=UTC psql "$DATABASE_URL" -X -q -f usage.sql &gt; usage.csv</span>
+
+-- Usage for 2026-01-01T00:00:00Z to 2026-02-01T00:00:00Z (UTC), for kirbege.
+copy (
+select
+  u.request_id,
+  u.tenant_uuid,
+  u.input_tokens,
+  u.output_tokens,
+  to_char(u.occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as occurred_at
+from billing.usage_events as u
+where u.occurred_at &gt;= timestamptz '2026-01-01T00:00:00Z'
+  and u.occurred_at &lt; timestamptz '2026-02-01T00:00:00Z'
+) to stdout with csv header;</pre>
+      <p>The adding up and the identifiers stay in the mapping, where they are exact and the same in every database. Add <code>--where "not is_test"</code> for your own condition. In a scheduled job, write the query on each run so the period moves: <code>--period closing</code> picks the month whose invoice closes next. Each dialect prints how to run it:</p>
+      <ul>
+        <li><strong>BigQuery:</strong> <code>bq query --format=csv --use_legacy_sql=false --max_rows=100000000 "$(cat usage.sql)" &gt; usage.csv</code>. The time column must be a <code>TIMESTAMP</code>.</li>
+        <li><strong>Snowflake:</strong> <code>snowsql -f usage.sql -o output_format=csv -o header=true -o timing=false -o friendly=false &gt; usage.csv</code>.</li>
+        <li><strong>MySQL:</strong> <code>mysql --batch &lt; usage.sql &gt; usage.tsv</code>; Kirbege reads the tab-separated output as it is. A <code>TIMESTAMP</code> column comes out in UTC; a <code>DATETIME</code> column must already hold UTC.</li>
+      </ul>
+      <p>The queries were run against real Postgres 16 and MySQL 8.4 servers set to another timezone: times came out in UTC, and a row at exactly midnight on the 1st fell in the new month. BigQuery and Snowflake follow their documentation and have not been run against a live warehouse yet.</p>
+
+      <h2 id="export">Or let Kirbege run it</h2>
+      <p><code>kirbege ledger export</code> writes the query and runs it, read-only, so a daily job needs no export script. Credentials come from the environment, never the command line, and are never printed. Use a user or role that can read the usage table and nothing else.</p>
+<pre class="code"><span class="c"># Postgres: a READ ONLY transaction, rolled back at the end</span>
+<span class="c">$ KIRBEGE_DATABASE_URL=postgres://reader@db/app npx kirbege ledger export --table billing.usage_events</span>
+
+<span class="c"># BigQuery: Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS), npm install @google-cloud/bigquery</span>
+<span class="c">$ GOOGLE_CLOUD_PROJECT=acme npx kirbege ledger export --dialect bigquery --table acme.analytics.usage_events --location EU</span>
+BigQuery dry run: a single SELECT reading 2.50 GB.
+
+<span class="c"># Snowflake: key-pair auth preferred, npm install snowflake-sdk</span>
+<span class="c">$ SNOWFLAKE_ACCOUNT=xy12345 SNOWFLAKE_USER=usage_reader SNOWFLAKE_PRIVATE_KEY_PATH=~/.keys/reader.p8 \
+  SNOWFLAKE_ROLE=USAGE_READER SNOWFLAKE_WAREHOUSE=REPORTING npx kirbege ledger export --dialect snowflake --table ANALYTICS.PUBLIC.USAGE_EVENTS</span></pre>
+      <p>BigQuery and Snowflake have no read-only transaction, so Kirbege checks the query another way. On BigQuery it first runs a dry run, which costs nothing, and refuses anything BigQuery does not classify as a single SELECT: a <code>--where</code> that tries to add a second statement never runs. The dry run also says how much data the query will read.</p>
+      <p>On Snowflake it sends exactly one statement, with a statement timeout and the session in UTC. Rows are read in batches, so a large month never sits in memory at once.</p>
+      <p class="muted">Postgres export was checked against a real Postgres 16 with a read-only user. BigQuery and Snowflake export are tested against the drivers’ documented interfaces, not yet against a live warehouse.</p>
+
+      <h2 id="sql-by-hand">SQL by hand</h2>
+      <p>Without a mapping, name the columns in the query instead. Adapt the table and column names. Each exports last month in UTC.</p>
+      <h3>Postgres</h3>
+<pre class="code">PGTZ=UTC psql "$DATABASE_URL" -c "copy (
+  select request_id, account_id, tokens, created_at
+  from usage_events
+  where created_at &gt;= date_trunc('month', now()) - interval '1 month'
+    and created_at &lt;  date_trunc('month', now())
+    and not internal
+) to stdout with csv header" &gt; usage.csv</pre>
+      <p><code>PGTZ=UTC</code> makes both the month boundaries and the exported times UTC (<code>2026-01-15 12:00:00+00</code>). <code>created_at</code> should be a <code>timestamptz</code>.</p>
+      <h3>BigQuery</h3>
+<pre class="code">bq query --format=csv --use_legacy_sql=false --max_rows=100000000 '
+  select request_id, account_id, tokens,
+         format_timestamp("%Y-%m-%dT%H:%M:%SZ", created_at) as created_at
+  from app.usage_events
+  where created_at &gt;= timestamp(date_sub(date_trunc(current_date(), month), interval 1 month))
+    and created_at &lt;  timestamp(date_trunc(current_date(), month))' &gt; usage.csv</pre>
+      <h3>Snowflake</h3>
+<pre class="code">select request_id, account_id, tokens,
+       to_varchar(convert_timezone('UTC', created_at), 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at
+from usage_events
+where created_at &gt;= dateadd(month, -1, date_trunc(month, current_date()))
+  and created_at &lt;  date_trunc(month, current_date());</pre>
+      <p>Then download the result as CSV, or <code>snowsql -o output_format=csv -o header=true -o timing=false -o friendly=false</code>.</p>
+
+      <h2 id="check">Check it</h2>
+<pre class="code"><span class="c">$ npx kirbege ledger check usage.csv --period last-month</span>
+usage.csv: 48210 rows (CSV), 48102 billable, 312 customers, 9120443 units
+Columns: customer ← account_id, quantity ← tokens, timestamp ← created_at, id ← request_id
+Period 2026-01-01T00:00:00Z – 2026-02-01T00:00:00Z: 48102 rows inside, 0 before, 0 after
+IDs: 48102 distinct on 48102 rows
+
+✓ Ready: events can be matched one by one.</pre>
+      <p>Add <code>--customer-map customers.csv</code> to check every customer is mapped, or <code>--recording</code> with a send log to check your IDs are the identifiers you sent.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/map-customer-ids/">Next: Map your customer IDs →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

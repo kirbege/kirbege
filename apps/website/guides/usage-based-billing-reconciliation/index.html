@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Usage-based billing reconciliation: a checklist · Kirbege</title>
+  <meta name="description" content="How to reconcile usage-based billing: compare recorded, sent, counted and invoiced usage per customer, price each gap, and fix it before the invoice closes.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Usage-based billing</span></nav>
+      <h1>Usage-based billing reconciliation: a checklist</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
+
+      <p class="lede">Usage-based billing reconciliation compares the usage your product recorded with what your billing provider counted and what it invoiced, customer by customer, and prices every difference. This checklist works by hand, in SQL, or with Kirbege, and with any provider.</p>
+      <!-- on-this-page -->
+
+      <h2 id="ledgers">The four ledgers</h2>
+      <p>Usage passes through four records, each kept by a different system. Each one can look right on its own while money leaks between them, so a reconciliation compares each neighbouring pair.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Ledger</th><th>Kept by</th><th>A gap with the next one means</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Recorded</strong></td><td>Your product: a usage table or export</td><td>Usage never sent, sent with the wrong quantity, or under the wrong customer</td></tr>
+          <tr><td><strong>Sent</strong></td><td>Your pipeline: a log of requests to the provider</td><td>Events the provider dropped: too old, duplicates, rejected after the fact</td></tr>
+          <tr><td><strong>Counted</strong></td><td>The provider’s meter totals</td><td>Usage counted but not billed, a stale price, a missing invoice</td></tr>
+          <tr><td><strong>Invoiced</strong></td><td>The provider’s invoices</td><td>(the end of the chain: re-price it with your plan)</td></tr>
+        </tbody>
+      </table></div>
+      <p>Most teams start with recorded against invoiced. That finds the total, but not where it went missing, and so not how to fix it.</p>
+
+      <h2 id="checklist">The checklist</h2>
+      <ol>
+        <li><strong>Fix the period, in UTC.</strong> Use the provider’s billing period boundaries, not calendar dates in your own time zone. A day’s offset moves usage between invoices and looks like a loss in one month and an overcharge in the next.</li>
+        <li><strong>Export recorded usage with the identifier you send.</strong> Customer, quantity, time, and the event identifier your app sends to the provider. Without the identifier you can compare totals but not find the event. <a href="/guides/export-your-usage/">SQL for Postgres, BigQuery and Snowflake</a>.</li>
+        <li><strong>Map your customer IDs to the provider’s.</strong> A CSV, or a metadata field on the provider’s customers. Any customer without a mapping is a gap in the reconciliation, not a clean result. <a href="/guides/map-customer-ids/">Map your customer IDs</a>.</li>
+        <li><strong>Compare recorded against counted, per customer.</strong> The provider’s meter totals for the period, read with a read-only key. A difference here is usage that never arrived, or arrived and was dropped.</li>
+        <li><strong>Match events by identifier where you can.</strong> An identifier in your records with no request is an event never sent. Two requests for one event under different identifiers is a retry billed twice. A request the provider refused names its reason. <a href="/guides/duplicate-usage-events/">Retries and identifiers</a>.</li>
+        <li><strong>Re-price each invoice from its own quantities with your plan.</strong> Included units, tiers, package rounding, minimums, base fees, discounts and credits. A difference here is a price or plan problem, not a usage problem.</li>
+        <li><strong>Price each gap where its units fall.</strong> With tiers, a unit’s price depends on how many came before it. Price the findings one after another, starting from what was billed, so they add up exactly to each customer’s difference. Use exact decimals, never floating point.</li>
+        <li><strong>Separate proven from predicted.</strong> An event your records have and no request carried is proven. A loss that relies on how you think the provider behaves is a prediction. Report them as two totals, and never add them together.</li>
+        <li><strong>Check the deadline.</strong> Usage that reaches the provider before it finalizes the invoice is billed the normal way. Stripe finalizes one hour after the period ends by default, configurable up to 72 hours. After that, a fix is an invoice item or a credit, and an email to the customer.</li>
+        <li><strong>Record how each finding ended, with the document.</strong> Prevented, billed after (with the invoice item ID), credited (with the credit note ID), or written off. Recovered revenue without a provider document is an estimate.</li>
+        <li><strong>Run it every day near the end of the month.</strong> A monthly reconciliation finds the leak after the invoice has closed. A daily one finds it while it is still cheap to fix. <a href="/guides/run-it-every-day/">Run it every day</a>.</li>
+      </ol>
+
+      <h2 id="sql">Step 4 by hand, in SQL</h2>
+      <p>If you load the provider’s meter totals into your warehouse, the per-customer comparison is one query. It finds which customers differ, not why.</p>
+<pre class="code"><span class="c">-- usage: your recorded events; provider_totals: the provider's count per customer
+-- for the same period; customer_map: your IDs to the provider's.</span>
+select m.provider_customer,
+       coalesce(sum(u.quantity), 0)                       as recorded,
+       coalesce(max(p.quantity), 0)                       as counted,
+       coalesce(sum(u.quantity), 0) - coalesce(max(p.quantity), 0) as difference
+from customer_map m
+left join usage u
+  on u.customer_id = m.customer_id
+ and u.occurred_at >= timestamptz '2026-11-01 00:00:00+00'
+ and u.occurred_at &lt;  timestamptz '2026-12-01 00:00:00+00'
+left join provider_totals p on p.customer = m.provider_customer
+group by m.provider_customer
+having coalesce(sum(u.quantity), 0) &lt;&gt; coalesce(max(p.quantity), 0)
+order by abs(coalesce(sum(u.quantity), 0) - coalesce(max(p.quantity), 0)) desc;</pre>
+      <p>The query gives you units, not money, and nothing about the other links. The same check with Kirbege, priced and event by event, with the deadline for each fix:</p>
+<pre class="code">npx kirbege ledger check            <span class="c"># is the export ready? (steps 1 to 3)</span>
+npx kirbege assure --period closing <span class="c"># steps 4 to 9, read-only</span></pre>
+
+      <h2 id="mistakes">Mistakes that make a reconciliation lie</h2>
+      <ul>
+        <li><strong>Netting.</strong> Ten customers under-billed and ten over-billed can net to zero. Report each direction on its own.</li>
+        <li><strong>Pricing the gap at the average unit price.</strong> With tiers or included units, the missing units may be worth nothing, or more than average.</li>
+        <li><strong>Floating-point money.</strong> Sums of many small charges drift. Use decimals or integer minor units.</li>
+        <li><strong>Treating a missing invoice as lost revenue.</strong> It may not be issued yet. It is potential until the period has closed.</li>
+        <li><strong>A clean result from a partial check.</strong> Recorded against invoiced only, or customers left unmapped, can look clean while a link was never checked. Say which links you checked.</li>
+      </ul>
+
+      <h2 id="causes">Common causes, with a guide each</h2>
+      <ul>
+        <li><a href="/guides/duplicate-usage-events/">Retries billed twice</a>: a new identifier per attempt.</li>
+        <li><a href="/guides/stripe-rejected-events/">Events Stripe accepted, then rejected</a>, from its meter error reports.</li>
+        <li><a href="/guides/production-send-log/">Events never sent</a>: name each one with a send log.</li>
+        <li><a href="/guides/switch-billing-providers/">Differences after switching providers</a>: compare every invoice before cutover.</li>
+        <li><a href="/guides/how-discrepancies-work/">Every finding type</a>, and when it is confirmed.</li>
+      </ul>
+
+      <nav class="guide-next" aria-label="More"><a href="/guides/">All guides</a><a href="/guides/quick-start-stripe/">Quick start: Stripe →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

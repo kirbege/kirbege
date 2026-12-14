@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Read the report: findings, confidence, money · Kirbege</title>
+  <meta name="description" content="What a Kirbege report says: the finding categories, confidence levels, revenue at risk, chain coverage, outcomes, evidence packs and the audit trail.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Read the report</span></nav>
+      <h1>Read the report</h1>
+      <p class="lede">Every finding has a category, a confidence level, a price and a way to recover it. The report totals revenue at risk as two numbers, confirmed and potential, and says which links of the billing chain it checked.</p>
+      <!-- on-this-page -->
+
+      <h2 id="findings">What a finding says</h2>
+      <h3 id="categories">Categories</h3>
+      <dl class="defs">
+        <div><dt><code>missing_usage</code></dt><dd>A ledger event was never sent, or the provider dropped it, or the provider counted less overall</dd></div>
+        <div><dt><code>delayed_usage</code></dt><dd>An event arrived too late or too old for the period (with Stripe or OpenMeter, counted but on no invoice: confirmed once the invoice shows it); or, as potential, an event newer than the end of the send log that may still be on its way</dd></div>
+        <div><dt><code>duplicate_usage</code></dt><dd>The same usage was counted twice, such as a retry under a new identifier</dd></div>
+        <div><dt><code>quantity_mismatch</code></dt><dd>An event was sent with a different quantity from the ledger's</dd></div>
+        <div><dt><code>customer_attribution</code></dt><dd>An event was billed to another customer</dd></div>
+        <div><dt><code>not_in_ledger</code></dt><dd>Usage was billed that the ledger does not have</dd></div>
+        <div><dt><code>unmapped_customer</code></dt><dd>A customer has usage but no billing customer in the customer map: a missing mapping, or a customer never set up for billing</dd></div>
+        <div><dt><code>identifier_mismatch</code></dt><dd>An event was billed under a different identifier from the ledger's: no money lost, but the sign of retries that make new identifiers</dd></div>
+        <div><dt><code>invoice_quantity</code></dt><dd>The invoiced quantity differs from what the provider counted</dd></div>
+        <div><dt><code>pricing</code></dt><dd>The invoice's usage charge or base fee differs from the plan applied to the invoice's own quantity</dd></div>
+        <div><dt><code>unbilled_overage</code></dt><dd>Usage above the allowance has no usage charge</dd></div>
+        <div><dt><code>missing_invoice</code></dt><dd>A customer has billable usage but no invoice for the period</dd></div>
+        <div><dt><code>unexplained_difference</code></dt><dd>Totals differ and nothing explains it</dd></div>
+      </dl>
+      <p>The guide <a href="/guides/how-discrepancies-work/">How Kirbege finds and prices billing discrepancies</a> walks through matching, every category, confidence and a worked pricing example. <a href="/docs/leakage-scenarios/">Revenue leakage scenarios</a> lists what the report tells you to do about each cause.</p>
+
+      <h3 id="confidence">Confidence</h3>
+      <dl class="defs">
+        <div><dt><code>confirmed</code></dt><dd>Provable from the inputs.</dd></div>
+        <div><dt><code>potential</code></dt><dd>Relies on Kirbege's model of the provider's rules or a heuristic match, until the provider's own totals confirm it.</dd></div>
+        <div><dt><code>investigate</code></dt><dd>Sized but never counted as exposure.</dd></div>
+      </dl>
+
+      <h3 id="money">How money is priced</h3>
+      <p>Money is priced at the margin. Each customer's findings are priced one after another from the billed usage, so tiers apply where the units fall and the parts add up to <code>price(ledger) − price(billed)</code>.</p>
+
+      <h2 id="totals">What the totals say</h2>
+      <h3 id="revenue-at-risk">Revenue at risk</h3>
+      <p>Every report ends its totals with what the open findings are worth and how each can be recovered. Each finding sits on exactly one path:</p>
+      <ul>
+        <li><em>Before the invoice closes:</em> confirmed, and its send or cancel deadline is still ahead.</li>
+        <li><em>Confirm first:</em> potential or unexplained.</li>
+        <li><em>Bill by hand:</em> confirmed under-billing past the normal way.</li>
+        <li><em>Credit back:</em> confirmed over-billing.</li>
+      </ul>
+<pre class="code">Revenue at risk: 300.00 USD confirmed not billed.
+How to recover it:
+  Before the invoice closes, the normal way  100.00 USD not billed · 1 finding · first deadline 2026-02-01 01:00 UTC
+  Confirm first (potential)                  180.00 USD over-billed · 1 finding
+  By hand: invoice items, one-off charges    200.00 USD not billed · 1 finding</pre>
+      <p>Revenue at risk is always two numbers, confirmed and potential, and potential is never added to confirmed. The JSON report has the same numbers in <code>exposure</code>. The hub's dashboard and <code>GET /api/v1/exposure</code> compute them with the same code, so they never disagree.</p>
+
+      <h3 id="causes">Grouped by cause</h3>
+      <p>Every finding records what produced it: never sent, a reused identifier, a retry under a new identifier, too old, a stale price, and so on. The report leads with the causes, largest money first, each with its total and advice on the fix. The JSON report lists them in <code>groups</code>.</p>
+      <p>In the hub, one decision applies to a whole cause, and resolving a finding records how it was settled and the amount recovered.</p>
+
+      <h3 id="coverage">Chain coverage</h3>
+      <p>Every report says which links of the chain it checked:</p>
+      <ul>
+        <li>recorded → sent;</li>
+        <li>sent → counted by the provider;</li>
+        <li>counted → invoiced;</li>
+        <li>before the invoice closes.</li>
+      </ul>
+      <p>Each link is checked, checked in part or not checked, with what is missing and what it would catch. Checked in part means, for example, that the provider's count was predicted from what was sent rather than read from the provider.</p>
+      <p>A clean report with one link checked says much less than one with four. The JSON report has it in <code>coverage</code>, and the hub shows the latest run's.</p>
+
+      <h3 id="outcomes">Outcomes</h3>
+      <p>Settled findings are reported by outcome, the measures revenue-assurance teams report upward:</p>
+      <ul>
+        <li><em>Prevented:</em> usage corrected in the provider before the invoice. It needs no document and stays an estimate.</li>
+        <li><em>Billed after</em> the invoice, and <em>credited back:</em> each counts only with the provider's document: the invoice, invoice item or credit note ID. Without one it is shown apart and not counted.</li>
+        <li><em>Written off:</em> written-off money counts confirmed findings only.</li>
+        <li>How many were not an issue.</li>
+      </ul>
+      <p>Recovered amounts are what people recorded as actually recovered, and the totals are never added. The hub's dashboard shows them under Outcomes, each linking to its findings; the JSON report has them in <code>exposure.outcomes</code>.</p>
+
+      <h2 id="extra-checks">Extra checks</h2>
+      <h3 id="quiet-usage">Usage that stops</h3>
+      <p>With <code>--previous report.json</code>, a customer who had usage then, has none now and is still invoiced gets a <em>usage stopped</em> finding to investigate: an export or meter that went quiet. No usage at all while customers are still invoiced is a warning on its own.</p>
+      <p><code>scan</code> finds the same from Stripe alone: a meter that counted usage in earlier periods and nothing in the latest, while its price is still on the invoice.</p>
+      <p>In the hub, each customer's usage is also compared with their usual (the median of up to six earlier periods). A fall or a jump past the project's thresholds is flagged, and a member marks it a problem or expected.</p>
+
+      <h3 id="stripe-errors">Events Stripe refused</h3>
+      <p>Stripe reports invalid meter events after the fact, in error reports (<code>v1.billing.meter.error_report_triggered</code>, through a Workbench event destination). Give them to <code>assure</code> in one of three ways:</p>
+      <ul>
+        <li>set <code>--stripe-meter-errors stripe</code> to read them from Stripe (GET only, by meter);</li>
+        <li>pass saved events;</li>
+        <li>pass a CSV export of Stripe's invalid-events table (<code>identifier</code>, <code>error_code</code>) from Sigma or Data Pipeline.</li>
+      </ul>
+      <p>Each event in your send log that Stripe reported becomes a confirmed finding with Stripe's reason, where Kirbege's model would have predicted it counted. Error reports carry samples only, and the report says how many events it could not match.</p>
+      <p>A real error report was read in a Stripe sandbox in December 2026 and matched the documented layout. The guide <a href="/guides/stripe-rejected-events/">Find usage Stripe refused</a> walks through it.</p>
+
+      <h2 id="proof">Proof and accuracy</h2>
+      <h3 id="audit">Audit trail</h3>
+      <p>Every report records what it was made from, so a controller or an auditor can re-perform it:</p>
+      <ul>
+        <li>each input with its SHA-256 and record count (files by name, API reads by what was read, never a local path);</li>
+        <li>the parameters: period, plan, rules and Kirbege version;</li>
+        <li>control totals;</li>
+        <li>ties that check the per-customer rows add up to the totals.</li>
+      </ul>
+      <p>It is in <code>audit</code> in the JSON, an Audit section in the Markdown report and one line in the text report. A failing tie is shown, never hidden.</p>
+
+      <h3 id="evidence">Evidence packs</h3>
+      <p><code>--evidence packs/</code> writes, per customer, what they used and what they were billed: usage recorded (by day), what was sent and counted, every invoice line, and whether they agree, plus a CSV of every event with its SHA-256.</p>
+      <p>Each file holds one customer’s data, and other customers’ IDs are masked, so a pack can go to the customer who disputes a charge. <code>--evidence-for acme</code> writes only theirs.</p>
+
+      <h3 id="stripe-links">Stripe links</h3>
+      <p>When invoices are read from Stripe, each invoice in a finding's evidence links to it in the Stripe Dashboard (in the account you are signed into; test-mode objects under <code>/test/</code>). The hub keeps only links to <code>dashboard.stripe.com</code>.</p>
+
+      <h3 id="accuracy">How accurate it is</h3>
+      <p>Kirbege is measured on generated billing months with planted faults, and CI fails if the results get worse. On the last run every planted fault was found, every amount was exact and clean months raised nothing. The data is generated by Kirbege itself; real customers’ data will be the next measure.</p>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

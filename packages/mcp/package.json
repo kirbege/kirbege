@@ -1,0 +1,53 @@
+{
+  "name": "@kirbege/mcp",
+  "version": "0.2.0",
+  "description": "A read-only MCP server for Kirbege findings: list them, explain them in plain words, and read revenue at risk, from a report file or the Kirbege hub.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kirbege/kirbege.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/Kirbege/kirbege/tree/main/packages/mcp#readme",
+  "bugs": {
+    "url": "https://github.com/Kirbege/kirbege/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "kirbege-mcp": "dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@kirbege/core": "0.2.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "billing",
+    "usage-based-billing",
+    "revenue-assurance"
+  ]
+}

@@ -1,0 +1,7 @@
+# vBilling's GPU-hours meter on Stripe. The price is illustrative: vBilling's prices live in each operator's account.
+version: 1
+meter: { eventName: vcluster_gpu_hours, profile: stripe, aggregation: sum }
+plans:
+  gpu:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "2.50" }

@@ -1,0 +1,8 @@
+# The tutorial's pricing for the 'ultra' tier: 10 cents per image (BILLABLE_PRICES in its config.py).
+# Kirbege prices one meter per plan, so this run uses one tier. Mixed tiers need dimensional pricing (not built).
+version: 1
+meter: { eventName: image_generation, profile: metronome, aggregation: count }
+plans:
+  ultra:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.10" }

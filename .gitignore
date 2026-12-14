@@ -1,0 +1,28 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+build-types/
+!packages/github-action/dist/
+examples/recorder-demo/recordings/
+examples/recorder-demo-python/recordings/
+examples/stripe-guide/recordings/
+.hub-data/
+examples/demo-company/out/
+examples/demo-company/recordings/
+.kirbege-env/
+.cache/
+coverage/
+.stryker-tmp/
+reports/mutation/
+__pycache__/
+*.pyc
+.wrangler/
+# A copy of the root README made when the CLI is packed (packages/cli prepack).
+packages/cli/README.md
+# Release check reports and security review working files (gitlab-only/scripts).
+.release/
+# Container logs from failed integration runs (integration/run.mjs).
+reports/integration/
+# Reports and per-run files of the reference-workload suite (integration/reference/run.mjs).
+reports/reference/

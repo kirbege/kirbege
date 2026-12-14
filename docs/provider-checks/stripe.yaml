@@ -1,0 +1,150 @@
+# Stripe: documentation checks for the rules in docs/provider-rules.yaml and the pricing engine's currency table.
+# Format and how to run: README.md in this folder.
+provider: stripe
+jobs:
+  - id: stripe-event-time-limits
+    kind: doc
+    schedule: weekly
+    urls:
+      - https://docs.stripe.com/billing/subscriptions/usage-based/recording-usage-api
+    checks:
+      - rule: stripe.max_event_age
+        model: 35d
+        look_for: How far in the past a meter event's timestamp may be, and what it is counted from.
+        expect: "Make sure the timestamp is within the past 35 calendar days and isn't more than 5 minutes in the future."
+        contradicted_if: A limit other than 35 days, or one counted from something other than the time the event is sent.
+      - rule: stripe.future_skew
+        model: 5m
+        look_for: How far in the future a meter event's timestamp may be.
+        expect: "... isn't more than 5 minutes in the future."
+        contradicted_if: A limit other than 5 minutes.
+    last_result: { on: 2026-12-09, status: supports }
+
+  - id: stripe-identifier-uniqueness
+    kind: doc
+    schedule: monthly
+    urls:
+      - https://docs.stripe.com/api/billing/meter-event/create
+    checks:
+      - rule: stripe.dedupe_window
+        model: 24h
+        look_for: The `identifier` parameter's description; how long identifiers are kept unique.
+        expect: "Stripe enforces uniqueness within a rolling period of at least 24 hours."
+        contradicted_if: A different period, or uniqueness no longer described as enforced.
+      - rule: stripe.identifier_scope
+        model: true
+        look_for: >-
+          Whether identifier uniqueness is per meter, per customer, or across the whole account. The page gives no
+          scope; the rule is measured instead (an identifier used on a second meter was refused in test mode,
+          2026-12-09).
+        expect: No scope stated (as of 2026-12-09).
+        contradicted_if: The page says identifiers are unique per meter. Run `kirbege stripe probe` again before changing the rule.
+      - rule: stripe.max_identifier_length
+        model: "100"
+        look_for: The longest `identifier` a meter event may carry.
+        expect: '"The maximum length is 100 characters." (measured too: 101 characters refused in test mode, 2026-12-09)'
+        contradicted_if: Another limit, or none stated any more. Run `kirbege stripe probe` again before changing the rule.
+    last_result: { on: 2026-12-09, status: supports, note: identifier scope still not stated }
+
+  - id: stripe-cancel-window
+    kind: doc
+    schedule: monthly
+    urls:
+      - https://docs.stripe.com/billing/subscriptions/usage-based/meters/configure
+      - https://docs.stripe.com/api/billing/meter-event-adjustment/create
+    checks:
+      - rule: stripe.cancel_window
+        model: 24h
+        look_for: How long after Stripe receives a meter event it can still be cancelled, and the adjustment type used.
+        expect: >-
+          "You can only cancel events sent to Stripe within the last 24 hours." (configure page); type `cancel`, "Cancel
+          a single meter event by identifier." (API reference)
+        contradicted_if: A window other than 24 hours, the cancel type removed, or time-period cancellation now supported.
+    last_result: { on: 2026-12-09, status: supports }
+
+  - id: stripe-meter-event-stream
+    kind: doc
+    schedule: monthly
+    urls:
+      - https://docs.stripe.com/api/v2/billing/meter-event-stream/create
+    checks:
+      - rule: stripe.batch_atomic
+        model: false
+        look_for: >-
+          How many events one stream request may carry, when they are validated, and what a request holding one invalid
+          event gets.
+        expect: >-
+          "Supports up to 100 events per request." and "Events are processed asynchronously, including validation."
+          Nothing on a request refused for one bad event (as of 2026-12-09).
+        contradicted_if: The page says a request with one invalid event is refused whole.
+    last_result: { on: 2026-12-09, status: supports, note: what a malformed request gets is not stated }
+
+  - id: stripe-invoice-grace-period
+    kind: doc
+    schedule: weekly
+    urls:
+      - https://docs.stripe.com/billing/subscriptions/usage-based/configure-grace-period
+    checks:
+      - rule: stripe.late_arrival_grace
+        model: 1h
+        look_for: The default time between the period end and invoice finalization, and the configurable maximum.
+        expect: >-
+          "All invoices have a default finalization grace period of 1 hour." and "You can set a delay of up to 72 hours
+          (3 days)."
+        contradicted_if: A default other than 1 hour, or a maximum other than 72 hours.
+      - rule: stripe.late_events
+        model: counted_not_billed
+        look_for: What happens to usage reported after the invoice finalizes.
+        expect: >-
+          "... include it in meter summaries, but we don't add that usage to the finalized invoice or the next invoice."
+        contradicted_if: Late usage is now added to the next invoice, or no longer counted in meter summaries.
+    last_result: { on: 2026-12-08, status: supports }
+
+  - id: stripe-currency-minor-units
+    kind: doc
+    schedule: monthly
+    covers: packages/pricing-engine/src/currency.ts
+    urls:
+      - https://docs.stripe.com/currencies
+    checks:
+      - table: zero_decimal
+        model: [bif, clp, djf, gnf, jpy, kmf, krw, mga, pyg, rwf, vnd, vuv, xaf, xof, xpf]
+        look_for: >-
+          The zero-decimal currency list (the page shows it as links: "Currencies shown as links are zero-decimal
+          currencies").
+        contradicted_if: A currency added to or removed from the list.
+      - table: three_decimal
+        model: [bhd, jod, kwd, omr, tnd]
+        look_for: The three-decimal currency list.
+        contradicted_if: A currency added to or removed from the list.
+      - table: two_decimal_representation
+        model: [isk, ugx]
+        look_for: Currencies that are zero-decimal in practice but written with two decimals in the API.
+        expect: >-
+          "ISK transitioned to a zero-decimal currency, but backward compatibility requires you to represent it as a
+          two-decimal value, where the decimal amount is always 00." The same for UGX.
+        contradicted_if: Either now written as zero-decimal, or another currency treated the same way.
+    last_result: { on: 2026-12-08, status: supports, note: the zero- and three-decimal lists did not survive text extraction; read them in a browser if the fetch drops them again }
+
+  - id: stripe-api-changelog
+    kind: changelog
+    schedule: weekly
+    urls:
+      - https://docs.stripe.com/changelog
+    look_for: >-
+      Entries since `last_result.seen` that mention meters, meter events, meter event adjustments or streams, billing
+      meters, usage-based billing, invoice finalization or grace periods, idempotency or identifiers, or currencies.
+      List each with its version heading and one line on what it changes for the rules in docs/provider-rules.yaml.
+    contradicted_if: Any matching entry changes a limit, a default, or how late or duplicate usage is treated.
+    last_result: { on: 2026-12-08, status: no_change, seen: 2026-11-18.endive }
+
+  - id: stripe-open-questions
+    kind: search
+    schedule: quarterly
+    sites: [docs.stripe.com]
+    checks:
+      - rule: stripe.batch_atomic
+        model: false
+        look_for: >-
+          Whether one invalid event fails a whole batch (meter event streams, v2 meter events), or only itself.
+    last_result: { on: 2026-12-09, status: not_mentioned }

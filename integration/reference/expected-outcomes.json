@@ -1,0 +1,652 @@
+{
+  "note": "What Kirbege detects for each injected fault, pinned. Regenerate on purpose: UPDATE_REFERENCE=1 npm run test:reference.",
+  "seed": 20261201,
+  "expectedRevenueMinor": 61017,
+  "events": 8120,
+  "scenarios": {
+    "clean": {
+      "findings": 0,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 0,
+      "defects": {}
+    },
+    "missing_events": {
+      "findings": 12,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 12,
+      "simulatedOverBilledMinor": 0,
+      "defects": {
+        "missing_events": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_basalt": 12
+          }
+        }
+      }
+    },
+    "duplicate_events": {
+      "findings": 8,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 8,
+      "defects": {
+        "duplicate_events": {
+          "detected": true,
+          "as": [
+            "duplicate_usage (potential)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_cobalt": -8
+          }
+        }
+      }
+    },
+    "wrong_customer": {
+      "findings": 10,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 43,
+      "simulatedOverBilledMinor": 21,
+      "defects": {
+        "wrong_customer": {
+          "detected": true,
+          "as": [
+            "customer_attribution (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": 43,
+            "acct_fjord": -21
+          }
+        }
+      }
+    },
+    "wrong_price": {
+      "findings": 1,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 371,
+      "defects": {
+        "wrong_price": {
+          "detected": true,
+          "as": [
+            "pricing (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_aurora": -371
+          }
+        }
+      }
+    },
+    "wrong_quantity": {
+      "findings": 3,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 29289,
+      "defects": {
+        "wrong_quantity": {
+          "detected": true,
+          "as": [
+            "quantity_mismatch (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_basalt": -29289
+          }
+        }
+      }
+    },
+    "missing_credit": {
+      "findings": 1,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 150,
+      "defects": {
+        "missing_credit": {
+          "detected": true,
+          "as": [
+            "pricing (potential)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_ember": -150
+          }
+        }
+      }
+    },
+    "late_events": {
+      "findings": 6,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 30,
+      "simulatedOverBilledMinor": 0,
+      "defects": {
+        "late_events": {
+          "detected": true,
+          "as": [
+            "delayed_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_cobalt": 30
+          }
+        }
+      }
+    },
+    "unexpected_charge": {
+      "findings": 1,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 2500,
+      "defects": {
+        "unexpected_charge": {
+          "detected": true,
+          "as": [
+            "unexpected_charge (investigate)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": -2500
+          }
+        }
+      }
+    },
+    "failed_job_billed": {
+      "findings": 5,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 40,
+      "defects": {
+        "failed_job_billed": {
+          "detected": true,
+          "as": [
+            "non_billable_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_aurora": -40
+          }
+        }
+      }
+    },
+    "too_old_backfill": {
+      "findings": 4,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 162,
+      "simulatedOverBilledMinor": 0,
+      "defects": {
+        "too_old_backfill": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_fjord": 162
+          }
+        }
+      }
+    },
+    "clock_skew": {
+      "findings": 6,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 61,
+      "simulatedOverBilledMinor": 0,
+      "defects": {
+        "clock_skew": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_ember": 61
+          }
+        }
+      }
+    },
+    "shared_identifier": {
+      "findings": 4,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 31,
+      "simulatedOverBilledMinor": 0,
+      "defects": {
+        "shared_identifier": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_fjord": 31
+          }
+        }
+      }
+    },
+    "wrong_tier_mode": {
+      "findings": 1,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 950,
+      "defects": {
+        "wrong_tier_mode": {
+          "detected": true,
+          "as": [
+            "pricing (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": -950
+          }
+        }
+      }
+    },
+    "combined": {
+      "findings": 62,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 318,
+      "simulatedOverBilledMinor": 33308,
+      "defects": {
+        "missing_events": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_basalt": 12
+          }
+        },
+        "duplicate_events": {
+          "detected": true,
+          "as": [
+            "duplicate_usage (potential)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_cobalt": -8
+          }
+        },
+        "wrong_customer": {
+          "detected": true,
+          "as": [
+            "customer_attribution (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": 43,
+            "acct_fjord": -21
+          }
+        },
+        "wrong_price": {
+          "detected": true,
+          "as": [
+            "pricing (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_aurora": -371
+          }
+        },
+        "wrong_quantity": {
+          "detected": true,
+          "as": [
+            "quantity_mismatch (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_basalt": -29289
+          }
+        },
+        "missing_credit": {
+          "detected": true,
+          "as": [
+            "pricing (potential)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_ember": -150
+          }
+        },
+        "late_events": {
+          "detected": true,
+          "as": [
+            "delayed_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_cobalt": 30
+          }
+        },
+        "unexpected_charge": {
+          "detected": true,
+          "as": [
+            "unexpected_charge (investigate)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": -2500
+          }
+        },
+        "failed_job_billed": {
+          "detected": true,
+          "as": [
+            "non_billable_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_aurora": -40
+          }
+        },
+        "too_old_backfill": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_fjord": 162
+          }
+        },
+        "clock_skew": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_ember": 61
+          }
+        },
+        "shared_identifier": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_fjord": 31
+          }
+        },
+        "wrong_tier_mode": {
+          "detected": true,
+          "as": [
+            "pricing (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": -950
+          }
+        }
+      }
+    },
+    "clean_requests_only": {
+      "findings": 0,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 0,
+      "simulatedOverBilledMinor": 0,
+      "defects": {}
+    },
+    "combined_requests_only": {
+      "findings": 62,
+      "falsePositives": 0,
+      "simulatedUnderBilledMinor": 318,
+      "simulatedOverBilledMinor": 33308,
+      "defects": {
+        "missing_events": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_basalt": 12
+          }
+        },
+        "duplicate_events": {
+          "detected": true,
+          "as": [
+            "duplicate_usage (potential)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_cobalt": -8
+          }
+        },
+        "wrong_customer": {
+          "detected": true,
+          "as": [
+            "customer_attribution (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": 43,
+            "acct_fjord": -21
+          }
+        },
+        "wrong_price": {
+          "detected": true,
+          "as": [
+            "pricing (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_aurora": -371
+          }
+        },
+        "wrong_quantity": {
+          "detected": true,
+          "as": [
+            "quantity_mismatch (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_basalt": -29289
+          }
+        },
+        "missing_credit": {
+          "detected": true,
+          "as": [
+            "pricing (potential)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_ember": -150
+          }
+        },
+        "late_events": {
+          "detected": true,
+          "as": [
+            "delayed_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_cobalt": 30
+          }
+        },
+        "unexpected_charge": {
+          "detected": true,
+          "as": [
+            "unexpected_charge (investigate)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": -2500
+          }
+        },
+        "failed_job_billed": {
+          "detected": true,
+          "as": [
+            "non_billable_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_aurora": -40
+          }
+        },
+        "too_old_backfill": {
+          "detected": true,
+          "as": [
+            "delayed_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_fjord": 162
+          }
+        },
+        "clock_skew": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_ember": 61
+          }
+        },
+        "shared_identifier": {
+          "detected": true,
+          "as": [
+            "missing_usage (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_fjord": 31
+          }
+        },
+        "wrong_tier_mode": {
+          "detected": true,
+          "as": [
+            "pricing (confirmed)"
+          ],
+          "customer": true,
+          "amount": true,
+          "confidence": true,
+          "evidence": true,
+          "expectedImpactMinor": {
+            "acct_dune": -950
+          }
+        }
+      }
+    }
+  }
+}

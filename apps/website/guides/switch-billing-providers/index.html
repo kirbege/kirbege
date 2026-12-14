@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Billing migration: compare invoices before cutover · Kirbege</title>
+  <meta name="description" content="Run the old and new billing provider side by side and compare every customer's invoice before you cut over, with a report finance can sign off.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Migrations</span></nav>
+      <h1>Switch billing providers safely</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+
+      <p class="lede">Moving from Stripe Billing meters to Metronome, from Chargebee to Lago, or between any two providers Kirbege reads: run both side by side for a billing period, then compare every customer’s invoice before you cut over. Kirbege does the comparison, explains each difference, and writes a report finance can sign off.</p>
+
+      <h2 id="why">Why a parallel run</h2>
+      <p>Both Stripe’s guide for moving usage billing to Metronome and Orb’s guide for moving from Stripe tell you to run old and new billing together and check that invoices match before switching.</p>
+      <p>A new provider can count the same usage differently (a duplicate rule, a late-event window, rounding, a missing price tier), and you only find out when a customer pays a different amount. A parallel run finds it while the old provider is still the one billing.</p>
+
+      <h2 id="map">1. Map your customers</h2>
+      <p>Each provider has its own customer IDs. Between Stripe and Metronome, Kirbege pairs them for you: it reads both customer lists (read-only), tries every field on one side against every field on the other, and pairs customers through the fields with the most exact one-to-one matches. A Stripe metadata key against a Metronome ingest alias is typical.</p>
+<pre class="code"><span class="c">$ npx kirbege customers --from stripe --to metronome --allow-live-read --include-unpaired</span>
+Stripe: 312 customers. Metronome: 313 customers.
+
+Fields with matching values:
+  → Stripe metadata.account_id = Metronome ingest_alias: 310 matched
+    Stripe id = Metronome external_id: 12 matched
+
+! Paired 310 customers through metadata.account_id = ingest_alias.
+  2 only on Stripe: cus_Qr2Ka…, cus_X81mP…
+  3 only on Metronome: 9a1c0f2e-…, …
+Map written to migration-map.csv.</pre>
+      <p class="muted">Illustrative output. Kirbege ran this against a Stripe test account and the Metronome sandbox on 3 December 2026.</p>
+      <p>Matches are exact. A value that is on two customers on either side is never paired, and names are only used if you ask (<code>--by name=name</code>), because two customers can share one. The output shows field names and counts, never emails or names. With other providers, or to choose the fields yourself, write the CSV by hand, in your own IDs:</p>
+<pre class="code">customer,from,to,name
+acme,cus_PmX81…,6410b767-5e62-…,Acme
+bolt,cus_Qr2Ka…,bolt,Bolt
+newco,,9a1c0f2e-…,New Co        <span class="c"># only on the new provider yet</span></pre>
+      <p>The <code>to</code> column takes a Metronome customer ID or its ingest alias. A side left empty means the customer isn’t on that provider; the report lists them as billed by one side only.</p>
+
+      <h2 id="run">2. Compare one period</h2>
+<pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...   METRONOME_API_TOKEN=...</span>
+<span class="c">$ npx kirbege migrate compare --from stripe --to metronome --map migration-map.csv \
+    --period 2026-11 --allow-live-read -f markdown -o parity.md --save-invoices parity-inputs</span>
+Migration parity, Stripe → Metronome, 2026-11-01 to 2026-12-01
+✗ FAIL: 41 match, 0 within tolerance, 2 mismatch, 0 only on Stripe, 1 only on Metronome (44 customers; tolerance exact (no tolerance); tax not compared)
+Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60 USD, gross difference 60 USD
+
+✗ bolt (Bolt): MISMATCH, 409 USD → 399 USD (-10 USD, -2.44%)
+    usage quantity 2200 → 2150 (-50): the two providers counted different usage
+    usage charges 360 → 350 (-10)
+…</pre>
+      <p class="muted">The output above is illustrative. Kirbege read both sides for real in a Stripe test account and the Metronome sandbox on 3 December 2026.</p>
+      <ul>
+        <li><strong>Read-only on both providers.</strong> Live data needs <code>--allow-live-read</code>, and Stripe accepts only a restricted key. Nothing is changed in either account.</li>
+        <li><strong>Exact by default.</strong> A cent is a difference. If you agree a tolerance, set it: <code>--tolerance 1</code> (1% of the old amount) or <code>--tolerance-minor 1</code> (one cent), and the larger applies. Stripe’s <a href="https://docs.stripe.com/billing/subscriptions/usage-based/migrate-to-metronome/test-and-deploy">cutover checklist</a> for Metronome recommends under 1% variance without saying what it is measured on; <code>--tolerance 1</code> applies 1% to each customer, so one large difference cannot hide in a matching total.</li>
+        <li><strong>Tax is shown, not compared,</strong> because providers often don’t compute tax during a parallel run. <code>--include-tax</code> compares it.</li>
+        <li><strong>Lines count by their own service period.</strong> If one provider bills the base fee in advance and the other in arrears, the difference shows up in that line, not as noise across the whole invoice.</li>
+        <li><strong>Exit code 1</strong> when any customer differs beyond the tolerance, is billed in another currency, or is billed by only one provider. Use it as a gate in CI or in the cut-over checklist.</li>
+      </ul>
+
+      <h2 id="read">3. Read the differences</h2>
+      <p>Each customer that differs says where: usage quantity (the providers counted different usage), usage charges at the same quantity (a price or tier difference), base fee, minimum, discounts, credits, or tax. Draft invoices are flagged, because their amounts can still change. Differences in both directions are never netted: the report shows the net and the gross difference.</p>
+      <p>Usage quantity differences are the ones to chase first. Run <a href="/guides/how-discrepancies-work/"><code>kirbege assure</code></a> against the new provider with your usage export, and Kirbege finds which events it counted differently and why.</p>
+
+      <h2 id="signoff">4. Sign off</h2>
+      <p>The Markdown report (<code>-f markdown</code>) is written for finance: the verdict, totals, every difference, the method, and a sign-off table. It also records a SHA-256 fingerprint of each side’s invoices; <code>--save-invoices</code> keeps the exact inputs behind them, so a reviewer can rerun the comparison from the files and get the same result:</p>
+<pre class="code"><span class="c">$ npx kirbege migrate compare --from parity-inputs/from-invoices.json \
+    --to parity-inputs/to-invoices.json --map map.csv --period 2026-11</span></pre>
+      <p><code>-f csv</code> gives one row per customer for a spreadsheet; <code>-f json</code> gives everything.</p>
+
+      <h2 id="providers">Which providers</h2>
+      <p>Any two of Stripe, Metronome, Lago, Orb, OpenMeter, Polar and Chargebee, or saved invoice files. Two accounts of the same provider (for example two Stripe accounts) need one side saved to a file first, because keys come from one environment.</p>
+      <p>Without a <code>kirbege.yml</code>, Kirbege tells usage from base fees on Stripe by the price (metered or not) and on Metronome by the line type. The <a href="/providers/">provider matrix</a> says what has been checked against a real account for each.</p>
+
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/how-discrepancies-work/">How discrepancies work →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

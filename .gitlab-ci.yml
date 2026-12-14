@@ -1,0 +1,168 @@
+# CI on GitLab, where the repository lives. Mirrors .github/workflows/ci.yml job for job; the GitHub workflow stays
+# for a GitHub mirror (and because it dogfoods the GitHub Action itself). Here the same example runs use the CLI,
+# which is what the action runs.
+#
+# Pipelines run on merge requests, on pushes to the default branch, on schedules and by hand (Build → Pipelines →
+# Run pipeline). The full mutation run and the live provider checks run only on a schedule or by hand: add a weekly
+# schedule (Build → Pipeline schedules, e.g. "0 6 * * 1") and these masked CI/CD variables, sandbox or test-mode keys
+# only: STRIPE_TEST_RESTRICTED_KEY, METRONOME_SANDBOX_TOKEN, LAGO_API_KEY, LAGO_API_URL. A missing one is skipped.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never # the merge request pipeline covers it
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+
+default:
+  # Not -slim: the Python demo app's tests need python3.
+  image: docker.io/library/node:24-bookworm
+  interruptible: true
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+    policy: pull-push
+  before_script:
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+
+variables:
+  npm_config_cache: $CI_PROJECT_DIR/.npm
+
+# Secret, code, dependency, container and DAST scans, and Renovate: ci/security.gitlab-ci.yml.
+include:
+  - local: ci/security.gitlab-ci.yml
+
+.weekly: &weekly
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+
+test:
+  script:
+    - npm run typecheck
+    # Every test, with coverage; fails if line or branch coverage drops below the thresholds in vitest.config.ts.
+    - npm run coverage
+    - |
+      # The GitHub Action's bundle is up to date
+      npm run build -w @kirbege/github-action
+      git diff --exit-code packages/github-action/dist || { echo "Run 'npm run build' and commit packages/github-action/dist"; exit 1; }
+    - npm run build
+    # Dogfood: the example scenarios, as the action runs them.
+    - node packages/cli/dist/bin.js run examples/basic-usage/billing-tests.yml -b examples/basic-usage/billing-baseline.json
+    - node packages/cli/dist/bin.js run examples/edge-cases/billing-tests.yml -f junit -o kirbege-edge-cases.xml
+    - node packages/cli/dist/bin.js run examples/metronome-rules/billing-tests.yml -f junit -o kirbege-metronome-rules.xml
+    - node packages/cli/dist/bin.js run examples/metronome-tutorial/billing-tests.yml -f junit -o kirbege-metronome-tutorial.xml
+    - node packages/cli/dist/bin.js run examples/vbilling/billing-tests.yml -f junit -o kirbege-vbilling.xml
+    - node packages/cli/dist/bin.js run examples/backfill-and-corrections/billing-tests.yml -f junit -o kirbege-backfill.xml
+    - |
+      # Revenue assurance example: must find exactly the four planted faults (exit 1); anything else is a regression.
+      set +e
+      node packages/cli/dist/bin.js assure -c examples/revenue-assurance/billing.yml \
+        --ledger examples/revenue-assurance/ledger.csv --recording examples/revenue-assurance/recording.jsonl \
+        --provider-usage examples/revenue-assurance/provider-usage.csv --invoices examples/revenue-assurance/invoices.json \
+        --start 2026-01-01T00:00:00Z --end 2026-02-01T00:00:00Z --json > assure.json
+      code=$?
+      set -e
+      test "$code" = 1
+      node -e "const r=require('./assure.json'); if (r.summary.discrepancies!==4||r.summary.confirmedUnderBilledMinor!==30000||r.summary.confirmedOverBilledMinor!==12000) { console.error(r.summary); process.exit(1) }"
+      # The same run from the example's kirbege.yml, with no flags, after checking its usage export.
+      (cd examples/revenue-assurance && node ../../packages/cli/dist/bin.js ledger check)
+      set +e; (cd examples/revenue-assurance && node ../../packages/cli/dist/bin.js assure --json > ../../assure-config.json); code=$?; set -e
+      test "$code" = 1
+      node -e "const r=require('./assure-config.json'); if (r.summary.discrepancies!==4) { console.error(r.summary); process.exit(1) }"
+    # The pattern for your own repo: run the app's tests that record its usage requests, then assert on them.
+    - node examples/recorder-demo/record.mjs
+    - node packages/cli/dist/bin.js run examples/recorder-demo/billing-tests.yml -f junit -o kirbege-recorder-demo.xml
+    # An app in another language asserts its billing in its own tests, run under the recording server.
+    - >-
+      node packages/cli/dist/bin.js record -o examples/recorder-demo-python/recordings/api-usage.jsonl
+      --config examples/recorder-demo-python/billing-tests.yml -- python3 examples/recorder-demo-python/test/test_usage.py
+  coverage: '/All files\s*\|\s*([\d.]+)/'
+  artifacts:
+    when: always
+    reports:
+      junit: kirbege-*.xml
+
+# The hub on a real Postgres (the test job uses the embedded PGlite): drivers differ (bigint as string, for one).
+hub-postgres:
+  services:
+    - name: docker.io/library/postgres:17-alpine
+      alias: postgres
+  variables:
+    POSTGRES_PASSWORD: pw
+    HUB_TEST_DATABASE_URL: postgres://postgres:pw@postgres:5432/postgres
+  script:
+    - npx vitest run apps/hub
+
+# Backups are tested by restoring them (docs/security/BACKUP_AND_RECOVERY.md): backup.sh (encrypted), restore.sh
+# into a new database, verify-restore against the manifest, the hub serving the restored data, and a changed backup,
+# a wrong passphrase and a non-empty target refused. BACKUP_DRILL=1: a missing prerequisite fails the job.
+backup-drill:
+  services:
+    - name: docker.io/library/postgres:17-alpine
+      alias: postgres
+  variables:
+    POSTGRES_PASSWORD: pw
+    HUB_TEST_DATABASE_URL: postgres://postgres:pw@postgres:5432/postgres
+    BACKUP_DRILL: "1"
+  script:
+    # pg_dump must be at least the server's major version: PostgreSQL's own apt repository has 17.
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-common gnupg >/dev/null
+    - /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+    - apt-get install -y -qq --no-install-recommends postgresql-client-17 >/dev/null
+    - npm run build
+    - npx vitest run apps/hub/test/backup-restore.test.ts
+
+# The hub in a real browser: sign-in, findings, the close with a second approval, materiality, the audit log.
+hub-browser:
+  script:
+    - npm exec -w @kirbege/hub -- playwright-core install --with-deps chromium
+    - npm run test:e2e
+
+# The end-to-end integration suite (integration/, docs/testing/integration.md). It starts its own Docker Compose stack
+# and talks to it on 127.0.0.1, so it needs a runner whose jobs use the host's Docker (a shell executor, or a Docker
+# executor with the host socket mounted), tagged docker-host; docker-in-docker does not work (the ports would be on
+# the dind service's loopback). Optional and by hand: it never blocks a pipeline.
+integration:
+  image: docker.io/library/node:24-bookworm
+  tags: [docker-host]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"
+      when: manual
+  allow_failure: true
+  timeout: 20m
+  script:
+    - npm run test:integration
+  artifacts:
+    when: on_failure
+    paths: [reports/integration/]
+
+# Mutation testing of the money code (stryker.config.mjs): each small change to the code must make a test fail.
+# The pricing engine on every pipeline (a few minutes); the whole engine weekly and by hand (about half an hour).
+mutation-pricing:
+  script:
+    - npm run mutation:pricing
+
+mutation:
+  <<: *weekly
+  timeout: 90m
+  script:
+    - npm run mutation
+  artifacts:
+    when: always
+    paths: [reports/mutation/]
+
+# Read the real provider sandboxes and check the response shapes Kirbege depends on. Read-only.
+live-providers:
+  <<: *weekly
+  variables:
+    STRIPE_SECRET_KEY: $STRIPE_TEST_RESTRICTED_KEY
+    METRONOME_API_TOKEN: $METRONOME_SANDBOX_TOKEN
+  script:
+    - npm run test:live
+
+lint:
+  script:
+    - npm run lint

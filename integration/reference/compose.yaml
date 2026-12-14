@@ -1,0 +1,22 @@
+# The reference-workload stack (docs/testing/reference-workloads.md). Started and removed by
+# integration/reference/run.mjs under a project name of its own; nothing here touches the root compose.yaml stack.
+#
+# Only QuestDB runs in Docker: it is a single container, so the database-ingestion and storage workloads go through a
+# real QuestDB. PostHog and Trigger.dev need eight or more services each to self-host; their workloads run against API
+# emulators in the test process instead (src/servers.ts), and the reports say so.
+services:
+  questdb:
+    image: questdb/questdb:9.2.2@sha256:d9025abc02a6143ab7fc20eb6f49bc36da47d6298deadcf63c523708a7ec10be
+    # Published on this machine only, on a port the runner picked as free.
+    ports:
+      - "127.0.0.1:${REF_QUESTDB_PORT:-9000}:9000"
+    environment:
+      # No usage reports to QuestDB's servers, even though every row here is synthetic.
+      QDB_TELEMETRY_ENABLED: "false"
+      # Only the HTTP endpoint (ILP /write, /exp, /exec) is used.
+      QDB_PG_ENABLED: "false"
+      QDB_LINE_TCP_ENABLED: "false"
+      QDB_LINE_UDP_ENABLED: "false"
+    # Throwaway: the data lives in memory and is gone when the container stops.
+    tmpfs:
+      - /var/lib/questdb:size=1g

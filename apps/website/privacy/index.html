@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Privacy policy · Kirbege</title>
+  <meta name="description" content="How the hosted Kirbege hub and the Kirbege Stripe App handle your data: what is stored, where, for how long, and how to delete it.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <h1>Privacy policy</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">This policy covers the hosted Kirbege hub and the Kirbege Stripe App, run by Simply Technical. If you run Kirbege yourself (the CLI, or a hub you host), nothing on this page applies: your data stays with you.</p>
+
+      <h2 id="collect">What we collect</h2>
+      <ul>
+        <li><strong>Your account:</strong> your email address, the organizations you belong to and your role. We use it to sign you in (by emailed link, passkey, Google, Microsoft or your organization's single sign-on; there are no passwords) and to send the alerts and digests you choose. If you link Google, Microsoft or single sign-on, we keep that provider's identifier for you and the email address it gave.</li>
+        <li><strong>Sign-in security:</strong> for each session, how you signed in, when, and a short description of the browser (for example "Firefox on Windows", from its user agent); a random device identifier, kept as a hash, so we can email you about a sign-in from a new device; your recent security history (sign-ins, passkeys added or removed), kept 400 days. A passkey's public key only: the private key never leaves your device.</li>
+        <li><strong>Reports you upload:</strong> findings with your customers' IDs as they appear in your billing provider (and their names, if your report includes them), amounts, invoice and meter IDs, evidence lines, run summaries, failed-run messages, and comments your team writes. Not your usage export.</li>
+        <li><strong>Evidence packs, only if you upload them</strong> (<code>--upload-evidence</code>): the usage events behind a finding, for that customer and period. These are raw usage records; nothing is uploaded unless you add that option.</li>
+        <li><strong>If you connect Stripe</strong> (the optional hosted scan): the Kirbege Stripe App reads invoices, prices, billing meters and their usage totals, with read-only permissions you approve in Stripe. It reads them to find usage that was counted but not billed, and stores only the findings, as above. It stores no invoices, customer emails or payment details. It keeps one credential, a Stripe refresh token, encrypted.</li>
+        <li><strong>Settings you enter:</strong> Slack webhook URLs (encrypted), alert rules, schedules.</li>
+        <li><strong>Request limits:</strong> to slow down abuse, we count sign-in attempts per email address and per IP address, and requests per account, project and IP address, kept only as one-way hashes and deleted within about two days.</li>
+        <li><strong>Operational logs:</strong> request IDs, routes, status codes and durations. No email addresses, secrets or report contents.</li>
+        <li><strong>Early-access requests</strong> from this website: the email address you enter and what you are interested in, to reply to you.</li>
+      </ul>
+
+      <h2 id="use">How we use it</h2>
+      <p>Only to provide the hub to you: show your findings, send your alerts, run the scans you schedule, and keep the service secure. We do not sell your data, use it for advertising, or share it with anyone except the services below. The website has no analytics or tracking cookies. The hub sets three cookies, all needed for signing in: your session, a device identifier (so a sign-in from a new device can be flagged), and, for ten minutes while you sign in with Google, Microsoft or single sign-on, that sign-in's state.</p>
+
+      <h2 id="processors">Services that process data for us</h2>
+      <p>The current list, with what each receives, is kept in the <a href="https://github.com/Kirbege/kirbege/blob/main/docs/legal/SUBPROCESSORS.md">subprocessor register</a>. In short:</p>
+      <ul>
+        <li>Render: runs the hub (United States).</li>
+        <li>Neon: holds the hub's Postgres database (United States).</li>
+        <li>Cloudflare: serves this website and passes early-access requests on to Resend. It does not store them.</li>
+        <li>Resend: sends sign-in links and alert emails (your email address and the email's contents), and delivers early-access requests to our support mailbox (the email address you entered and what you asked about).</li>
+        <li>Google, Microsoft: only if you sign in with them.</li>
+        <li>WorkOS: only if your organization uses single sign-on or directory sync.</li>
+        <li>Stripe: only if you connect it, to read your account as described above.</li>
+        <li>Slack: only if you add a webhook, to post your alerts.</li>
+      </ul>
+
+      <h2 id="retention">How long we keep it</h2>
+      <p>Reports, findings, evidence packs, failed-run messages and unusual-usage alerts are deleted after the retention period your organization sets (30 days to 10 years; 400 days by default). The audit log stays as long as the organization: it is append-only, so a person who deletes their account appears in it only as a random account id. The organization also keeps its records of their work (statuses, notes, sign-offs, and their comments unless they choose to remove the text) without their name. Disconnecting Stripe deletes the stored token at once; you can also uninstall the app in your Stripe Dashboard. An owner can export all of the organization's data as JSON, or delete the organization and everything it holds, at any time from Settings. Database backups kept by our hosting provider expire on that provider's schedule, after which deleted data is gone from them too. An early-access request stays in our support mailbox until it is answered, and at most 12 months; ask and we delete it sooner.</p>
+
+      <h2 id="security">Security</h2>
+      <p>Each organization's data is separated by row-level security in Postgres. Credentials are encrypted with AES-256-GCM under a key kept outside the database; sign-in links, sessions and API tokens are stored only as hashes. No system is perfectly secure; the <a href="/trust/">trust model</a> explains each control and how to check it.</p>
+
+      <h2 id="rights">Your rights</h2>
+      <p>You can see, export, correct or delete your data from the hub: an owner exports or deletes an organization from Settings, and anyone can delete their own account from Account. Or ask us at <a href="mailto:support@kirbege.com">support@kirbege.com</a>. We aim to answer within 30 days, or sooner where the law that applies to you requires. Your customers' data in reports is your organization's to manage: we act on your instructions for it.</p>
+
+      <h2 id="changes">Changes</h2>
+      <p>If this policy changes in a way that affects what we collect or who sees it, we will email organization owners before it takes effect.</p>
+
+      <h2 id="contact">Contact</h2>
+      <p>Simply Technical, <a href="mailto:support@kirbege.com">support@kirbege.com</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/" aria-current="page">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

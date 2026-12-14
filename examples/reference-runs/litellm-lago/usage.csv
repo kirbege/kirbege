@@ -1,0 +1,6 @@
+id,customer,quantity,timestamp
+chatcmpl-001,acme,1200,2026-12-03T00:00:00Z
+chatcmpl-002,acme,800,2026-12-03T00:01:00Z
+chatcmpl-003,bolt,1500,2026-12-03T00:02:00Z
+chatcmpl-004,bolt,700,2026-12-03T00:03:00Z
+chatcmpl-005,acme,300,2026-12-03T00:04:00Z

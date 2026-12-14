@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reconcile Metronome usage billing: quick start · Kirbege</title>
+  <meta name="description" content="From nothing to your first Metronome usage reconciliation report in about 30 minutes: export usage, map customers, run one command.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Quick start</span></nav>
+      <h1>Quick start: Metronome</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+
+      <p class="lede">At the end you will have a report of what Metronome missed or counted twice last month, priced, with what to do about each finding. It runs on your machine; nothing is sent to Kirbege.</p>
+
+      <h2 id="need">What you need</h2>
+      <ul>
+        <li><strong>Node.js 22 or later.</strong></li>
+        <li><strong>Your usage records</strong> for last month: customer, quantity, timestamp, and ideally the <code>transaction_id</code> you send to Metronome. <a href="/guides/export-your-usage/">How to export it</a>.</li>
+        <li><strong>A Metronome API token</strong> (Connections → API tokens). Ask Metronome support to scope it to read-only access. Metronome tokens look the same in sandbox and production, so Kirbege treats every token as live and needs your explicit consent (<code>allowLiveRead: true</code>); it only sends read requests.</li>
+        <li><strong>The billable metric's ID</strong> (Offering → Billable metrics → your metric) and, to check invoices, the <strong>product's ID</strong>.</li>
+      </ul>
+
+      <h2 id="init">1. Create the config</h2>
+<pre class="code"><span class="c">$ npx kirbege init --provider metronome --ledger usage.csv --unit tokens --customers provider</span></pre>
+      <p>Keep <code>--customers provider</code> when your records use the IDs you send to Metronome as <code>customer_id</code>: Kirbege finds each Metronome customer by that ingest alias. Otherwise see <a href="/guides/map-customer-ids/">Map your customer IDs</a>.</p>
+
+      <h2 id="config">2. Describe your meter and price</h2>
+      <p>Open <code>kirbege.yml</code>: set the event type, and link the plan to Metronome so usage and invoice lines are read from the right metric and product.</p>
+<pre class="code">meter:
+  eventName: tokens                  <span class="c"># the event_type you send</span>
+  profile: metronome
+  unit: tokens
+plans:
+  standard:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.00002" }
+    metronome:
+      billableMetric: 6c1b1b9e-...   <span class="c"># Offering → Billable metrics</span>
+      product: 0a9d2f7c-...          <span class="c"># the product on your rate card</span></pre>
+      <p>If your price depends on a property (per model, per tier), add a <code>dimension</code>: see <a href="/guides/config-reference/#dimension">Config reference</a>.</p>
+
+      <h2 id="export">3. Check your usage export</h2>
+<pre class="code"><span class="c">$ npx kirbege ledger check</span></pre>
+      <p>Fix anything marked <b>✗</b>: <a href="/guides/troubleshooting/#ledger">Troubleshooting</a>.</p>
+
+      <h2 id="run">4. Run it</h2>
+<pre class="code"><span class="c">$ export METRONOME_API_TOKEN=...
+$ npx kirbege assure</span>
+Reading Metronome data, read-only (Kirbege cannot tell a sandbox token from a production one).
+Revenue assurance · 2026-01-01 to 2026-02-01 · plan standard
+...</pre>
+      <p>Metronome answers usage questions for whole UTC days, so periods must start and end at midnight UTC; <code>last-month</code> and <code>2026-01</code> always do.</p>
+      <p>Amounts are read from invoices whose credit type is a currency in cents (for example "USD (cents)"); invoices in custom credit types are listed as not compared.</p>
+
+      <h2 id="next">5. Next</h2>
+      <ul>
+        <li><a href="/guides/run-it-every-day/">Run it every day</a>, with alerts.</li>
+        <li><a href="/guides/production-send-log/">Add the send log</a> so findings name the exact event.</li>
+      </ul>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/export-your-usage/">Next: Export your usage →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

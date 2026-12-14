@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reconcile Stripe usage billing: quick start · Kirbege</title>
+  <meta name="description" content="From nothing to your first Stripe meter reconciliation report in about 30 minutes: export usage, map customers, run one command with a read-only key.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Quick start</span></nav>
+      <h1>Quick start: Stripe</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
+
+      <p class="lede">At the end you will have a report of what your Stripe billing missed or charged twice last month, priced, with what to do about each finding. Nothing is sent to Kirbege: it runs on your machine.</p>
+
+      <h2 id="need">What you need</h2>
+      <ul>
+        <li><strong>Node.js 22 or later.</strong></li>
+        <li><strong>Your usage records</strong> for last month: one row per usage event with the customer, the quantity and when it happened. Ideally also the identifier your app sends to Stripe with each meter event. <a href="/guides/export-your-usage/">How to export it</a>.</li>
+        <li><strong>A restricted Stripe key</strong> (Developers → API keys → Create restricted key) with <b>Read</b> on <em>Billing Meters</em>, <em>Invoices</em>, <em>Prices</em> and <em>Customers</em>, and nothing else. It starts with <code>rk_live_</code>. Kirbege refuses full secret keys for live data, and only ever reads.</li>
+      </ul>
+
+      <h2 id="scan">Before you start: a five-minute scan</h2>
+      <p>With only the restricted key, and no config or export, <code>kirbege scan</code> checks one link of the chain: whether each metered line on the past year's invoices billed what its meter counted (<code>--days 35</code> for just the last month).</p>
+      <p>It also lists meters that counted usage before and nothing in the latest period while still invoiced, to investigate. Each finding links to the invoice in your Stripe Dashboard. Usage that reached Stripe after an invoice was finalized is counted but never billed, and the scan prices it with your own Stripe prices.</p>
+<pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...
+$ npx kirbege scan --allow-live-read</span>
+4 invoices, 3 metered lines compared with what
+  the meter counted (12 read requests).
+
+Counted by Stripe but not billed, confirmed:
+  10.00 USD
+
+  [confirmed] cus_a · 2026-01-01 to 2026-02-01
+    counted 1300, billed 1250 · 10.00 USD · in_a</pre>
+      <p>A gap is <b>confirmed</b> only when the line's period starts and ends on whole minutes, because Stripe's meter totals can only be read by the minute. Otherwise it is potential. The scan can't see usage your app never sent, or that Stripe refused; the steps below check that too.</p>
+      <p>Trying it in test mode with a test clock? Stripe leaves test-clock invoices out of its invoice list, so pass the clock: <code>npx kirbege scan --test-clock clock_...</code> scans that clock's customers at the clock's time.</p>
+
+      <h2 id="init">1. Create the config</h2>
+<pre class="code"><span class="c">$ npx kirbege init</span>
+Billing provider (stripe, metronome, lago, orb)? [stripe]
+Your usage export (CSV or JSON Lines)? [usage.csv]
+What do you meter (tokens, API requests, GPU-hours...)? [units] <b>tokens</b>
+How does your export name customers: provider (cus_...), map:&lt;file.csv&gt;, or stripe-metadata:&lt;key&gt;? [provider]</pre>
+      <p>For the last question: if your records use Stripe's <code>cus_...</code> IDs, keep <code>provider</code>. If they use your own IDs, see <a href="/guides/map-customer-ids/">Map your customer IDs</a>; the quickest is usually <code>stripe-metadata:account_id</code> when your Stripe customers carry your ID in their metadata.</p>
+      <p>This writes <code>kirbege.yml</code>. In a script or CI, pass the answers as flags instead: <code>npx kirbege init --provider stripe --ledger usage.csv --unit tokens --customers stripe-metadata:account_id</code>.</p>
+
+      <h2 id="price">2. Bring in your price</h2>
+      <p>Find your metered price's ID in Stripe (Product catalog → your product → the usage price, <code>price_...</code>) and import it:</p>
+<pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...
+$ npx kirbege import --from stripe --plan standard=price_1Qx... --allow-live-read</span></pre>
+      <p>This replaces the placeholder plan with your real price (tiers, packages and all) and sets <code>meter.eventName</code> from the price's meter. Use <code>--plan standard=my_lookup_key</code> if you use lookup keys, and add <code>--base-price standard=price_...</code> if the plan has a flat monthly fee. Later, check the two still agree:</p>
+<pre class="code"><span class="c">$ npx kirbege drift --from stripe --allow-live-read</span>
+✓ standard → price_1Qx... (meter mtr_...)
+    usage charges match at 6 quantities (0 to 100000)
+
+No drift: the Stripe catalog matches the config.</pre>
+
+      <h2 id="export">3. Check your usage export</h2>
+      <p>Put last month's export where the config points (<code>usage.csv</code>) and check it:</p>
+<pre class="code"><span class="c">$ npx kirbege ledger check</span>
+usage.csv: 48210 rows (CSV), 48102 billable, 312 customers, 9120443 units
+Columns: customer ← customer, quantity ← tokens, timestamp ← created_at, id ← request_id
+Period 2026-01-01T00:00:00Z – 2026-02-01T00:00:00Z: 48102 rows inside, 0 before, 0 after
+
+✓ Ready: events can be matched one by one.</pre>
+      <p>Fix anything marked <b>✗</b> before going on; <a href="/guides/troubleshooting/#ledger">Troubleshooting</a> explains each message.</p>
+
+      <h2 id="run">4. Run it</h2>
+<pre class="code"><span class="c">$ npx kirbege assure</span>
+Revenue assurance · 2026-01-01 to 2026-02-01 · plan standard
+Compared: what Stripe counted; invoices: quantities, usage prices and base fees.
+
+312 customers · 48102 records · 9120443 tokens recorded · 9104210 billed
+3 discrepancies: 2 confirmed, 0 potential, 1 to investigate.
+  Confirmed, not billed     1,284.50 USD
+
+Causes, largest first:
+  1. [critical] 1 customer was billed for less usage than your records show (acct_88): confirmed +1,212.00 USD
+     → ...</pre>
+      <p>Each finding has a <b>How to recover</b> line: send the usage again before a deadline, bill it by hand, or credit the customer. <a href="/guides/how-discrepancies-work/">How discrepancies work</a> explains confirmed, potential and investigate, and how amounts are calculated.</p>
+      <p>The report ends with its <b>chain coverage</b>: which of the four links it checked (recorded → sent, sent → counted, counted → invoiced, and the invoice close), and what would check the rest.</p>
+      <p>The command exits 1 when there are confirmed findings (<code>failOn: confirmed</code> in the config), which is what a scheduled job needs.</p>
+
+      <h2 id="next">5. Next</h2>
+      <ul>
+        <li><strong>Run it every day</strong> and get alerts: <a href="/guides/run-it-every-day/">Run it every day</a>.</li>
+        <li><strong>Name the exact event</strong> behind each gap: <a href="/guides/production-send-log/">add the send log</a>. Without it, findings are per customer.</li>
+        <li><strong>Find events Stripe refused</strong>, at once or after accepting them: <a href="/guides/stripe-rejected-events/">read Stripe's meter error reports</a>.</li>
+        <li><strong>Check prices per model or tier</strong>, minimums and more: <a href="/guides/config-reference/">Config reference</a>.</li>
+        <li><strong>See the whole process</strong>, including what to check by hand: <a href="/guides/usage-based-billing-reconciliation/">the reconciliation checklist</a>.</li>
+      </ul>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/export-your-usage/">Next: Export your usage →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

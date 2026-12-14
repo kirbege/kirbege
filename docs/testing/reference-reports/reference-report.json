@@ -1,0 +1,3581 @@
+{
+  "notice": "All data in this report is synthetic: invented customers, usage and prices, in a simulated Stripe test-mode account. Its amounts are not revenue, and its leakage figures are not losses of any real business.",
+  "generatedFor": {
+    "seed": 20261201,
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "sources": {
+      "posthog": "PostHog HogQL query API emulator (servers.ts); not a PostHog instance",
+      "triggerdev": "Trigger.dev runs API emulator (servers.ts); not a Trigger.dev instance",
+      "questdb": "QuestDB container (questdb/questdb:9.2.2) on 127.0.0.1"
+    },
+    "provider": "simulated Stripe test-mode account (stripe-sim.ts), read through Kirbege's Stripe client from a read-only local stub"
+  },
+  "oracle": {
+    "emissions": 8120,
+    "duplicatesSuppressed": 158,
+    "conflictingDuplicates": 0,
+    "nonBillable": 149,
+    "outsidePeriod": 18,
+    "unattributed": 0,
+    "lateWithinGrace": 12,
+    "lateAfterClose": 0,
+    "expectedRevenueMinor": 61017
+  },
+  "totals": {
+    "injected": 13,
+    "detected": 13,
+    "detectedActionable": 12,
+    "fullyCorrect": 13,
+    "falsePositives": 0,
+    "detectionRate": 1,
+    "reconcileMs": 12843
+  },
+  "providerWrites": 0,
+  "scenarios": [
+    {
+      "id": "clean",
+      "title": "Control: no fault injected",
+      "faults": [],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61017,
+        "underBilledMinor": 0,
+        "overBilledMinor": 0,
+        "incorrectAmounts": 0
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 0,
+        "reconcileMs": 947
+      },
+      "assessment": {
+        "defects": [],
+        "falsePositives": []
+      },
+      "detected": 0,
+      "injected": 0,
+      "fullyCorrect": 0
+    },
+    {
+      "id": "missing_events",
+      "title": "One fault: missing events",
+      "faults": [
+        "missing_events"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7783,
+        "missingFromBilling": 12,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61005,
+        "underBilledMinor": 12,
+        "overBilledMinor": 0,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 12,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 12,
+        "reconcileMs": 795
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "missing_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_basalt": 12
+            },
+            "reportedImpactMinor": {
+              "acct_basalt": 12
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_7cee68e7ae3e4973",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 2643ae14-3733-46a2-a3a1-fa2faf9ea3af was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_2f8996a47bc2fb73",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 3151f4c2-41f4-4c9c-91e3-668614e07f75 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_523569471eca36d3",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 6b0dc790-4464-469f-9bc6-cd13f50f6d33 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_26184b61fe60dab2",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 7d053a9f-e50a-401f-83f2-cd049bbaa1ce was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_4aeb29551c8055f9",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 8fc0130e-fff6-425c-99d1-2d1e573b96e0 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_f91c0724e6466814",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 93b8fcdc-c939-4051-8394-89cdfc5177d0 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_e191320ab93defd4",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 978bdcb7-5632-4b57-b54e-5911c5042ecc was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_95ebecf823f6ec78",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event aeef3b72-ccba-4d35-abec-3ee242256547 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_37a96d3c3766ba02",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event d095e126-dc20-448b-aa80-f7868d69463e was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_553d518bfc0ee561",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event d5d8674f-e7df-44b5-88e5-1308bf492781 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_99ad51debd38047b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event f2a6ef3e-62c1-4a54-b10b-fb81cf4d874f was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_aa5ee2719d24f59b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event f464e1f0-2c5b-4a10-b45c-0483262a8f4d was never sent to the provider",
+                "evidence": 2
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "duplicate_events",
+      "title": "One fault: duplicate events",
+      "faults": [
+        "duplicate_events"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 8
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61025,
+        "underBilledMinor": 0,
+        "overBilledMinor": 8,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 8,
+        "investigateMinor": 0,
+        "findings": 8,
+        "reconcileMs": 751
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "duplicate_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_cobalt": -8
+            },
+            "reportedImpactMinor": {
+              "acct_cobalt": -8
+            },
+            "confidences": [
+              "potential"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_c2f038af5c45c5be",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 30a7bb9d-7a5f-49b3-ade6-776c40a553cb-retry-1 repeats ledger event 30a7bb9d-7a5f-49b3-ade6-776c40a553cb (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_3d5fc66f616fedd0",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 82622633-1a0c-49e0-b9ff-3b54ba0f22ee-retry-1 repeats ledger event 82622633-1a0c-49e0-b9ff-3b54ba0f22ee (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_8b293db4d296c094",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 89268e6f-6c68-4495-80cc-99dcd8a268c5-retry-1 repeats ledger event 89268e6f-6c68-4495-80cc-99dcd8a268c5 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_b000481c9de8d4df",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 8cd27a23-a8dc-4d3f-a255-dac54828d843-retry-1 repeats ledger event 8cd27a23-a8dc-4d3f-a255-dac54828d843 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_58f60946f19606f6",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 9ec640f0-e93d-4a2e-97d1-ee88bfe09dbb-retry-1 repeats ledger event 9ec640f0-e93d-4a2e-97d1-ee88bfe09dbb (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_2f97e90d79470458",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event bb14613c-2f94-4c97-841c-7817c804b971-retry-1 repeats ledger event bb14613c-2f94-4c97-841c-7817c804b971 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_62d16b743eda5d46",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event e19aa693-7e89-41f9-91f1-21183a26399a-retry-1 repeats ledger event e19aa693-7e89-41f9-91f1-21183a26399a (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_70236f076da7416c",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event f5a2a110-d792-4c54-ac28-a01b9ffbaf77-retry-1 repeats ledger event f5a2a110-d792-4c54-ac28-a01b9ffbaf77 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "wrong_customer",
+      "title": "One fault: wrong customer",
+      "faults": [
+        "wrong_customer"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7790,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 5,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 60995,
+        "underBilledMinor": 43,
+        "overBilledMinor": 21,
+        "incorrectAmounts": 2
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 43,
+        "confirmedOverMinor": 21,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 10,
+        "reconcileMs": 791
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "wrong_customer",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": 43,
+              "acct_fjord": -21
+            },
+            "reportedImpactMinor": {
+              "acct_dune": 43,
+              "acct_fjord": -21
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_d73eb1c989ded576",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 15,
+                "cause": "wrong_customer",
+                "title": "Event batch_141baad5b17b3490 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_b39d4e9ac4936392",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 4,
+                "cause": "wrong_customer",
+                "title": "Event batch_296bf3fc4f5361c4 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_d4bc28a24f5d5f0f",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 3,
+                "cause": "wrong_customer",
+                "title": "Event batch_37e4121195549058 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_12f7fa28c6555cbc",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 2,
+                "cause": "wrong_customer",
+                "title": "Event batch_aa81c654bfa7dd11 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_3be0b18a7f107b9c",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 19,
+                "cause": "wrong_customer",
+                "title": "Event batch_af626981257c96a2 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_bc23b88b576e5f78",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -7,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_141baad5b17b3490, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_df38c9b0755ec240",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -2,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_296bf3fc4f5361c4, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_9cf53d65e2797359",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -2,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_37e4121195549058, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_8ac497168e52db8e",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -1,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_aa81c654bfa7dd11, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_96d774fdc9fe85da",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -9,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_af626981257c96a2, which belongs to acct_dune",
+                "evidence": 2
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "wrong_price",
+      "title": "One fault: wrong price",
+      "faults": [
+        "wrong_price"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61388,
+        "underBilledMinor": 0,
+        "overBilledMinor": 371,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 371,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 1,
+        "reconcileMs": 720
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "wrong_price",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_aurora": -371
+            },
+            "reportedImpactMinor": {
+              "acct_aurora": -371
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_2c54df8f202b61a2",
+                "category": "pricing",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -371,
+                "cause": "usage_price",
+                "title": "The invoice charges 18.54 for 37073.239 compute seconds; plan trigger_compute_seconds prices them at 14.83",
+                "evidence": 1
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "wrong_quantity",
+      "title": "One fault: wrong quantity",
+      "faults": [
+        "wrong_quantity"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7792,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 3,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 90306,
+        "underBilledMinor": 0,
+        "overBilledMinor": 29289,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 29289,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 3,
+        "reconcileMs": 762
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "wrong_quantity",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_basalt": -29289
+            },
+            "reportedImpactMinor": {
+              "acct_basalt": -29289
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_4d509746213fef25",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -22307,
+                "cause": "wrong_quantity",
+                "title": "Event run_5d7259b8a114ee40e480:compute was sent with quantity 558246; the ledger says 558.246",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_78b6371377afe1b7",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -6806,
+                "cause": "wrong_quantity",
+                "title": "Event run_6465580f10f372c66a5d:compute was sent with quantity 170321; the ledger says 170.321",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_de2202aeb5e52510",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -176,
+                "cause": "wrong_quantity",
+                "title": "Event run_e94bfe5fe111cac7c03a:compute was sent with quantity 4399; the ledger says 4.399",
+                "evidence": 2
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "missing_credit",
+      "title": "One fault: missing credit",
+      "faults": [
+        "missing_credit"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61167,
+        "underBilledMinor": 0,
+        "overBilledMinor": 150,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 150,
+        "investigateMinor": 0,
+        "findings": 1,
+        "reconcileMs": 720
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "missing_credit",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_ember": -150
+            },
+            "reportedImpactMinor": {
+              "acct_ember": -150
+            },
+            "confidences": [
+              "potential"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_2605de0a4c9e45c2",
+                "category": "pricing",
+                "confidence": "potential",
+                "customer": "acct_ember",
+                "impactMinor": -150,
+                "cause": "credit_not_applied",
+                "title": "The invoices use 0.00 of prepaid credit; acct_ember had 1.50 for 2.88 of usage, so 1.50 should apply: the customer paid for usage their credit covered",
+                "evidence": 4
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "late_events",
+      "title": "One fault: late events",
+      "faults": [
+        "late_events"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7789,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 6,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 60987,
+        "underBilledMinor": 30,
+        "overBilledMinor": 0,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 30,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 6,
+        "reconcileMs": 782
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "late_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_cobalt": 30
+            },
+            "reportedImpactMinor": {
+              "acct_cobalt": 30
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_8e0d36d57e7dfcce",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_0282314051ebd4b0c598:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_7795e80c332e867c",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_084d6a547421a5361c94:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_c07aa103ad84d2e1",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_0b939f217b219c6869b8:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_fc43d33b886ba8d0",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_773740e6547056dd9470:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_7be3c2154844f747",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_b9c82928649ea2e7d8fe:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_9003953a1b67e954",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_dc8042aba0eaaf75f675:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "unexpected_charge",
+      "title": "One fault: unexpected charge",
+      "faults": [
+        "unexpected_charge"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 63517,
+        "underBilledMinor": 0,
+        "overBilledMinor": 2500,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 2500,
+        "findings": 1,
+        "reconcileMs": 734
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "unexpected_charge",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": -2500
+            },
+            "reportedImpactMinor": {
+              "acct_dune": -2500
+            },
+            "confidences": [
+              "investigate"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_4f0d36636d18308c",
+                "category": "unexpected_charge",
+                "confidence": "investigate",
+                "customer": "acct_dune",
+                "impactMinor": -2500,
+                "cause": "one_off_charge",
+                "title": "Invoice in_ref_dune_posthog carries a one-off charge of 25.00 USD (\"Priority support (one-off)\") that no plan describes",
+                "evidence": 1
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "failed_job_billed",
+      "title": "One fault: failed job billed",
+      "faults": [
+        "failed_job_billed"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 5
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61057,
+        "underBilledMinor": 0,
+        "overBilledMinor": 40,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 40,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 5,
+        "reconcileMs": 740
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "failed_job_billed",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_aurora": -40
+            },
+            "reportedImpactMinor": {
+              "acct_aurora": -40
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_f4674453189ddd2c",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_0b2dfe7e6e4f22e40861:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_1fdd55cae572cc80",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_1e8c33f5e5ca9ae1c315:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_e4f97613f648998a",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_3ffa1770e2a366574c90:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_0232fed4b4f41e81",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_4579f6e0876fc28e4815:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_5d1168adcd76a5b8",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_5ccd21b7d4edada55bbd:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "too_old_backfill",
+      "title": "One fault: too old backfill",
+      "faults": [
+        "too_old_backfill"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7791,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 4,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 60855,
+        "underBilledMinor": 162,
+        "overBilledMinor": 0,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 162,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 4,
+        "reconcileMs": 711
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "too_old_backfill",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_fjord": 162
+            },
+            "reportedImpactMinor": {
+              "acct_fjord": 162
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_dfdf14255f05261a",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 40,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_0 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_6d38ed8075c2f64d",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 41,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_12 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_6d38e38075c2e54f",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 41,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_18 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_dfdf0e255f051be8",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 40,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_6 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "clock_skew",
+      "title": "One fault: clock skew",
+      "faults": [
+        "clock_skew"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7789,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 6,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 60956,
+        "underBilledMinor": 61,
+        "overBilledMinor": 0,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 61,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 6,
+        "reconcileMs": 748
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "clock_skew",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_ember": 61
+            },
+            "reportedImpactMinor": {
+              "acct_ember": 61
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_771e44b63a55d254",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 9,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_0f79b1ce1753a231 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_2f551699bddd6beb",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 17,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_44cd0aebbe431973 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_bbd22cf997b44b8e",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 13,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_498dada614ae1c79 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_65b7d6a4f5afa7ab",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 2,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_4f5d6372ccdfb08d was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_3a4319c84734c579",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 17,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_cf7f6006782cb1f6 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_0f40e224d1bf1668",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 3,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_d9e138e99550dd09 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "shared_identifier",
+      "title": "One fault: shared identifier",
+      "faults": [
+        "shared_identifier"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7791,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 4,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 60986,
+        "underBilledMinor": 31,
+        "overBilledMinor": 0,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 31,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 4,
+        "reconcileMs": 697
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "shared_identifier",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_fjord": 31
+            },
+            "reportedImpactMinor": {
+              "acct_fjord": 31
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_3640e1b679a68621",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event run_103fa428dea5a6aa8c89:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_e663bc957d32197b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 9,
+                "cause": "never_sent",
+                "title": "Event run_9e79ea4ecb54e0062dbe:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_a359a6607f963fe9",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 2,
+                "cause": "never_sent",
+                "title": "Event run_d9f2de8e77a550eb8f42:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_89ebea317cddc806",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 19,
+                "cause": "never_sent",
+                "title": "Event run_e9b4dd78db15c6a354d3:compute was never sent to the provider",
+                "evidence": 2
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "wrong_tier_mode",
+      "title": "One fault: wrong tier mode",
+      "faults": [
+        "wrong_tier_mode"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61967,
+        "underBilledMinor": 0,
+        "overBilledMinor": 950,
+        "incorrectAmounts": 1
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 950,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 1,
+        "reconcileMs": 735
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "wrong_tier_mode",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": -950
+            },
+            "reportedImpactMinor": {
+              "acct_dune": -950
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_0a7577e05affedcc",
+                "category": "pricing",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": -950,
+                "cause": "usage_price",
+                "title": "The invoice charges 22.60 for 262 task runs; plan trigger_task_runs prices them at 13.10",
+                "evidence": 1
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 1,
+      "injected": 1,
+      "fullyCorrect": 1
+    },
+    {
+      "id": "combined",
+      "title": "Every fault at once, on different customers and meters",
+      "faults": [
+        "missing_events",
+        "duplicate_events",
+        "wrong_customer",
+        "wrong_price",
+        "wrong_quantity",
+        "missing_credit",
+        "late_events",
+        "unexpected_charge",
+        "failed_job_billed",
+        "too_old_backfill",
+        "clock_skew",
+        "shared_identifier",
+        "wrong_tier_mode"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7755,
+        "missingFromBilling": 12,
+        "rejectedOrDropped": 14,
+        "lateNotBilled": 6,
+        "misattributed": 5,
+        "wrongQuantity": 3,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 13
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 94007,
+        "underBilledMinor": 318,
+        "overBilledMinor": 33308,
+        "incorrectAmounts": 14
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 339,
+        "confirmedOverMinor": 30671,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 158,
+        "investigateMinor": 2500,
+        "findings": 62,
+        "reconcileMs": 736
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "missing_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_basalt": 12
+            },
+            "reportedImpactMinor": {
+              "acct_basalt": 12
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_7cee68e7ae3e4973",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 2643ae14-3733-46a2-a3a1-fa2faf9ea3af was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_2f8996a47bc2fb73",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 3151f4c2-41f4-4c9c-91e3-668614e07f75 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_523569471eca36d3",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 6b0dc790-4464-469f-9bc6-cd13f50f6d33 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_26184b61fe60dab2",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 7d053a9f-e50a-401f-83f2-cd049bbaa1ce was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_4aeb29551c8055f9",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 8fc0130e-fff6-425c-99d1-2d1e573b96e0 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_f91c0724e6466814",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 93b8fcdc-c939-4051-8394-89cdfc5177d0 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_e191320ab93defd4",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 978bdcb7-5632-4b57-b54e-5911c5042ecc was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_95ebecf823f6ec78",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event aeef3b72-ccba-4d35-abec-3ee242256547 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_37a96d3c3766ba02",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event d095e126-dc20-448b-aa80-f7868d69463e was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_553d518bfc0ee561",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event d5d8674f-e7df-44b5-88e5-1308bf492781 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_99ad51debd38047b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event f2a6ef3e-62c1-4a54-b10b-fb81cf4d874f was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_aa5ee2719d24f59b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event f464e1f0-2c5b-4a10-b45c-0483262a8f4d was never sent to the provider",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "duplicate_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_cobalt": -8
+            },
+            "reportedImpactMinor": {
+              "acct_cobalt": -8
+            },
+            "confidences": [
+              "potential"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_c2f038af5c45c5be",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 30a7bb9d-7a5f-49b3-ade6-776c40a553cb-retry-1 repeats ledger event 30a7bb9d-7a5f-49b3-ade6-776c40a553cb (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_3d5fc66f616fedd0",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 82622633-1a0c-49e0-b9ff-3b54ba0f22ee-retry-1 repeats ledger event 82622633-1a0c-49e0-b9ff-3b54ba0f22ee (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_8b293db4d296c094",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 89268e6f-6c68-4495-80cc-99dcd8a268c5-retry-1 repeats ledger event 89268e6f-6c68-4495-80cc-99dcd8a268c5 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_b000481c9de8d4df",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 8cd27a23-a8dc-4d3f-a255-dac54828d843-retry-1 repeats ledger event 8cd27a23-a8dc-4d3f-a255-dac54828d843 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_58f60946f19606f6",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 9ec640f0-e93d-4a2e-97d1-ee88bfe09dbb-retry-1 repeats ledger event 9ec640f0-e93d-4a2e-97d1-ee88bfe09dbb (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_2f97e90d79470458",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event bb14613c-2f94-4c97-841c-7817c804b971-retry-1 repeats ledger event bb14613c-2f94-4c97-841c-7817c804b971 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_62d16b743eda5d46",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event e19aa693-7e89-41f9-91f1-21183a26399a-retry-1 repeats ledger event e19aa693-7e89-41f9-91f1-21183a26399a (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_70236f076da7416c",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event f5a2a110-d792-4c54-ac28-a01b9ffbaf77-retry-1 repeats ledger event f5a2a110-d792-4c54-ac28-a01b9ffbaf77 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "wrong_customer",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": 43,
+              "acct_fjord": -21
+            },
+            "reportedImpactMinor": {
+              "acct_dune": 43,
+              "acct_fjord": -21
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_513b4c0f84afe3d5",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 15,
+                "cause": "wrong_customer",
+                "title": "Event batch_141baad5b17b3490 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_33767cbceb12f803",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 4,
+                "cause": "wrong_customer",
+                "title": "Event batch_296bf3fc4f5361c4 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_7406bc0f425b6518",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 3,
+                "cause": "wrong_customer",
+                "title": "Event batch_37e4121195549058 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_4f19ead6d629eeca",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 2,
+                "cause": "wrong_customer",
+                "title": "Event batch_aa81c654bfa7dd11 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_e8d199a04dea81c6",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 19,
+                "cause": "wrong_customer",
+                "title": "Event batch_af626981257c96a2 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_0324c2b8afc0ec1f",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -7,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_141baad5b17b3490, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_9d869786b36a2ee1",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -2,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_296bf3fc4f5361c4, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_c8b10ef7f99c1906",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -2,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_37e4121195549058, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_c182ff6620b613d4",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -1,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_aa81c654bfa7dd11, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_4d912cebf5d86048",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -9,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_af626981257c96a2, which belongs to acct_dune",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "wrong_price",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_aurora": -371
+            },
+            "reportedImpactMinor": {
+              "acct_aurora": -371
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_2c54df8f202b61a2",
+                "category": "pricing",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -371,
+                "cause": "usage_price",
+                "title": "The invoice charges 18.54 for 37073.239 compute seconds; plan trigger_compute_seconds prices them at 14.83",
+                "evidence": 1
+              }
+            ]
+          },
+          {
+            "fault": "wrong_quantity",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_basalt": -29289
+            },
+            "reportedImpactMinor": {
+              "acct_basalt": -29289
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_4d509746213fef25",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -22307,
+                "cause": "wrong_quantity",
+                "title": "Event run_5d7259b8a114ee40e480:compute was sent with quantity 558246; the ledger says 558.246",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_78b6371377afe1b7",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -6806,
+                "cause": "wrong_quantity",
+                "title": "Event run_6465580f10f372c66a5d:compute was sent with quantity 170321; the ledger says 170.321",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_de2202aeb5e52510",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -176,
+                "cause": "wrong_quantity",
+                "title": "Event run_e94bfe5fe111cac7c03a:compute was sent with quantity 4399; the ledger says 4.399",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "missing_credit",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_ember": -150
+            },
+            "reportedImpactMinor": {
+              "acct_ember": -150
+            },
+            "confidences": [
+              "potential"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_2605de0a4c9e45c2",
+                "category": "pricing",
+                "confidence": "potential",
+                "customer": "acct_ember",
+                "impactMinor": -150,
+                "cause": "credit_not_applied",
+                "title": "The invoices use 0.00 of prepaid credit; acct_ember had 1.50 for 2.88 of usage, so 1.50 should apply: the customer paid for usage their credit covered",
+                "evidence": 4
+              }
+            ]
+          },
+          {
+            "fault": "late_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_cobalt": 30
+            },
+            "reportedImpactMinor": {
+              "acct_cobalt": 30
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_8e0d36d57e7dfcce",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_0282314051ebd4b0c598:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_7795e80c332e867c",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_084d6a547421a5361c94:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_c07aa103ad84d2e1",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_0b939f217b219c6869b8:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_fc43d33b886ba8d0",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_773740e6547056dd9470:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_7be3c2154844f747",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_b9c82928649ea2e7d8fe:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_9003953a1b67e954",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_dc8042aba0eaaf75f675:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              }
+            ]
+          },
+          {
+            "fault": "unexpected_charge",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": -2500
+            },
+            "reportedImpactMinor": {
+              "acct_dune": -2500
+            },
+            "confidences": [
+              "investigate"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_4f0d36636d18308c",
+                "category": "unexpected_charge",
+                "confidence": "investigate",
+                "customer": "acct_dune",
+                "impactMinor": -2500,
+                "cause": "one_off_charge",
+                "title": "Invoice in_ref_dune_posthog carries a one-off charge of 25.00 USD (\"Priority support (one-off)\") that no plan describes",
+                "evidence": 1
+              }
+            ]
+          },
+          {
+            "fault": "failed_job_billed",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_aurora": -40
+            },
+            "reportedImpactMinor": {
+              "acct_aurora": -40
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_f4674453189ddd2c",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_0b2dfe7e6e4f22e40861:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_1fdd55cae572cc80",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_1e8c33f5e5ca9ae1c315:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_e4f97613f648998a",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_3ffa1770e2a366574c90:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_0232fed4b4f41e81",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_4579f6e0876fc28e4815:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_5d1168adcd76a5b8",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_5ccd21b7d4edada55bbd:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "too_old_backfill",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_fjord": 162
+            },
+            "reportedImpactMinor": {
+              "acct_fjord": 162
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_dfdf14255f05261a",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 40,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_0 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_6d38ed8075c2f64d",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 41,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_12 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_6d38e38075c2e54f",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 41,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_18 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_dfdf0e255f051be8",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 40,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event snap_acct_fjord_6 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              }
+            ]
+          },
+          {
+            "fault": "clock_skew",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_ember": 61
+            },
+            "reportedImpactMinor": {
+              "acct_ember": 61
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_771e44b63a55d254",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 9,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_0f79b1ce1753a231 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_2f551699bddd6beb",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 17,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_44cd0aebbe431973 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_bbd22cf997b44b8e",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 13,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_498dada614ae1c79 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_65b7d6a4f5afa7ab",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 2,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_4f5d6372ccdfb08d was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_3a4319c84734c579",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 17,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_cf7f6006782cb1f6 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_0f40e224d1bf1668",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 3,
+                "cause": "dropped:rejected:http:400",
+                "title": "Event batch_d9e138e99550dd09 was sent but the provider rejected it (HTTP 400)",
+                "evidence": 3
+              }
+            ]
+          },
+          {
+            "fault": "shared_identifier",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_fjord": 31
+            },
+            "reportedImpactMinor": {
+              "acct_fjord": 31
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_3640e1b679a68621",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event run_103fa428dea5a6aa8c89:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_e663bc957d32197b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 9,
+                "cause": "never_sent",
+                "title": "Event run_9e79ea4ecb54e0062dbe:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_a359a6607f963fe9",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 2,
+                "cause": "never_sent",
+                "title": "Event run_d9f2de8e77a550eb8f42:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_89ebea317cddc806",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 19,
+                "cause": "never_sent",
+                "title": "Event run_e9b4dd78db15c6a354d3:compute was never sent to the provider",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "wrong_tier_mode",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": -950
+            },
+            "reportedImpactMinor": {
+              "acct_dune": -950
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_0a7577e05affedcc",
+                "category": "pricing",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": -950,
+                "cause": "usage_price",
+                "title": "The invoice charges 22.60 for 262 task runs; plan trigger_task_runs prices them at 13.10",
+                "evidence": 1
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 13,
+      "injected": 13,
+      "fullyCorrect": 13
+    },
+    {
+      "id": "clean_requests_only",
+      "title": "Control, with a send log of requests only (no answers from Stripe)",
+      "faults": [],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7795,
+        "missingFromBilling": 0,
+        "rejectedOrDropped": 0,
+        "lateNotBilled": 0,
+        "misattributed": 0,
+        "wrongQuantity": 0,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 0
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 61017,
+        "underBilledMinor": 0,
+        "overBilledMinor": 0,
+        "incorrectAmounts": 0
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 0,
+        "confirmedOverMinor": 0,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 0,
+        "investigateMinor": 0,
+        "findings": 0,
+        "reconcileMs": 709
+      },
+      "assessment": {
+        "defects": [],
+        "falsePositives": []
+      },
+      "detected": 0,
+      "injected": 0,
+      "fullyCorrect": 0
+    },
+    {
+      "id": "combined_requests_only",
+      "title": "Every fault at once, with a send log of requests only (no answers from Stripe)",
+      "faults": [
+        "missing_events",
+        "duplicate_events",
+        "wrong_customer",
+        "wrong_price",
+        "wrong_quantity",
+        "missing_credit",
+        "late_events",
+        "unexpected_charge",
+        "failed_job_billed",
+        "too_old_backfill",
+        "clock_skew",
+        "shared_identifier",
+        "wrong_tier_mode"
+      ],
+      "events": {
+        "generated": 8120,
+        "billableUsage": 7795,
+        "processed": 7755,
+        "missingFromBilling": 12,
+        "rejectedOrDropped": 14,
+        "lateNotBilled": 6,
+        "misattributed": 5,
+        "wrongQuantity": 3,
+        "duplicatesSuppressed": 155,
+        "duplicatesOrExtraBilled": 13
+      },
+      "money": {
+        "expectedRevenueMinor": 61017,
+        "invoicedRevenueMinor": 94007,
+        "underBilledMinor": 318,
+        "overBilledMinor": 33308,
+        "incorrectAmounts": 14
+      },
+      "kirbege": {
+        "confirmedUnderMinor": 339,
+        "confirmedOverMinor": 30671,
+        "potentialUnderMinor": 0,
+        "potentialOverMinor": 158,
+        "investigateMinor": 2500,
+        "findings": 62,
+        "reconcileMs": 765
+      },
+      "assessment": {
+        "defects": [
+          {
+            "fault": "missing_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_basalt": 12
+            },
+            "reportedImpactMinor": {
+              "acct_basalt": 12
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_7cee68e7ae3e4973",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 2643ae14-3733-46a2-a3a1-fa2faf9ea3af was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_2f8996a47bc2fb73",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 3151f4c2-41f4-4c9c-91e3-668614e07f75 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_523569471eca36d3",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 6b0dc790-4464-469f-9bc6-cd13f50f6d33 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_26184b61fe60dab2",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 7d053a9f-e50a-401f-83f2-cd049bbaa1ce was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_4aeb29551c8055f9",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 8fc0130e-fff6-425c-99d1-2d1e573b96e0 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_f91c0724e6466814",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 93b8fcdc-c939-4051-8394-89cdfc5177d0 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_e191320ab93defd4",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event 978bdcb7-5632-4b57-b54e-5911c5042ecc was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_95ebecf823f6ec78",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event aeef3b72-ccba-4d35-abec-3ee242256547 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_37a96d3c3766ba02",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event d095e126-dc20-448b-aa80-f7868d69463e was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_553d518bfc0ee561",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event d5d8674f-e7df-44b5-88e5-1308bf492781 was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_99ad51debd38047b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event f2a6ef3e-62c1-4a54-b10b-fb81cf4d874f was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_api_requests",
+                "id": "disc_aa5ee2719d24f59b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event f464e1f0-2c5b-4a10-b45c-0483262a8f4d was never sent to the provider",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "duplicate_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_cobalt": -8
+            },
+            "reportedImpactMinor": {
+              "acct_cobalt": -8
+            },
+            "confidences": [
+              "potential"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_c2f038af5c45c5be",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 30a7bb9d-7a5f-49b3-ade6-776c40a553cb-retry-1 repeats ledger event 30a7bb9d-7a5f-49b3-ade6-776c40a553cb (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_3d5fc66f616fedd0",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 82622633-1a0c-49e0-b9ff-3b54ba0f22ee-retry-1 repeats ledger event 82622633-1a0c-49e0-b9ff-3b54ba0f22ee (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_8b293db4d296c094",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 89268e6f-6c68-4495-80cc-99dcd8a268c5-retry-1 repeats ledger event 89268e6f-6c68-4495-80cc-99dcd8a268c5 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_b000481c9de8d4df",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 8cd27a23-a8dc-4d3f-a255-dac54828d843-retry-1 repeats ledger event 8cd27a23-a8dc-4d3f-a255-dac54828d843 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_58f60946f19606f6",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event 9ec640f0-e93d-4a2e-97d1-ee88bfe09dbb-retry-1 repeats ledger event 9ec640f0-e93d-4a2e-97d1-ee88bfe09dbb (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_2f97e90d79470458",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event bb14613c-2f94-4c97-841c-7817c804b971-retry-1 repeats ledger event bb14613c-2f94-4c97-841c-7817c804b971 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_62d16b743eda5d46",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event e19aa693-7e89-41f9-91f1-21183a26399a-retry-1 repeats ledger event e19aa693-7e89-41f9-91f1-21183a26399a (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              },
+              {
+                "meter": "posthog_events",
+                "id": "disc_70236f076da7416c",
+                "category": "duplicate_usage",
+                "confidence": "potential",
+                "customer": "acct_cobalt",
+                "impactMinor": -1,
+                "cause": "retry_new_identifier",
+                "title": "Event f5a2a110-d792-4c54-ac28-a01b9ffbaf77-retry-1 repeats ledger event f5a2a110-d792-4c54-ac28-a01b9ffbaf77 (same customer, quantity and time) under a new identifier, so it was counted twice",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "wrong_customer",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": 43,
+              "acct_fjord": -21
+            },
+            "reportedImpactMinor": {
+              "acct_dune": 43,
+              "acct_fjord": -21
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_513b4c0f84afe3d5",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 15,
+                "cause": "wrong_customer",
+                "title": "Event batch_141baad5b17b3490 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_33767cbceb12f803",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 4,
+                "cause": "wrong_customer",
+                "title": "Event batch_296bf3fc4f5361c4 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_7406bc0f425b6518",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 3,
+                "cause": "wrong_customer",
+                "title": "Event batch_37e4121195549058 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_4f19ead6d629eeca",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 2,
+                "cause": "wrong_customer",
+                "title": "Event batch_aa81c654bfa7dd11 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_e8d199a04dea81c6",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": 19,
+                "cause": "wrong_customer",
+                "title": "Event batch_af626981257c96a2 belongs to acct_dune but was billed to acct_fjord",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_0324c2b8afc0ec1f",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -7,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_141baad5b17b3490, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_9d869786b36a2ee1",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -2,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_296bf3fc4f5361c4, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_c8b10ef7f99c1906",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -2,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_37e4121195549058, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_c182ff6620b613d4",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -1,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_aa81c654bfa7dd11, which belongs to acct_dune",
+                "evidence": 2
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_4d912cebf5d86048",
+                "category": "customer_attribution",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": -9,
+                "cause": "wrong_customer",
+                "title": "acct_fjord was billed for event batch_af626981257c96a2, which belongs to acct_dune",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "wrong_price",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_aurora": -371
+            },
+            "reportedImpactMinor": {
+              "acct_aurora": -371
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_2c54df8f202b61a2",
+                "category": "pricing",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -371,
+                "cause": "usage_price",
+                "title": "The invoice charges 18.54 for 37073.239 compute seconds; plan trigger_compute_seconds prices them at 14.83",
+                "evidence": 1
+              }
+            ]
+          },
+          {
+            "fault": "wrong_quantity",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_basalt": -29289
+            },
+            "reportedImpactMinor": {
+              "acct_basalt": -29289
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_4d509746213fef25",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -22307,
+                "cause": "wrong_quantity",
+                "title": "Event run_5d7259b8a114ee40e480:compute was sent with quantity 558246; the ledger says 558.246",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_78b6371377afe1b7",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -6806,
+                "cause": "wrong_quantity",
+                "title": "Event run_6465580f10f372c66a5d:compute was sent with quantity 170321; the ledger says 170.321",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_de2202aeb5e52510",
+                "category": "quantity_mismatch",
+                "confidence": "confirmed",
+                "customer": "acct_basalt",
+                "impactMinor": -176,
+                "cause": "wrong_quantity",
+                "title": "Event run_e94bfe5fe111cac7c03a:compute was sent with quantity 4399; the ledger says 4.399",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "missing_credit",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_ember": -150
+            },
+            "reportedImpactMinor": {
+              "acct_ember": -150
+            },
+            "confidences": [
+              "potential"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_2605de0a4c9e45c2",
+                "category": "pricing",
+                "confidence": "potential",
+                "customer": "acct_ember",
+                "impactMinor": -150,
+                "cause": "credit_not_applied",
+                "title": "The invoices use 0.00 of prepaid credit; acct_ember had 1.50 for 2.88 of usage, so 1.50 should apply: the customer paid for usage their credit covered",
+                "evidence": 4
+              }
+            ]
+          },
+          {
+            "fault": "late_events",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_cobalt": 30
+            },
+            "reportedImpactMinor": {
+              "acct_cobalt": 30
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_8e0d36d57e7dfcce",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_0282314051ebd4b0c598:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_7795e80c332e867c",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_084d6a547421a5361c94:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_c07aa103ad84d2e1",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_0b939f217b219c6869b8:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_fc43d33b886ba8d0",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_773740e6547056dd9470:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_7be3c2154844f747",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_b9c82928649ea2e7d8fe:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_9003953a1b67e954",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_cobalt",
+                "impactMinor": 5,
+                "cause": "late_not_invoiced",
+                "title": "Event run_dc8042aba0eaaf75f675:run reached Stripe after this period's invoice was finalized: counted, but not billed",
+                "evidence": 4
+              }
+            ]
+          },
+          {
+            "fault": "unexpected_charge",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": -2500
+            },
+            "reportedImpactMinor": {
+              "acct_dune": -2500
+            },
+            "confidences": [
+              "investigate"
+            ],
+            "findings": [
+              {
+                "meter": "posthog_events",
+                "id": "disc_4f0d36636d18308c",
+                "category": "unexpected_charge",
+                "confidence": "investigate",
+                "customer": "acct_dune",
+                "impactMinor": -2500,
+                "cause": "one_off_charge",
+                "title": "Invoice in_ref_dune_posthog carries a one-off charge of 25.00 USD (\"Priority support (one-off)\") that no plan describes",
+                "evidence": 1
+              }
+            ]
+          },
+          {
+            "fault": "failed_job_billed",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_aurora": -40
+            },
+            "reportedImpactMinor": {
+              "acct_aurora": -40
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_f4674453189ddd2c",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_0b2dfe7e6e4f22e40861:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_1fdd55cae572cc80",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_1e8c33f5e5ca9ae1c315:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_e4f97613f648998a",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_3ffa1770e2a366574c90:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_0232fed4b4f41e81",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_4579f6e0876fc28e4815:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_5d1168adcd76a5b8",
+                "category": "non_billable_usage",
+                "confidence": "confirmed",
+                "customer": "acct_aurora",
+                "impactMinor": -8,
+                "cause": "billed_non_billable",
+                "title": "Event run_5ccd21b7d4edada55bbd:run was billed, but your records mark it as not billable",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "too_old_backfill",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_fjord": 162
+            },
+            "reportedImpactMinor": {
+              "acct_fjord": 162
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_9580fd5972428598",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 40,
+                "cause": "dropped:rejected:too_old",
+                "title": "Event snap_acct_fjord_0 was sent but arrived outside the window the provider bills this period from (rejected: too_old)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_4cb7aafd270c329b",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 41,
+                "cause": "dropped:rejected:too_old",
+                "title": "Event snap_acct_fjord_12 was sent but arrived outside the window the provider bills this period from (rejected: too_old)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_4cb7a4fd270c2869",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 41,
+                "cause": "dropped:rejected:too_old",
+                "title": "Event snap_acct_fjord_18 was sent but arrived outside the window the provider bills this period from (rejected: too_old)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_storage_gb_hours",
+                "id": "disc_9581035972428fca",
+                "category": "delayed_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 40,
+                "cause": "dropped:rejected:too_old",
+                "title": "Event snap_acct_fjord_6 was sent but arrived outside the window the provider bills this period from (rejected: too_old)",
+                "evidence": 4
+              }
+            ]
+          },
+          {
+            "fault": "clock_skew",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_ember": 61
+            },
+            "reportedImpactMinor": {
+              "acct_ember": 61
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_771e44b63a55d254",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 9,
+                "cause": "dropped:rejected:too_far_in_future",
+                "title": "Event batch_0f79b1ce1753a231 was sent but the provider would not count it (rejected: too_far_in_future)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_2f551699bddd6beb",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 17,
+                "cause": "dropped:rejected:too_far_in_future",
+                "title": "Event batch_44cd0aebbe431973 was sent but the provider would not count it (rejected: too_far_in_future)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_bbd22cf997b44b8e",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 13,
+                "cause": "dropped:rejected:too_far_in_future",
+                "title": "Event batch_498dada614ae1c79 was sent but the provider would not count it (rejected: too_far_in_future)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_65b7d6a4f5afa7ab",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 2,
+                "cause": "dropped:rejected:too_far_in_future",
+                "title": "Event batch_4f5d6372ccdfb08d was sent but the provider would not count it (rejected: too_far_in_future)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_3a4319c84734c579",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 17,
+                "cause": "dropped:rejected:too_far_in_future",
+                "title": "Event batch_cf7f6006782cb1f6 was sent but the provider would not count it (rejected: too_far_in_future)",
+                "evidence": 4
+              },
+              {
+                "meter": "questdb_rows_ingested",
+                "id": "disc_0f40e224d1bf1668",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_ember",
+                "impactMinor": 3,
+                "cause": "dropped:rejected:too_far_in_future",
+                "title": "Event batch_d9e138e99550dd09 was sent but the provider would not count it (rejected: too_far_in_future)",
+                "evidence": 4
+              }
+            ]
+          },
+          {
+            "fault": "shared_identifier",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_fjord": 31
+            },
+            "reportedImpactMinor": {
+              "acct_fjord": 31
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_3640e1b679a68621",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 1,
+                "cause": "never_sent",
+                "title": "Event run_103fa428dea5a6aa8c89:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_e663bc957d32197b",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 9,
+                "cause": "never_sent",
+                "title": "Event run_9e79ea4ecb54e0062dbe:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_a359a6607f963fe9",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 2,
+                "cause": "never_sent",
+                "title": "Event run_d9f2de8e77a550eb8f42:compute was never sent to the provider",
+                "evidence": 2
+              },
+              {
+                "meter": "trigger_compute_seconds",
+                "id": "disc_89ebea317cddc806",
+                "category": "missing_usage",
+                "confidence": "confirmed",
+                "customer": "acct_fjord",
+                "impactMinor": 19,
+                "cause": "never_sent",
+                "title": "Event run_e9b4dd78db15c6a354d3:compute was never sent to the provider",
+                "evidence": 2
+              }
+            ]
+          },
+          {
+            "fault": "wrong_tier_mode",
+            "detected": true,
+            "customerOk": true,
+            "amountOk": true,
+            "confidenceOk": true,
+            "evidenceOk": true,
+            "expectedImpactMinor": {
+              "acct_dune": -950
+            },
+            "reportedImpactMinor": {
+              "acct_dune": -950
+            },
+            "confidences": [
+              "confirmed"
+            ],
+            "findings": [
+              {
+                "meter": "trigger_task_runs",
+                "id": "disc_0a7577e05affedcc",
+                "category": "pricing",
+                "confidence": "confirmed",
+                "customer": "acct_dune",
+                "impactMinor": -950,
+                "cause": "usage_price",
+                "title": "The invoice charges 22.60 for 262 task runs; plan trigger_task_runs prices them at 13.10",
+                "evidence": 1
+              }
+            ]
+          }
+        ],
+        "falsePositives": []
+      },
+      "detected": 13,
+      "injected": 13,
+      "fullyCorrect": 13
+    }
+  ]
+}

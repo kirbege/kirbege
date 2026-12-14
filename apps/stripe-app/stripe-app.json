@@ -1,0 +1,23 @@
+{
+  "id": "com.kirbege.hub",
+  "version": "0.1.0",
+  "name": "Kirbege",
+  "icon": "./icon.png",
+  "stripe_api_access_type": "oauth",
+  "distribution_type": "public",
+  "sandbox_install_compatible": true,
+  "allowed_redirect_uris": [
+    "https://hub.kirbege.com/stripe/connected"
+  ],
+  "permissions": [
+    { "permission": "invoice_read", "purpose": "Reads finalized invoices and their usage lines, to compare what was billed with what your meters counted." },
+    { "permission": "plan_read", "purpose": "Reads the prices on those invoice lines, to put a money amount on any difference." },
+    { "permission": "billing_meter_read", "purpose": "Reads the billing meters behind those prices." },
+    { "permission": "billing_meter_event_read", "purpose": "Reads each meter's usage totals for the invoice period (not individual events)." }
+  ],
+  "ui_extension": {
+    "views": [
+      { "viewport": "stripe.dashboard.fullpage", "component": "FullPage" }
+    ]
+  }
+}

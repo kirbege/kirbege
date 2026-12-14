@@ -1,0 +1,210 @@
+# Failure handling of a real Metronome integration: vBilling (github.com/vClusterLabs-Experiments/vbilling, v0.3.3).
+# vBilling meters 60-second windows into events, commits them to a durable ledger, and delivers them to
+# Metronome with:
+#   - transaction_id = event ID, a hash of tenant, metric, window, region, project, SKU, resource and
+#     dimensions. Quantity is deliberately left out, so a window re-measured after a restart keeps its ID
+#     (internal/usage/usage.go DeriveID).
+#   - timestamp = window start; properties.value = quantity rounded to 9 decimals.
+#   - retries of whole batches, durable cursors, ledger replays, and a 34d-1h age guard that dead-letters
+#     older events instead of sending them (internal/destinations/metronome/adapter.go).
+# Event IDs here are readable stand-ins for vBilling's vb1_<hash> IDs; what matters is which events share one.
+# Run: npx kirbege run examples/vbilling/billing-tests.yml
+
+version: 1
+
+meter:
+  eventName: vcluster_gpu_hours
+  profile: metronome
+
+plans:
+  gpu:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "2.50" }   # per GPU-hour
+
+scenarios:
+  # ---------- Restarts and retries ----------
+  - name: a window re-measured after a restart keeps its first quantity
+    description: >
+      8 GPUs for 60s = 0.133333333 GPU-hours. After a restart vBilling measures the same window again as
+      0.122222222; the ID is the same, so Metronome keeps the first. 0.133333333 x $2.50 = $0.33.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_1000, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:01:08Z" }
+      - { id: vb1_acme_h100_1000, quantity: "0.122222222", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:07:40Z" }
+    expect:
+      usage: "0.133333333"
+      total: "0.33"
+      eventStatus: { vb1_acme_h100_1000: [counted, duplicate] }
+
+  - name: a late adjustment to a committed window bills under its own salted ID
+    description: >
+      DeriveIDWith(event, salt) gives a correction to an already committed window a new ID, so Metronome
+      counts it next to the original: 0.133333333 + 0.011111111 = 0.144444444 x $2.50 = $0.36.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_1000, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:01:08Z" }
+      - { id: vb1_acme_h100_1000_adj1, quantity: "0.011111111", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:09:00Z" }
+    expect:
+      usage: "0.144444444"
+      total: "0.36"
+
+  - name: a 5xx after a partial ingest is retried whole and billed once
+    description: >
+      Docs: after a 5xx some events may have been ingested and others not; retry until 200. Metronome
+      took windows 10:00 and 10:01 before failing; the whole batch is resent and only 10:02 is new.
+      3 x 0.133333333 = 0.399999999 x $2.50 = $0.9999999975 -> $1.00.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_1000, batch: req_1, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:03:05Z" }
+      - { id: vb1_acme_h100_1001, batch: req_1, quantity: "0.133333333", timestamp: "2026-11-03T10:01:00Z", receivedAt: "2026-11-03T10:03:05Z" }
+      - { id: vb1_acme_h100_1000, batch: req_1_retry, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:03:35Z" }
+      - { id: vb1_acme_h100_1001, batch: req_1_retry, quantity: "0.133333333", timestamp: "2026-11-03T10:01:00Z", receivedAt: "2026-11-03T10:03:35Z" }
+      - { id: vb1_acme_h100_1002, batch: req_1_retry, quantity: "0.133333333", timestamp: "2026-11-03T10:02:00Z", receivedAt: "2026-11-03T10:03:35Z" }
+    expect:
+      usage: "0.399999999"
+      total: "1.00"
+      events: { counted: 3, duplicate: 2 }
+
+  # ---------- Outages and replays ----------
+  - name: windows backfilled after a 6-hour Metronome outage are billed
+    description: "The ledger keeps the windows and delivers them when the API is back; Metronome attributes by timestamp. 2 x 0.133333333 x $2.50 = $0.67."
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_1000, batch: backfill, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T16:05:00Z" }
+      - { id: vb1_acme_h100_1001, batch: backfill, quantity: "0.133333333", timestamp: "2026-11-03T10:01:00Z", receivedAt: "2026-11-03T16:05:00Z" }
+    expect:
+      usage: "0.266666666"
+      total: "0.67"
+
+  - name: a ledger replay 10 days later bills nothing new on Metronome
+    description: "An operator rewinds the destination cursor and vBilling resends the same IDs. Metronome deduplicates for 34 days, so $0.67 once."
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_1000, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:01:08Z" }
+      - { id: vb1_acme_h100_1001, quantity: "0.133333333", timestamp: "2026-11-03T10:01:00Z", receivedAt: "2026-11-03T10:02:08Z" }
+      - { id: vb1_acme_h100_1000, batch: replay, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-13T09:00:00Z" }
+      - { id: vb1_acme_h100_1001, batch: replay, quantity: "0.133333333", timestamp: "2026-11-03T10:01:00Z", receivedAt: "2026-11-13T09:00:00Z" }
+    expect:
+      total: "0.67"
+      events: { counted: 2, duplicate: 2 }
+
+  - name: "PITFALL: the same replay to Stripe meters bills twice"
+    description: >
+      Stripe deduplicates identifiers for about 24 hours, so a 10-day replay counts every window again: $1.33.
+      This is why vBilling's ReplayValidator refuses a rewind the provider can no longer deduplicate.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { profile: stripe }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_1000, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:01:08Z" }
+      - { id: vb1_acme_h100_1001, quantity: "0.133333333", timestamp: "2026-11-03T10:01:00Z", receivedAt: "2026-11-03T10:02:08Z" }
+      - { id: vb1_acme_h100_1000, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-13T09:00:00Z" }
+      - { id: vb1_acme_h100_1001, quantity: "0.133333333", timestamp: "2026-11-03T10:01:00Z", receivedAt: "2026-11-13T09:00:00Z" }
+    expect:
+      usage: "0.533333332"
+      total: "1.33"
+
+  - name: vBilling's 1-hour safety margin holds back usage Metronome would still accept
+    description: >
+      vBilling dead-letters windows older than 34d-1h (maxEventAge) before sending. A window 33d23h30m old
+      is still inside Metronome's 34 days, so it would bill if sent: 0.133333333 x $2.50 = $0.33. The margin
+      guards against clock skew but leaves up to an hour of usage per tenant to replay by hand.
+    plan: gpu
+    period: { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z" }
+    meter: { lateArrivalGraceSeconds: 3024000 }   # 35 days: this scenario is about the age limit, not the period close
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_old, quantity: "0.133333333", timestamp: "2026-10-05T10:00:00Z", receivedAt: "2026-11-08T09:30:00Z" }
+    expect:
+      total: "0.33"
+      eventStatus: { vb1_acme_h100_old: counted }
+
+  - name: windows arriving after the account's grace period miss the invoice
+    description: >
+      With a 1-hour invoice grace period, a window from Nov 30 23:59 delivered at 00:30 bills; one delivered
+      at 01:30 after a longer outage does not. Billed: 0.133333333 x $2.50 = $0.33.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { lateArrivalGraceSeconds: 3600 }
+    events:
+      - { id: vb1_acme_h100_2359, customer: tenant-acme, quantity: "0.133333333", timestamp: "2026-11-30T23:59:00Z", receivedAt: "2026-12-01T00:30:00Z" }
+      - { id: vb1_beta_h100_2359, customer: tenant-beta, quantity: "0.133333333", timestamp: "2026-11-30T23:59:00Z", receivedAt: "2026-12-01T01:30:00Z" }
+    expect:
+      customers:
+        tenant-acme: { total: "0.33" }
+      eventStatus: { vb1_acme_h100_2359: counted, vb1_beta_h100_2359: late }
+
+  # ---------- Billable metric not there yet ----------
+  - name: usage held until the billable metric exists is billed
+    description: >
+      vBilling holds usage of a metric no billable metric counts yet, and sends it once one appears
+      (here 12:00; vBilling sends at 12:01). 3 x 0.133333333 = 0.399999999 x $2.50 = $1.00.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { metricActiveFrom: "2026-11-03T12:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_0900, batch: release, quantity: "0.133333333", timestamp: "2026-11-03T09:00:00Z", receivedAt: "2026-11-03T12:01:00Z" }
+      - { id: vb1_acme_h100_1000, batch: release, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T12:01:00Z" }
+      - { id: vb1_acme_h100_1100, batch: release, quantity: "0.133333333", timestamp: "2026-11-03T11:00:00Z", receivedAt: "2026-11-03T12:01:00Z" }
+    expect:
+      total: "1.00"
+      events: { counted: 3 }
+
+  - name: "PITFALL: the same usage sent at once is never billed"
+    description: "A pipeline without that hold sends the windows as they close, before the billable metric exists. Metronome stores them and bills none: $0.00."
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { metricActiveFrom: "2026-11-03T12:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_0900, quantity: "0.133333333", timestamp: "2026-11-03T09:00:00Z", receivedAt: "2026-11-03T09:01:08Z" }
+      - { id: vb1_acme_h100_1000, quantity: "0.133333333", timestamp: "2026-11-03T10:00:00Z", receivedAt: "2026-11-03T10:01:08Z" }
+      - { id: vb1_acme_h100_1100, quantity: "0.133333333", timestamp: "2026-11-03T11:00:00Z", receivedAt: "2026-11-03T11:01:08Z" }
+    expect:
+      total: "0.00"
+      events: { rejected: 3 }
+
+  - name: "PITFALL: usage released after the 23-hour hold, metric still missing, is never billed"
+    description: >
+      vBilling releases held usage after 23 hours so it is not stuck past the invoice. If Finance creates the
+      billable metric later (here the next day at 12:00), the released windows are not counted: $0.00.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { metricActiveFrom: "2026-11-04T12:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_h100_0900, quantity: "0.133333333", timestamp: "2026-11-03T09:00:00Z", receivedAt: "2026-11-04T08:01:08Z" }
+    expect:
+      total: "0.00"
+      eventStatus: { vb1_acme_h100_0900: rejected }
+
+  # ---------- Precision ----------
+  - name: per-window rounding to 9 decimals is billed exactly as sent
+    description: >
+      One GPU-minute is 1/60 GPU-hour, sent as 0.016666667. Six windows sum to 0.100000002, not 0.1:
+      Metronome sums the strings exactly. 0.100000002 x $2.50 = $0.250000005 -> $0.25.
+    plan: gpu
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: tenant-acme }
+    events:
+      - { id: vb1_acme_l4_1000, quantity: "0.016666667", timestamp: "2026-11-03T10:00:00Z" }
+      - { id: vb1_acme_l4_1001, quantity: "0.016666667", timestamp: "2026-11-03T10:01:00Z" }
+      - { id: vb1_acme_l4_1002, quantity: "0.016666667", timestamp: "2026-11-03T10:02:00Z" }
+      - { id: vb1_acme_l4_1003, quantity: "0.016666667", timestamp: "2026-11-03T10:03:00Z" }
+      - { id: vb1_acme_l4_1004, quantity: "0.016666667", timestamp: "2026-11-03T10:04:00Z" }
+      - { id: vb1_acme_l4_1005, quantity: "0.016666667", timestamp: "2026-11-03T10:05:00Z" }
+    expect:
+      usage: "0.100000002"
+      total: "0.25"

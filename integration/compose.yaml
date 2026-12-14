@@ -1,0 +1,136 @@
+# The integration test stack (integration/run.mjs starts and removes it; docs/testing/integration.md).
+#
+# - `internal` has no route out of this machine (internal: true): Postgres, the hubs and the stubs live only there.
+#   The stubs answer for api.stripe.com, api.resend.com and hooks.slack.com through network aliases, over TLS with
+#   a CA made for this run, so nothing the hub sends can reach a real provider.
+# - `edge` exists only so the gateway can publish ports, each on 127.0.0.1 and on a port run.mjs picked as free.
+# - Postgres 17 on tmpfs (which counts as memory), fsync off, small shared buffers and WAL: fast, light and gone when
+#   the stack stops. Each hub has its own database, copied from a template that was migrated once.
+# Every variable is set by run.mjs, with secrets made fresh for the run.
+name: ${BC_IT_PROJECT:?run integration/run.mjs}
+
+networks:
+  internal:
+    internal: true
+  edge: {}
+
+x-hub: &hub
+  image: ${BC_IT_IMAGE}
+  pull_policy: never
+  depends_on:
+    db: { condition: service_healthy }
+    stubs: { condition: service_healthy }
+  networks: [internal]
+  volumes:
+    - ${BC_IT_CERT_DIR}/ca.crt:/certs/ca.crt:ro,z
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    # Checked every second only while starting (`up --wait` needs it), then rarely: each check is a new node process.
+    start_period: 90s
+    start_interval: 1s
+    interval: 60s
+    timeout: 3s
+    retries: 3
+  stop_grace_period: 3s
+
+x-hub-env: &hub-env
+  HUB_PUBLISH_ADDRESS: 127.0.0.1
+  RESEND_API_KEY: ${BC_IT_RESEND_KEY}
+  HUB_EMAIL_FROM: Kirbege integration <hub@integration.test>
+  HUB_ENCRYPTION_KEY: ${BC_IT_ENCRYPTION_KEY}
+  HUB_HOSTED_SCAN: "1"
+  HUB_STRIPE_APP_CLIENT_ID: ca_integration
+  HUB_STRIPE_APP_KEY: ${BC_IT_STRIPE_APP_KEY}
+  # Trust the run's CA for the stubbed api.stripe.com, api.resend.com and hooks.slack.com.
+  NODE_EXTRA_CA_CERTS: /certs/ca.crt
+
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=200", "-c", "shared_buffers=32MB", "-c", "min_wal_size=32MB", "-c", "max_wal_size=64MB"]
+    environment:
+      POSTGRES_USER: bc
+      POSTGRES_PASSWORD: ${BC_IT_PG_PASSWORD}
+      POSTGRES_DB: postgres
+    tmpfs:
+      - /var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bc -d postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  stubs:
+    image: ${BC_IT_IMAGE}
+    pull_policy: never
+    command: ["node", "/stubs/stub-server.mjs"]
+    volumes:
+      - ./stubs:/stubs:ro,z
+      - ${BC_IT_CERT_DIR}/stub.crt:/certs/stub.crt:ro,z
+      - ${BC_IT_CERT_DIR}/stub.key:/certs/stub.key:ro,z
+    networks:
+      internal:
+        aliases: [api.stripe.com, api.resend.com, hooks.slack.com]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 60s
+      timeout: 3s
+      retries: 3
+    stop_grace_period: 1s
+
+  # Most tests: generous sign-in limits, because every request reaches it from the gateway's one address.
+  hub:
+    <<: *hub
+    environment:
+      <<: *hub-env
+      DATABASE_URL: postgres://bc:${BC_IT_PG_PASSWORD}@db:5432/hub_main
+      HUB_BASE_URL: http://localhost:${BC_IT_PORT_MAIN}
+      HUB_RATE_LIMIT_SIGNIN_IP: 100000/900
+      HUB_RATE_LIMIT_AUTH_IP: 100000/900
+      HUB_RATE_LIMIT_API_AUTH_FAILURES: 100000/900
+
+  # Rate-limit tests: low limits, so a few requests reach them (each is still enforced exactly as configured).
+  hub-strict:
+    <<: *hub
+    environment:
+      <<: *hub-env
+      DATABASE_URL: postgres://bc:${BC_IT_PG_PASSWORD}@db:5432/hub_strict
+      HUB_BASE_URL: http://localhost:${BC_IT_PORT_STRICT}
+      HUB_RATE_LIMIT_SIGNIN_IP: 100000/900
+      HUB_RATE_LIMIT_SIGNIN_EMAIL: 3/900
+      HUB_RATE_LIMIT_EXPORT: 3/600
+      HUB_RATE_LIMIT_WRITE: 5/600
+      HUB_RATE_LIMIT_API_READ: 20/60
+      HUB_RATE_LIMIT_API_UPLOAD: 2/3600
+      HUB_RATE_LIMIT_API_AUTH_FAILURES: 3/900
+
+  # Maintenance tests (retention purge, backup and restore): a quiet database nothing else writes to.
+  hub-aux:
+    <<: *hub
+    environment:
+      <<: *hub-env
+      DATABASE_URL: postgres://bc:${BC_IT_PG_PASSWORD}@db:5432/hub_aux
+      HUB_BASE_URL: http://localhost:${BC_IT_PORT_AUX}
+      HUB_RATE_LIMIT_SIGNIN_IP: 100000/900
+
+  gateway:
+    image: ${BC_IT_IMAGE}
+    pull_policy: never
+    command: ["node", "/stubs/gateway.mjs"]
+    environment:
+      FORWARD: 8787:hub:8787,8788:hub-strict:8787,8789:hub-aux:8787,9000:stubs:9000,5432:db:5432
+    volumes:
+      - ./stubs:/stubs:ro,z
+    networks: [internal, edge]
+    # The image's own check is the hub's: not this process.
+    healthcheck: { disable: true }
+    ports:
+      - "127.0.0.1:${BC_IT_PORT_MAIN}:8787"
+      - "127.0.0.1:${BC_IT_PORT_STRICT}:8788"
+      - "127.0.0.1:${BC_IT_PORT_AUX}:8789"
+      - "127.0.0.1:${BC_IT_PORT_STUBS}:9000"
+      - "127.0.0.1:${BC_IT_PORT_PG}:5432"
+    stop_grace_period: 1s

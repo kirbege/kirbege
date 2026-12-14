@@ -1,0 +1,7 @@
+# vBilling's GPU-hours events on Metronome: the quantity is in the "value" property (a SUM billable metric).
+version: 1
+meter: { eventName: vcluster_gpu_hours, profile: metronome, aggregation: sum }
+plans:
+  gpu:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "2.50" }

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>For finance: what you get and how to check it · Kirbege</title>
+  <meta name="description" content="For controllers and finance teams: what a finding proves, two sample reports exactly as Kirbege writes them, what it reads, and what it costs.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">For finance</span>
+      <h1>What you get, and how to check it</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Your engineers run Kirbege; the results are written for you. It compares what your own records say customers used with what your billing provider counted and invoiced, and reports each difference with its evidence. This page shows two reports exactly as Kirbege writes them, and says what a finding does and does not prove.</p>
+      <!-- on-this-page -->
+
+      <h2 id="what">What finance gets from it</h2>
+      <ul>
+        <li><strong>Two numbers, kept apart.</strong> Confirmed (the records prove it) and potential (likely, with what would confirm it). They are never added together, and every amount is exact to the cent.</li>
+        <li><strong>A deadline for each fix.</strong> Usage that can still go on this period’s invoice the normal way, and by when, before it becomes a one-off charge and an email to the customer.</li>
+        <li><strong>Evidence you can send.</strong> For a customer who questions a charge: what they used, day by day and event by event, and every line they were billed.</li>
+        <li><strong>A gate before switching providers.</strong> Every customer’s invoice on the old and new provider compared, with a sign-off table.</li>
+        <li><strong>Nothing changes in your billing.</strong> Kirbege only reads your billing provider. Corrections are written as files for someone to review and send.</li>
+      </ul>
+
+      <h2 id="proves">What a finding proves, and what it does not</h2>
+      <ul>
+        <li><strong>Confirmed:</strong> provable from your data and the provider’s data alone. Only confirmed amounts are counted as money.</li>
+        <li><strong>Potential:</strong> depends on Kirbege’s model of the provider’s rules, or on a match by customer, quantity and time. It is shown on its own line, and the final figure may be lower.</li>
+        <li><strong>To investigate:</strong> a difference nothing explains, or a pattern worth a look. It is never given an amount.</li>
+      </ul>
+      <p>Confirmed means the records disagree. Whether a customer owes the amount depends on your contract, so check before billing anyone. Findings are diagnostic: decisions about what a customer owes stay yours. A clean result is also a possible outcome, and a useful one.</p>
+      <p>Kirbege is new and has no customer results to publish yet. Both reports below are generated from the example data in its repository, with made-up customers and amounts. <a href="/trust/#accuracy">How accurate it is</a> says what has been measured and what that measurement does not cover.</p>
+
+      <h2 id="evidence">One customer: the evidence pack</h2>
+      <p>For a customer who questions their January invoice. The pack holds their data only, and names no other customer, with the CSV of every event behind it.</p>
+      <p><a href="/samples/evidence/cus_bolt.md" download>Download the pack (Markdown)</a> · <a href="/samples/evidence/cus_bolt-events.csv" download>the events (CSV)</a> · <a href="/docs/report/">How to read a report</a></p>
+      <!-- sample:evidence/cus_bolt.md -->
+
+      <h2 id="migration">Switching providers: the sign-off report</h2>
+      <p>Five customers billed by Stripe and Metronome in parallel for November. Two differ, so the switch is not ready: Bolt AI was counted 1,000 requests fewer, and Edge Robotics is billed for usage Stripe never billed. Dune Data matches, but on a draft invoice.</p>
+      <p><a href="/samples/migration-parity.md" download>Download the report (Markdown)</a> · <a href="/guides/switch-billing-providers/">How it is made</a></p>
+      <!-- sample:migration-parity.md -->
+
+      <h2 id="close">Controls for the close, in the hub</h2>
+      <ul>
+        <li><strong>A Close page per billing period:</strong> what was found, recovered, written off and still open, as shares of invoiced revenue, with an ageing table, a CSV and a sign-off that records the numbers.</li>
+        <li><strong>Second approval:</strong> an organization can require a second person to approve each sign-off and each recovery, write-off or false positive.</li>
+        <li><strong>Audit:</strong> the audit log is hash-chained and checked on its own page. Auditors get read-only access with an end date.</li>
+      </ul>
+      <figure class="hub-film">
+        <div class="hub-frame">
+          <img src="/media/hub/hub-close.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="Month-end close in the hub for January 2026: 567.00 USD invoiced, 567.00 USD expected from the usage records, 300.00 USD confirmed not billed, 4 issues still open, and a table of where the money went">
+        </div>
+        <figcaption class="shot-caption">The Close page on the hub's built-in sample data. Customers and amounts are made up.</figcaption>
+      </figure>
+      <p><a href="/docs/hub/#finance-controls">Everything the hub does for finance</a></p>
+
+      <h2 id="access">What it reads and what it stores</h2>
+      <ul>
+        <li>The command-line tool runs on your own machine or in your own CI job. Nothing goes to a Kirbege service unless your team chooses to upload a report to the hub.</li>
+        <li>It sends only read requests to a live billing account. It cannot create, change or void an invoice.</li>
+        <li>The hosted hub stores reports only: findings with customer IDs, amounts and evidence lines. Never your usage export.</li>
+        <li>There is no SOC 2 report or independent security audit yet. <a href="/trust/">Security and privacy</a> lists each claim with the code that enforces it, so your security reviewer can check it directly.</li>
+      </ul>
+
+      <h2 id="cost">What it costs</h2>
+      <ul>
+        <li><strong>Free to run yourself</strong>, at any size, including the hub if you host it. Single sign-on on a hub you host needs a licence.</li>
+        <li><strong>The hosted hub is $399 a month</strong> in early access, for up to $1M of usage revenue a month. If confirmed findings in your first three months are less than you paid, the next month is free.</li>
+        <li><strong>A migration check is $2,500 once</strong>, for up to 1,000 customers.</li>
+        <li>Never a share of what it finds. <a href="/pricing/">Pricing in full</a></li>
+      </ul>
+
+      <h2 id="continuity">If Kirbege went away</h2>
+      <p>Kirbege is built and supported by one developer, so this is a fair question. Three things limit what you depend on:</p>
+      <ul>
+        <li>The tool your engineers run is open source under the MIT license, and keeps working without us.</li>
+        <li>It only reads, so removing it changes nothing in your billing.</li>
+        <li>Hub admins can export everything as JSON and delete the organization.</li>
+      </ul>
+
+      <h2 id="ask">Ask before you evaluate</h2>
+      <p>Write to <a href="mailto:support@kirbege.com">support@kirbege.com</a> and you will get an answer within two business days, from the person who builds it.</p>
+      <nav class="guide-next" aria-label="More"><a href="/try/">Run the sample in your browser</a><a href="/pricing/">Pricing →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/" aria-current="page">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

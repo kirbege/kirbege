@@ -1,0 +1,62 @@
+# Render Blueprint: the hub (Docker, one always-on instance). The website deploys through Cloudflare Pages
+# (apps/website/README.md); do not add it here too, or search engines see two copies of the site.
+# Render → New → Blueprint → pick this repository. Values marked sync: false are asked for once, in the dashboard;
+# they never live in the repository. Postgres is Neon: paste its connection string as DATABASE_URL.
+# Runbook: docs/deploy.md.
+services:
+  - type: web
+    name: kirbege-hub
+    runtime: docker
+    dockerfilePath: ./apps/hub/Dockerfile
+    dockerContext: .
+    # Starter or above: the free plan sleeps when idle, and the hub runs its retention purge, weekly digest and
+    # missed-run alerts inside the process.
+    plan: starter
+    # Same area as the Neon project (Neon aws-us-east-1 / us-east-2): every request goes to the database.
+    region: virginia
+    # One instance is enough. More are safe: scheduled jobs are claimed in the database, so each runs once.
+    numInstances: 1
+    healthCheckPath: /healthz
+    autoDeploy: true
+    # Deploy only when the hub or what it is built from changes.
+    buildFilter:
+      paths:
+        - apps/hub/**
+        - packages/core/**
+        - packages/pricing-engine/**
+        - packages/stripe/**
+        - package.json
+        - package-lock.json
+        - tsconfig.base.json
+    envVars:
+      - key: DATABASE_URL           # Neon: the direct (not -pooler) connection string, with ?sslmode=require
+        sync: false
+      - key: HUB_BASE_URL           # https://hub.<your domain>, after adding the custom domain
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: HUB_EMAIL_FROM         # e.g. Kirbege <hub@<your domain>>, a domain verified in Resend
+        sync: false
+      - key: HUB_ENCRYPTION_KEY     # openssl rand -base64 32; keep a copy in your password manager
+        sync: false
+      - key: HUB_TRUST_PROXY        # Render's proxy is in front; see docs/deploy.md, "Client addresses"
+        value: "1"
+      - key: HUB_REMOTE_ACCESS      # served to the internet: Render terminates TLS (docs/deploy.md, "Remote access")
+        value: "1"
+      - key: HUB_HOSTED_SCAN        # off until the Stripe App is published (decision D7)
+        value: "0"
+      # Optional sign-in methods (apps/hub/README.md, "Signing in"). Leave a pair empty to keep that method off.
+      - key: HUB_GOOGLE_CLIENT_ID
+        sync: false
+      - key: HUB_GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: HUB_MICROSOFT_CLIENT_ID
+        sync: false
+      - key: HUB_MICROSOFT_CLIENT_SECRET
+        sync: false
+      - key: HUB_WORKOS_CLIENT_ID     # single sign-on: Business, Enterprise, or the add-on (src/ee/plans.ts)
+        sync: false
+      - key: HUB_WORKOS_API_KEY
+        sync: false
+      - key: HUB_WORKOS_WEBHOOK_SECRET  # directory sync
+        sync: false

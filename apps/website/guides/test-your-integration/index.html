@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Test usage billing in CI: Stripe and Metronome · Kirbege</title>
+  <meta name="description" content="Catch billing bugs before they ship: record what your app sends its billing provider in its own tests, inject lost responses and failures, and check webhooks.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Test</span></nav>
+      <h1>Test your integration</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+
+      <p class="lede">Reconciliation finds what already went wrong. These tools stop it happening: they run in your test suite and in pull requests, against a local stand-in for your billing provider (Stripe, Metronome, Lago, Orb, OpenMeter or Polar), with no account and no network.</p>
+
+      <h2 id="record">1. Record what your app sends</h2>
+      <p><code>kirbege record</code> starts a local server that stands in for your billing provider, runs your tests, and records every usage request to <code>recordings/usage.jsonl</code>:</p>
+<pre class="code"><span class="c">$ npx kirbege record --config kirbege.yml -- npm test</span></pre>
+      <p>Your tests get <code>KIRBEGE_RECORDER_URL</code>. Point the SDK at it, in test setup only:</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>SDK</th><th>Setting</th></tr></thead>
+        <tbody>
+          <tr><td>Node (Stripe)</td><td><code>new Stripe(key, { host: '127.0.0.1', port: 12111, protocol: 'http' })</code></td></tr>
+          <tr><td>Python</td><td><code>stripe.api_base = url</code> · <code>Metronome(base_url=url)</code></td></tr>
+          <tr><td>Ruby</td><td><code>Stripe.api_base = url</code></td></tr>
+          <tr><td>Go</td><td><code>stripe.GetBackendWithConfig(stripe.APIBackend, &amp;stripe.BackendConfig{URL: stripe.String(url)})</code></td></tr>
+          <tr><td>Java</td><td><code>Stripe.overrideApiBase(url)</code></td></tr>
+          <tr><td>PHP</td><td><code>new \Stripe\StripeClient(['api_key' =&gt; $key, 'api_base' =&gt; $url])</code></td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="assert">2. Assert on the bill in your own tests</h2>
+      <p>A test injects the failure it’s about, runs your code, and asks what the customer would be billed:</p>
+<pre class="code">def test_retry_after_a_lost_response_is_billed_once():
+    post("/__kirbege/reset", {"loseResponses": [2]})   # request 2 is taken, but its response is lost
+    reporter.record_request("cus_a", "r1", units=1)
+    reporter.record_request("cus_a", "r2", units=2)
+    result = post("/__kirbege/expect", {"expect": {"customers": {"cus_a": {"usage": 3, "total": "0.15"}}}})
+    assert result["passed"], result["report"]</pre>
+      <p>When it fails, the reason is in your normal test output:</p>
+<pre class="code">customers.cus_a.usage: expected 3, got 5 (+2)
+→ cus_a's excess of 2 equals one event that repeats an earlier quantity seconds later under a new
+  identifier ... If these are retries, the identifier must stay the same across attempts.</pre>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Endpoint</th><th>Use</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /__kirbege/reset</code></td><td>A fresh account. Inject failures: <code>{"loseResponses": [2], "failRequests": [3]}</code>.</td></tr>
+          <tr><td><code>POST /__kirbege/expect</code></td><td>Assert usage and totals per customer; returns <code>passed</code> and a printable <code>report</code>.</td></tr>
+          <tr><td><code>GET /__kirbege/bill</code></td><td>What each customer would be billed so far, and why any event wasn’t counted.</td></tr>
+          <tr><td><code>PUT /__kirbege/clock</code></td><td>For tests that fake time.</td></tr>
+        </tbody>
+      </table></div>
+      <p>Tests that run in parallel each name their own session, so they share no identifiers or fault numbers: use <code>$KIRBEGE_RECORDER_URL/session/&lt;name&gt;</code> as the base URL, for the SDK and for these endpoints.</p>
+
+      <h2 id="limits">What a passing test proves, and what it doesn’t</h2>
+      <p>The recorder answers as the provider does where that was measured: Stripe refuses a repeated identifier, an out-of-range timestamp and an over-long identifier with a 400; Metronome refuses a whole request for one out-of-range event; Lago refuses a whole request that repeats a <code>transaction_id</code>. Orb’s replies come from its documentation, and OpenMeter’s and Polar’s from their source code; none of those three was compared with a real account.</p>
+      <p>It’s a model of the provider, not the provider. It doesn’t know your customers, so Stripe’s 404 for an unknown customer isn’t simulated; it doesn’t simulate Stripe’s v2 meter event stream, authentication or real rate limits. A green test says your code sends what the model bills as you expect. Keep one test against the provider’s sandbox for whatever your billing depends on, and run <code>assure</code> in production to see what really arrived. The full list is in the <a href="/docs/testing/#recorder-replies">testing documentation</a>.</p>
+
+      <h2 id="failures">The failures worth a test each</h2>
+      <ul>
+        <li><strong>A lost response</strong> (<code>loseResponses</code>): your app retries. Is it billed once? Only if the retry reuses the identifier. Stripe then answers the retry with a 400, “An event already exists”: does your code treat that as delivered, or as a failure? See <a href="/guides/duplicate-usage-events/">Stop retries billing twice</a>.</li>
+        <li><strong>A failed request</strong> (<code>failRequests</code>): the provider answers 503. Is the usage sent again, or lost?</li>
+        <li><strong>Late delivery</strong> (<code>--delay-requests 2=3600</code>): a queue backs up. Is old usage still within the provider’s age limit?</li>
+        <li><strong>A timeout</strong> (<code>timeoutRequests</code>): the request hangs and never arrives. Does your app retry it, with the same identifier, or drop it?</li>
+        <li><strong>Rate limits</strong> (<code>rateLimitRequests</code>): 429 with <code>Retry-After</code>. Does your app back off and retry, or lose the usage?</li>
+        <li><strong>An outage</strong> (<code>--outage from/to</code>, or <code>"outages"</code> on reset): every request in a window gets 503, for example the last three hours of a period. Does the usage reach the provider before the invoice closes?</li>
+        <li><strong>All at once</strong>: <code>--faults flaky-network</code> (or <code>{"preset": "flaky-network"}</code>). Other presets: <code>lost-response</code>, <code>server-error</code>, <code>timeout</code>, <code>rate-limited</code>, <code>late-delivery</code>.</li>
+        <li><strong>Period boundaries</strong>: usage at 23:59 on the last day lands in the right invoice.</li>
+      </ul>
+
+      <h2 id="webhooks">3. Check your webhook handler</h2>
+      <p>Stripe delivers each event at least once, in any order, and retries for days. This plays Stripe against your local endpoint:</p>
+<pre class="code"><span class="c">$ STRIPE_WEBHOOK_SECRET=whsec_... npx kirbege stripe webhooks --url http://localhost:4242/webhooks \
+    --state-url http://localhost:4242/test/state --reset-url http://localhost:4242/test/reset</span></pre>
+      <p>It checks signatures are verified, forged and replayed ones refused, unknown event types acknowledged, and (with the two test-only endpoints) that a duplicate delivery, a redelivery and an out-of-order update change nothing. Each failure comes with the fix. It is a side tool, so <code>kirbege --help</code> does not list it; <code>kirbege stripe webhooks --help</code> shows its options.</p>
+
+      <h2 id="ci">4. Run it on every pull request</h2>
+<pre class="code"><span class="c"># .github/workflows/billing.yml</span>
+on: pull_request
+jobs:
+  billing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx --yes kirbege record --config kirbege.yml -- npm test</pre>
+      <p>The command’s exit code is your test run’s, so a billing assertion that fails fails the check.</p>
+      <p>In GitLab, the same job runs on merge requests, and the scenario results show up as a test report:</p>
+<pre class="code"><span class="c"># .gitlab-ci.yml</span>
+billing-tests:
+  image: node:22
+  rules: [{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"' }]
+  script:
+    - npm ci
+    - npx kirbege record --faults flaky-network -- npm test
+    - npx kirbege run billing-tests.yml --format junit --output kirbege.xml
+  artifacts:
+    when: always
+    reports: { junit: kirbege.xml }</pre>
+      <p>The full file, with the daily reconciliation job, is <a href="https://github.com/Kirbege/kirbege/blob/main/examples/gitlab-ci/.gitlab-ci.yml"><code>examples/gitlab-ci/.gitlab-ci.yml</code></a> in the repository.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/troubleshooting/">Next: Troubleshooting →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

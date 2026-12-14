@@ -1,0 +1,106 @@
+[
+  {
+    "id": "in_cus_atlas",
+    "customer": "cus_atlas",
+    "period": {
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "1300",
+        "amountMinor": 6000
+      }
+    ],
+    "totalMinor": 10900
+  },
+  {
+    "id": "in_cus_birch",
+    "customer": "cus_birch",
+    "period": {
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "3100",
+        "amountMinor": 42000
+      }
+    ],
+    "totalMinor": 46900
+  },
+  {
+    "id": "in_cus_cedar",
+    "customer": "cus_cedar",
+    "period": {
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "1700",
+        "amountMinor": 14000
+      }
+    ],
+    "totalMinor": 18900
+  },
+  {
+    "id": "in_cus_delta",
+    "customer": "cus_delta",
+    "period": {
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "3000",
+        "amountMinor": 60000
+      }
+    ],
+    "totalMinor": 64900
+  }
+]

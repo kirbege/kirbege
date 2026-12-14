@@ -1,0 +1,137 @@
+[
+  {
+    "id": "m-7f1",
+    "customer": "6410b767",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "13000",
+        "amountMinor": 26000
+      }
+    ],
+    "totalMinor": 30900,
+    "source": "metronome"
+  },
+  {
+    "id": "m-7f2",
+    "customer": "7520c878",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "35000",
+        "amountMinor": 70000
+      }
+    ],
+    "totalMinor": 74900,
+    "source": "metronome"
+  },
+  {
+    "id": "m-7f3",
+    "customer": "8630d989",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "4000",
+        "amountMinor": 8000
+      }
+    ],
+    "totalMinor": 12900,
+    "source": "metronome"
+  },
+  {
+    "id": "m-7f4",
+    "customer": "9740ea9a",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "DRAFT",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "59000",
+        "amountMinor": 118000
+      }
+    ],
+    "totalMinor": 122900,
+    "source": "metronome"
+  },
+  {
+    "id": "m-7f5",
+    "customer": "a850fbab",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "600",
+        "amountMinor": 1200
+      }
+    ],
+    "totalMinor": 6100,
+    "source": "metronome"
+  }
+]

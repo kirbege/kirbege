@@ -1,0 +1,16 @@
+{
+  "name": "kirbege-example-stripe-guide",
+  "private": true,
+  "type": "module",
+  "description": "Stripe's pay-as-you-go guide, run with the official SDK against Kirbege's recorder and stripe-mock.",
+  "scripts": {
+    "demo": "node run.mjs",
+    "demo:bugs": "node run.mjs --bugs"
+  },
+  "dependencies": {
+    "stripe": "23.3.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

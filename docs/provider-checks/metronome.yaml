@@ -1,0 +1,104 @@
+# Metronome: documentation checks for the rules in docs/provider-rules.yaml. Format: README.md in this folder.
+provider: metronome
+jobs:
+  - id: metronome-send-usage-events
+    kind: doc
+    schedule: weekly
+    urls:
+      - https://docs.metronome.com/guides/events/send-usage-events
+    checks:
+      - rule: metronome.dedupe_window
+        model: 34d
+        look_for: How long a transaction_id is remembered for deduplication.
+        expect: >-
+          "Once a usage event is accepted with a given transaction ID, subsequent events within the next 34 days with
+          the same ID are treated as duplicates and ignored."
+        contradicted_if: A period other than 34 days.
+      - rule: metronome.identifier_scope
+        model: true
+        look_for: Whether deduplication is per billable metric or across all events (the sentence above has no qualifier).
+        expect: No per-metric qualifier (as of 2026-12-09). Measured instead, in a sandbox on 2026-12-09.
+        contradicted_if: Deduplication stated as per billable metric or per event type. Run scripts/verify/metronome-probe.mjs again before changing the rule.
+      - rule: metronome.future_skew
+        model: 24h
+        look_for: How far in the future an event timestamp may be.
+        expect: "Timestamps more than 24 hours in the future are rejected by the API."
+        contradicted_if: A limit other than 24 hours.
+    last_result: { on: 2026-12-09, status: supports }
+
+  - id: metronome-ingest-api
+    kind: doc
+    schedule: monthly
+    urls:
+      - https://docs.metronome.com/api-reference/usage/ingest-events
+    checks:
+      - rule: metronome.max_event_age
+        model: 34d
+        look_for: How far back an event may be dated.
+        expect: '"Historical events can be backdated up to 34 days" and "supports backdating 34 days".'
+        contradicted_if: A limit other than 34 days.
+      - rule: metronome.max_identifier_length
+        model: "128"
+        look_for: The transaction_id schema's length limits.
+        expect: "transaction_id: minLength: 1, maxLength: 128"
+        contradicted_if: Other limits.
+      - rule: metronome.duplicate_key
+        model: null
+        look_for: Which field deduplicates events (transaction_id) and what a duplicate request returns.
+        contradicted_if: Another field, or duplicates now refused with an error instead of accepted and dropped.
+      - rule: metronome.batch_atomic
+        model: true
+        look_for: >-
+          What happens to a request when one event in it is invalid. Not stated today (measured in the sandbox
+          instead); a statement would add a provider-doc source.
+        expect: 'Not stated; batch size "minItems: 1, maxItems: 100" (as of 2026-12-09).'
+        contradicted_if: The page says valid events in a request are kept when another is refused.
+    last_result: { on: 2026-12-09, status: supports, note: batch behaviour not stated }
+
+  - id: metronome-invoice-grace-period
+    kind: doc
+    schedule: weekly
+    urls:
+      - https://docs.metronome.com/guides/implement-metronome/core-concepts/how-invoicing-works
+    checks:
+      - rule: metronome.late_arrival_grace
+        model: 24h
+        look_for: The grace period between the end of a billing period and invoice finalization.
+        expect: "The grace period is 24 hours by default."
+        contradicted_if: A default other than 24 hours.
+      - rule: metronome.late_events
+        model: counted_not_billed
+        look_for: What happens to usage that arrives after the invoice is finalized.
+        expect: >-
+          "Once an invoice is finalized (`status` = `FINALIZED`), no further changes can be made, even if additional
+          usage is reported for the period."
+        contradicted_if: Late usage now added to the next invoice, or the finalized invoice updated automatically.
+    last_result: { on: 2026-12-09, status: supports }
+
+  - id: metronome-changelog
+    kind: changelog
+    schedule: weekly
+    urls:
+      - https://docs.metronome.com/changelog
+    look_for: >-
+      Entries since `last_result.seen` about usage ingestion, transaction_id or deduplication, backdating or timestamp
+      limits, invoice finalization or grace periods, voiding or regenerating invoices, billable metrics, or rate
+      changes. List each with its date and one line on what it changes for the rules in docs/provider-rules.yaml.
+    contradicted_if: Any matching entry changes a limit, a default, or how late or duplicate usage is treated.
+    last_result: { on: 2026-12-08, status: no_change, seen: October 23, 2026 }
+
+  - id: metronome-open-questions
+    kind: search
+    schedule: quarterly
+    sites: [docs.metronome.com]
+    checks:
+      - rule: metronome.negative_quantities
+        model: true
+        look_for: >-
+          Whether a usage event may carry a negative value, and whether it subtracts. Not documented as of 2026-12-09;
+          measured in a sandbox that day (a sum metric subtracted it). A statement that negative values are refused
+          or ignored would contradict the rule.
+      - rule: metronome.cancel_window
+        model: null
+        look_for: A way to cancel or retract a single usage event after it is accepted, and any time limit on it.
+    last_result: { on: 2026-12-09, status: not_mentioned, note: "read: send-usage guide, ingest reference, event design guide, how invoicing works" }

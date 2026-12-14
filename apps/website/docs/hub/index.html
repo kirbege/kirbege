@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hosted hub: history, alerts, finance close · Kirbege</title>
+  <meta name="description" content="What the hosted hub does with uploaded reports: run history, revenue at risk, the finding workflow, alerts, the finance close, evidence and MCP.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Hosted hub</span></nav>
+      <h1>Hosted hub</h1>
+      <p class="lede">Run <code>kirbege assure --upload</code> on a schedule and the hub keeps the history: revenue at risk, every open finding with its status, and a timeline to each invoice close. Only the report is sent. Your provider keys and usage data stay where the command runs.</p>
+      <p class="callout">The hub is in early access. Self-hosting is free: the hub is MIT licensed, except its single sign-on, which is under the Business Source License 1.1 and needs a licence. The hosted service is the paid product. See <a href="/pricing/">pricing</a>.</p>
+      <!-- on-this-page -->
+
+      <h2 id="hub">What the hub shows</h2>
+      <ul>
+        <li><strong>Revenue at risk</strong> as two numbers, confirmed and potential, with every number linking to its findings. <code>GET /api/v1/exposure</code> returns the same numbers.</li>
+        <li><strong>Each open finding on one recovery path:</strong> before the invoice closes, confirm first, bill by hand or credit back.</li>
+        <li><strong>A timeline</strong> to each invoice close.</li>
+        <li><strong>Run history</strong> and a dashboard of findings with their status. Statuses set in the hub are applied to the next run.</li>
+      </ul>
+      <p><code>kirbege scan --upload</code> sends a scan's findings too.</p>
+      <figure class="hub-film">
+        <div class="hub-frame">
+          <img src="/media/hub/hub-issue.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="An issue in the hub: 200.00 USD not billed for Cove Health, with what happened, the recommended action and the decision panel">
+        </div>
+        <figcaption class="shot-caption">One issue: what happened, the recommended action, how the amount was worked out, and the decision.</figcaption>
+      </figure>
+      <figure class="hub-film">
+        <div class="hub-frame">
+          <img src="/media/hub/hub-close.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="Month-end close in the hub: invoiced, expected and confirmed-not-billed totals for the period, and where the money went">
+        </div>
+        <figcaption class="shot-caption">Month-end close: the period's numbers, where the money went, and a sign-off. Both pictures show the built-in sample data; customers and amounts are made up.</figcaption>
+      </figure>
+
+      <h2 id="workflow">Finding workflow</h2>
+      <p>Findings move through New, Acknowledged, Investigating and Correction prepared. They end as Recovered (with how much), Accepted risk or False positive.</p>
+      <p>Each finding has a comment thread; the assignee and earlier commenters get a link by email.</p>
+
+      <h2 id="alerts">Alerts</h2>
+      <p>Alerts go by email and Slack. Each channel and member has their own minimum amount and confidence. The hub alerts on:</p>
+      <ul>
+        <li>new confirmed findings;</li>
+        <li>findings that can still be fixed before the invoice closes;</li>
+        <li>unusual usage, and usage that stops reaching the provider;</li>
+        <li>a run that fails before uploading, or a project that gets no report for longer than expected.</li>
+      </ul>
+      <p>Failed and missed runs, unusual usage and usage that stops reaching the provider are always sent. New-finding alerts carry one-click links to acknowledge a finding or take it on; the hub asks to confirm, after sign-in.</p>
+
+      <h2 id="hosted-scan">Hosted scan</h2>
+      <p>A hub operator can turn on the hosted scan (<code>HUB_HOSTED_SCAN=1</code>), where the hub runs the scan itself on a schedule and sends GET requests only. It is off by default, and without it the hub holds no provider credential.</p>
+      <ul>
+        <li><strong>Live accounts:</strong> an admin clicks <b>Connect Stripe</b> and approves the Kirbege Stripe App’s read-only permissions in Stripe. The hub keeps only an encrypted refresh token, and the customer can revoke access from Stripe.</li>
+        <li><strong>Test data:</strong> a restricted <code>rk_test_</code> key can be pasted instead. Live keys are not accepted.</li>
+      </ul>
+      <p>Setup for operators is in <code>apps/stripe-app/README.md</code>.</p>
+
+      <h2 id="finance-controls">For finance</h2>
+      <ul>
+        <li><strong>A Close page per billing period:</strong> what was found, recovered, written off and still open, as shares of invoiced revenue, with an ageing table, a CSV and a sign-off that records the numbers.</li>
+        <li><strong>Materiality:</strong> a threshold per project folds small findings. An optional rule accepts small confirmed findings as risk: never potential ones, never ones a person is working on, never a cause that adds up.</li>
+        <li><strong>Second approval:</strong> an organization can require a second person to approve each sign-off and each recovery, write-off or false positive.</li>
+        <li><strong>Audit:</strong> the audit log is hash-chained and checked on its own page. Auditors get read-only access with an end date.</li>
+        <li><strong>Chain coverage across projects</strong> shows which links of the billing chain each project’s latest run checked.</li>
+      </ul>
+      <p>Every page in the hub prints without navigation or buttons, so a finding, an evidence pack or a period close can be saved as a PDF with the browser's Print.</p>
+
+      <h2 id="hub-evidence">Evidence packs in the hub</h2>
+      <p><code>--upload --evidence packs/ --upload-evidence</code> stores the packs with the run, for disputes and audits. They are checked against their SHA-256 and never changed; opening and downloading one is in the audit log.</p>
+      <p>This is off unless asked for: packs hold those customers' usage events, and reports never do. Nothing else sends usage events.</p>
+
+      <h2 id="mcp">Read-only MCP server</h2>
+      <p><code>npx @kirbege/mcp --report report.json</code> (or <code>--hub</code> with the hub’s URL and token) lets an assistant list findings, read revenue at risk and explain a finding.</p>
+      <p>The explanations are written by Kirbege, so the assistant retells them: it never computes an amount, never calls a potential finding a loss, and cannot change anything.</p>
+
+      <p>What the hub stores, and how organizations are kept apart, is in the <a href="/trust/#hub">security and privacy page</a>.</p>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

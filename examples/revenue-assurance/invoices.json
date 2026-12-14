@@ -1,0 +1,80 @@
+[
+  {
+    "id": "in_cus_acme",
+    "customer": "cus_acme",
+    "period": {
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "1300",
+        "amountMinor": 6000
+      }
+    ],
+    "totalMinor": 10900
+  },
+  {
+    "id": "in_cus_bolt",
+    "customer": "cus_bolt",
+    "period": {
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "2200",
+        "amountMinor": 36000
+      }
+    ],
+    "totalMinor": 40900
+  },
+  {
+    "id": "in_cus_cove",
+    "customer": "cus_cove",
+    "period": {
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "0",
+        "amountMinor": 0
+      }
+    ],
+    "totalMinor": 4900
+  }
+]

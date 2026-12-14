@@ -1,0 +1,393 @@
+/**
+ * A check of a send log on its own, with no usage ledger: how the usage was sent, read for the patterns that lose,
+ * double or move usage (`kirbege check`). The file is a recording made by `kirbege record`, or a production
+ * send log in the same format.
+ *
+ * It cannot say whether all usage was sent: that needs the application's own record of what was used (`assure`).
+ * What it reads is the provider's answer where the log holds one, and otherwise the provider's rules as Kirbege
+ * models them: nothing here is a measured loss.
+ */
+import { Decimal } from 'decimal.js';
+import { METER_PROFILES, METER_PROFILE_NAMES, arrivalError, parseTimestamp, type MeterConfig, type MeterProfile } from './meter.js';
+import { providerName } from './labels.js';
+import { parseRecording, type RecordedEvent, type RecordingOptions } from './recorded.js';
+
+export type SendCheckName =
+  | 'resend_grew' | 'never_resent' | 'after_invoice_closed' | 'total_fell'
+  | 'window_replaced' | 'no_identifier' | 'no_timestamp' | 'identifier_reused' | 'refused_repeatedly'
+  | 'arrived_in_grace' | 'failed_without_identifier' | 'window_repeated';
+
+/** problem: usage the provider did not count, by its answer or its rules. risk: a way of sending that loses or doubles usage when something fails. */
+export type SendCheckLevel = 'problem' | 'risk' | 'note';
+
+export interface SendFinding {
+  check: SendCheckName;
+  level: SendCheckLevel;
+  title: string;
+  advice: string;
+  /** Events (or, for refused_repeatedly, identifiers) the finding is about. */
+  events: number;
+  /** Units concerned, where the finding has an amount. */
+  units?: string;
+  /** Up to five, as "line 12: <identifier> · <customer> · 40 units · 2026-01-31T23:10:00Z". */
+  examples: string[];
+}
+
+export interface SendCheckResult {
+  source: string;
+  provider?: string;
+  sessions: number;
+  /** Lines of the file: requests the application made. */
+  requests: number;
+  events: number;
+  /** Events the provider accepted. */
+  delivered: number;
+  customers: number;
+  from?: string;
+  to?: string;
+  /** The period ends used, and whether they were taken as calendar months for want of any given. */
+  periodEnds: { at: string; assumed: boolean }[];
+  findings: SendFinding[];
+  /** What the file could not show, and why. */
+  notChecked: string[];
+}
+
+export interface SendCheckOptions {
+  recording?: RecordingOptions;
+  /** The meter's settings, where known: aggregation, eventTimeWindow, dedupeWindowHours, lateArrivalGraceSeconds. */
+  meter?: Partial<MeterConfig>;
+  /** The ends of billing periods inside the log (ISO-8601). Without any, calendar months in UTC are taken. */
+  periodEnds?: string[];
+}
+
+interface Sent {
+  e: RecordedEvent;
+  line: number;
+  /** When the request arrived, in ms; NaN when the line has no sentAt. */
+  at: number;
+  /** The event's own time; null when it has none the provider can read. */
+  ts: number | null;
+  q: Decimal | null;
+  /** A fault or an error kept it from the provider. */
+  failed: boolean;
+  /** The provider answered it with a refusal. */
+  refused: boolean;
+  hasId: boolean;
+}
+
+const HOUR = 3_600_000;
+const fmt = (d: Decimal) => d.toString();
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const span = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : ms < HOUR ? `${Math.round(ms / 60_000)} min` : ms < 48 * HOUR ? `${(ms / HOUR).toFixed(1).replace(/\.0$/, '')} h` : `${Math.round(ms / (24 * HOUR))} days`);
+const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
+
+function quantityOf(q: string): Decimal | null {
+  try {
+    const d = new Decimal(q);
+    return d.isFinite() ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the file line by line, keeping each line's own account of what happened to the request. */
+function read(text: string, source: string, opts: RecordingOptions): { sessions: Map<string, Sent[]>; requests: number; provider?: string; failedLines: number } {
+  const sessions = new Map<string, Sent[]>();
+  let requests = 0;
+  let failedLines = 0;
+  let provider: string | undefined;
+  text.split(/\r?\n/).forEach((raw, idx) => {
+    const line = raw.trim();
+    if (!line) return;
+    // One line at a time: the line number is kept, and a file with several sessions is read session by session.
+    const { session: _only, ...lineOpts } = opts;
+    const events = parseRecording(line, source, { ...lineOpts, keepRefused: true }).map((e) => ({ ...e, ...(e.refused ? { refused: { ...e.refused, ref: `${source}:${idx + 1}` } } : {}) }));
+    const rec = JSON.parse(line) as { session?: unknown; status?: unknown; outcome?: unknown; sentAt?: unknown; provider?: unknown };
+    if (opts.session !== undefined && String(rec.session ?? '') !== opts.session) return;
+    requests++;
+    if (typeof rec.provider === 'string' && provider === undefined) provider = rec.provider;
+    const status = typeof rec.status === 'number' ? rec.status : undefined;
+    const failed = rec.outcome === 'failed';
+    const refused = !failed && (rec.outcome === 'rejected' || (status !== undefined && status >= 400));
+    if (failed) failedLines++;
+    const at = typeof rec.sentAt === 'string' ? (parseTimestamp(rec.sentAt) ?? NaN) : NaN;
+    const session = rec.session === undefined || rec.session === null ? '' : String(rec.session);
+    const list = sessions.get(session) ?? [];
+    for (const e of events) {
+      list.push({ e, line: idx + 1, at, ts: e.timeAssumed ? null : parseTimestamp(e.timestamp), q: quantityOf(e.quantity), failed, refused, hasId: !e.id.startsWith('auto:') && !e.id.startsWith('unreadable:') });
+    }
+    sessions.set(session, list);
+  });
+  return { sessions, requests, failedLines, ...(provider !== undefined ? { provider } : {}) };
+}
+
+interface Tally { events: number; units: Decimal; examples: string[]; extra: number; latest: number }
+const example = (s: Sent, note = '') => `line ${s.line}: ${s.hasId ? s.e.id : '(no identifier)'} · ${s.e.customer} · ${s.e.quantity} ${s.e.quantity === '1' ? 'unit' : 'units'}${Number.isNaN(s.at) ? '' : ` · sent ${iso(s.at)}`}${note ? ` · ${note}` : ''}`;
+
+/** Calendar month starts (UTC) from `from` to `to`, both included. */
+function monthStarts(from: number, to: number): number[] {
+  const out: number[] = [];
+  const d = new Date(from);
+  let t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  while (t <= to) {
+    if (t >= from) out.push(t);
+    const n = new Date(t);
+    t = Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1);
+  }
+  return out;
+}
+
+export function checkRecording(text: string, source: string, opts: SendCheckOptions = {}): SendCheckResult {
+  const { sessions, requests, provider, failedLines } = read(text, source, opts.recording ?? {});
+  const profile = METER_PROFILES[(METER_PROFILE_NAMES as readonly string[]).includes(provider ?? '') ? (provider as MeterProfile) : 'stripe'];
+  const meter = { ...profile, ...(opts.meter ?? {}) };
+  const providerWord = providerName(provider);
+  // A provider that does not refuse a request whole (Orb) answers 4xx and lists the events that failed. Whether it
+  // kept the others of that request is not documented; the model keeps them, as `assure` and the drill's totals
+  // do, so only the events its rules refuse count as refused here. A 4xx with no event the rules refuse (a bad
+  // key, a body it could not read) stays refused whole.
+  let keptOfPartRefusals = 0;
+  if (!meter.batchAtomic) {
+    for (const items of sessions.values()) {
+      const byLine = new Map<number, Sent[]>();
+      for (const s of items) if (s.refused) byLine.set(s.line, [...(byLine.get(s.line) ?? []), s]);
+      for (const group of byLine.values()) {
+        if (group.length < 2) continue;
+        const bad = group.filter((s) => arrivalError(meter, s.e, parseTimestamp(s.e.timestamp), Number.isNaN(s.at) ? null : s.at) !== null);
+        if (bad.length === 0 || bad.length === group.length) continue;
+        for (const s of group) if (!bad.includes(s)) { s.refused = false; keptOfPartRefusals++; }
+      }
+    }
+  }
+  const all = [...sessions.values()].flat();
+  const arrivals = all.map((s) => s.at).filter((t) => !Number.isNaN(t));
+  const first = arrivals.length ? Math.min(...arrivals) : undefined;
+  const last = arrivals.length ? Math.max(...arrivals) : undefined;
+
+  const given = (opts.periodEnds ?? []).map((p) => {
+    const t = parseTimestamp(p);
+    if (t === null) throw new Error(`"${p}" is not an ISO-8601 time with a timezone`);
+    return t;
+  });
+  const ends = given.length ? given : first !== undefined && last !== undefined ? monthStarts(first, last) : [];
+  const assumed = given.length === 0;
+
+  const tallies = new Map<SendCheckName, Tally>();
+  const tally = (check: SendCheckName, s: Sent | null, units?: Decimal | null, note?: string) => {
+    const t = tallies.get(check) ?? { events: 0, units: new Decimal(0), examples: [], extra: 0, latest: 0 };
+    t.events++;
+    if (units) t.units = t.units.plus(units);
+    if (s && t.examples.length < 5) t.examples.push(example(s, note));
+    tallies.set(check, t);
+    return t;
+  };
+
+  const grace = meter.lateArrivalGraceSeconds * 1000;
+  const dedupe = meter.dedupeWindowHours;
+
+  for (const items of sessions.values()) {
+    const reached = items.filter((s) => !s.failed);
+    const delivered = reached.filter((s) => !s.refused);
+
+    // Identifiers: what the provider holds first, and what was sent under the same one afterwards.
+    const held = new Map<string, Sent>();
+    const grown = new Map<string, Sent>();
+    const repeats = new Map<string, { n: number; s: Sent }>();
+    const unsettled = new Map<string, Sent>();
+    for (const s of items) {
+      if (!s.hasId) {
+        if (s.failed) tally('failed_without_identifier', s);
+        continue;
+      }
+      const id = s.e.idempotencyKey ?? s.e.id;
+      const prior = held.get(id);
+      if (s.failed || (s.refused && !prior)) { unsettled.set(id, s); continue; }
+      const forgotten = prior && dedupe !== null && !Number.isNaN(s.at) && !Number.isNaN(prior.at) && s.at - prior.at > dedupe * HOUR;
+      if (!prior || forgotten) { if (!s.refused) { held.set(id, s); unsettled.delete(id); } continue; }
+      const sameUsage = s.e.customer === prior.e.customer && s.q !== null && prior.q !== null && s.q.equals(prior.q);
+      if (sameUsage) { repeats.set(id, { n: (repeats.get(id)?.n ?? 0) + 1, s }); continue; }
+      if (s.e.customer === prior.e.customer && s.q !== null && prior.q !== null && s.q.greaterThan(prior.q)) {
+        const largest = grown.get(id);
+        if (!largest || s.q.greaterThan(largest.q!)) grown.set(id, s);
+        continue;
+      }
+      tally('identifier_reused', s, null, `the provider holds ${prior.e.quantity} for ${prior.e.customer} under it (line ${prior.line})`);
+    }
+    for (const [id, s] of grown) tally('resend_grew', s, s.q!.minus(held.get(id)!.q!), `${held.get(id)!.e.quantity} were counted under it (line ${held.get(id)!.line})`);
+    for (const [id, s] of unsettled) if (!held.has(id)) tally('never_resent', s, s.q, s.failed ? 'failed' : 'refused');
+    for (const [, r] of repeats) if (r.n >= 3) tally('refused_repeatedly', r.s, null, `sent again ${r.n} times`).extra += r.n;
+
+    for (const s of delivered) {
+      if (!s.hasId) tally('no_identifier', null);
+      if (s.e.timeAssumed) {
+        const t = tally('no_timestamp', null);
+        if (ends.some((e) => s.at >= e && s.at < e + HOUR)) t.extra++;
+      }
+    }
+
+    // A meter that keeps one event per hour or day: the events of each customer's window, in arrival order.
+    const size = meter.eventTimeWindow === 'hour' ? HOUR : 24 * HOUR;
+    const windows = new Map<string, Sent[]>();
+    const windowOf = (s: Sent): string | null => {
+      const t = s.ts ?? (Number.isNaN(s.at) ? null : s.at);
+      return t === null ? null : `${s.e.eventName}\u0000${s.e.customer}\u0000${Math.floor(t / size)}`;
+    };
+    if (meter.eventTimeWindow) {
+      for (const s of delivered) {
+        const k = windowOf(s);
+        if (k !== null) windows.set(k, [...(windows.get(k) ?? []), s]);
+      }
+    }
+
+    // Usage dated in a period that arrived after the period ended.
+    for (const end of ends) {
+      for (const s of delivered) {
+        if (s.ts === null || Number.isNaN(s.at) || s.ts >= end || s.at < end) continue;
+        // On a meter with a time window, a report that arrives after the invoice closed for a window the invoice
+        // already counted replaces that value and is not usage the invoice missed.
+        const counted = meter.eventTimeWindow ? (windows.get(windowOf(s) ?? '') ?? []).some((o) => o !== s && !Number.isNaN(o.at) && o.at <= end + grace) : false;
+        if (s.at > end + grace && counted) continue;
+        if (s.at > end + grace) tally('after_invoice_closed', s, s.q, `dated ${s.e.timestamp}, ${span(s.at - end)} after the period ended`);
+        else {
+          const t = tally('arrived_in_grace', s, s.q, `${span(end + grace - s.at)} before the invoice closed`);
+          t.latest = Math.max(t.latest, s.at - end);
+        }
+      }
+    }
+
+    // A meter that keeps the last value: a running total that falls starts the count again.
+    if (meter.aggregation === 'last') {
+      const byCustomer = new Map<string, Sent[]>();
+      for (const s of delivered) {
+        if (s.ts === null || s.q === null) continue;
+        const k = `${s.e.eventName}\u0000${s.e.customer}`;
+        byCustomer.set(k, [...(byCustomer.get(k) ?? []), s]);
+      }
+      for (const list of byCustomer.values()) {
+        list.sort((a, b) => a.ts! - b.ts! || a.line - b.line);
+        for (let i = 1; i < list.length; i++) {
+          // A total that starts again where a billing period starts is the count beginning anew, as it should.
+          const newPeriod = ends.some((e) => list[i - 1]!.ts! < e && list[i]!.ts! >= e);
+          if (!newPeriod && list[i]!.q!.lessThan(list[i - 1]!.q!)) tally('total_fell', list[i]!, null, `fell from ${list[i - 1]!.e.quantity} at ${list[i]!.e.timestamp}`);
+        }
+      }
+    }
+
+    // What each window's kept event replaced.
+    if (meter.eventTimeWindow) {
+      for (const list of windows.values()) {
+        const kept = list[list.length - 1]!;
+        for (const s of list.slice(0, -1)) {
+          const same = s.q !== null && kept.q !== null && s.q.equals(kept.q);
+          tally(same ? 'window_repeated' : 'window_replaced', s, same ? null : s.q, `replaced by ${kept.e.quantity} (line ${kept.line})`);
+        }
+      }
+    }
+  }
+
+  const delivered = all.filter((s) => !s.failed && !s.refused).length;
+  const window = meter.eventTimeWindow ?? 'window';
+  const TEXT: Record<SendCheckName, { level: SendCheckLevel; title: (t: Tally) => string; advice: string }> = {
+    resend_grew: {
+      level: 'problem',
+      title: (t) => `${plural(t.events, 'send')} repeated an identifier ${providerWord} already held, carrying more units than the first: ${fmt(t.units)} ${t.units.equals(1) ? 'unit was' : 'units were'} not counted`,
+      advice: 'The provider keeps the first event under an identifier and refuses the rest, whatever they carry. An application that sends a difference again after it has grown, under the same identifier, loses the growth when it takes "already exists" as delivered. Record what is being sent before sending it; on a retry send that same amount, and send the rest under a new identifier.',
+    },
+    never_resent: {
+      level: 'problem',
+      title: (t) => `${plural(t.events, 'event')} failed or ${t.events === 1 ? 'was' : 'were'} refused and never reached ${providerWord} afterwards: ${fmt(t.units)} ${t.units.equals(1) ? 'unit' : 'units'}`,
+      advice: 'Each was sent, got an error, and its identifier is not in the log again. Keep a failed send until it is accepted, for longer than the provider\'s worst outage, and alert on what is left over.',
+    },
+    after_invoice_closed: {
+      level: 'problem',
+      title: (t) => `${plural(t.events, 'event')} dated in a billing period reached ${providerWord} more than ${span(grace || 60_000)} after it ended: ${fmt(t.units)} ${t.units.equals(1) ? 'unit is' : 'units are'} not on that period's invoice`,
+      advice: `By ${providerWord}'s rules as Kirbege models them, a period's invoice is cut ${grace ? `${span(grace)} after` : 'when'} the period ends (set meter.lateArrivalGraceSeconds to your account's). Send usage as it happens, flush queues before the period ends, or lengthen the grace period.`,
+    },
+    total_fell: {
+      level: 'problem',
+      title: (t) => `A customer's running total fell ${t.events === 1 ? 'once' : `${t.events} times`}: a meter that keeps the last value bills only what was counted after the fall`,
+      advice: 'Start the count again only where the provider starts a new billing period. Subscriptions that renew on the 29th to the 31st are where an application\'s own period and the provider\'s part.',
+    },
+    window_replaced: {
+      level: 'risk',
+      title: (t) => `${plural(t.events, 'event')} ${t.events === 1 ? 'was' : 'were'} replaced by a later event with another value in the same ${window} (${fmt(t.units)} units in all): the meter keeps one event per customer and ${window}`,
+      advice: `Right when each send is the ${window}'s total so far. If each send is usage of its own, only the last of a ${window} is billed: send one total per ${window}, or remove the time window from the meter.`,
+    },
+    no_identifier: {
+      level: 'risk',
+      title: (t) => `${t.events} of ${delivered} events were sent with no identifier`,
+      advice: 'Without one, a send repeated after its answer was lost is counted twice, and nothing in the log can show it. Send an identifier made from the usage itself (the customer and the request or the period), the same on every retry.',
+    },
+    no_timestamp: {
+      level: 'risk',
+      title: (t) => `${t.events} of ${delivered} events were sent with no time of their own${t.extra ? `; ${t.extra} of them arrived in the hour after a period ended` : ''}`,
+      advice: 'The provider dates such an event when it arrives, so usage that waits in a queue or a retry across the end of a period is billed in the next one. Send the time the usage happened as the event\'s timestamp.',
+    },
+    identifier_reused: {
+      level: 'risk',
+      title: (t) => `${plural(t.events, 'send')} reused an identifier for other usage (a smaller quantity or another customer): the provider keeps the first and drops ${t.events === 1 ? 'it' : 'them'}`,
+      advice: 'Identifiers are unique across the whole account. Make them from what identifies the usage, so that different usage never shares one.',
+    },
+    refused_repeatedly: {
+      level: 'risk',
+      title: (t) => `${plural(t.events, 'identifier')} ${t.events === 1 ? 'was' : 'were'} sent again ${t.extra} times after ${providerWord} held ${t.events === 1 ? 'it' : 'them'}, with the same usage`,
+      advice: 'The provider answers a repeat with an error ("An event already exists with identifier …" at Stripe). An application that takes that for a failure retries until it gives up, and may then record delivered usage as failed: treat that answer as delivered.',
+    },
+    arrived_in_grace: {
+      level: 'note',
+      title: (t) => `${plural(t.events, 'event')} arrived after ${t.events === 1 ? 'its' : 'their'} period ended and before its invoice closed; the latest came ${span(t.latest)} after the end${grace ? `, with ${span(Math.max(0, grace - t.latest))} to spare` : ''}`,
+      advice: 'Billed in the right period, by the margin above. A slower run, a retry or a shorter grace period would move them to no invoice.',
+    },
+    failed_without_identifier: {
+      level: 'note',
+      title: (t) => `${plural(t.events, 'failed send')} carried no identifier: whether ${t.events === 1 ? 'its' : 'their'} usage was sent again cannot be read from the log`,
+      advice: 'An application that sends increases may cover a failed send in the next one. Check with the usage itself: `kirbege assure` compares the log with your ledger.',
+    },
+    window_repeated: {
+      level: 'note',
+      title: (t) => `${plural(t.events, 'event')} repeated the value already sent for ${t.events === 1 ? 'its' : 'their'} ${window}: the meter keeps one, so nothing is counted twice`,
+      advice: `A second report of a ${window} is a retry the meter absorbs. It keeps the last to arrive: make sure a late report never carries less than the one before it.`,
+    },
+  };
+  const order: SendCheckLevel[] = ['problem', 'risk', 'note'];
+  const findings: SendFinding[] = [...tallies.entries()]
+    .map(([check, t]) => ({ check, level: TEXT[check].level, title: TEXT[check].title(t), advice: TEXT[check].advice, events: t.events, ...(t.units.isZero() ? {} : { units: fmt(t.units) }), examples: t.examples }))
+    .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
+
+  const notChecked: string[] = ['Whether all usage was sent: that needs your own record of what was used (kirbege assure --ledger).'];
+  if (failedLines === 0) notChecked.push('Sends that failed and were dropped: the log holds no failed requests. `kirbege record --keep-failed` writes them; a production send log writes them with "outcome":"failed".');
+  if (keptOfPartRefusals) notChecked.push(`Whether ${providerWord} kept the rest of a request it refused in part: its documentation does not say. ${plural(keptOfPartRefusals, 'event')} in such requests ${keptOfPartRefusals === 1 ? 'is' : 'are'} read as kept, and only the events its rules refuse as refused.`);
+  if (assumed && ends.length) notChecked.push(`Your billing periods: none was given, so calendar months in UTC were taken (${ends.map(iso).join(', ')}). Pass --period-end for each real one.`);
+  if (ends.length === 0) notChecked.push('Arrivals after a period ended: the log does not cross the end of a calendar month, and no --period-end was given.');
+  if (meter.aggregation !== 'last' && !opts.meter?.aggregation) notChecked.push('How the meter adds events up: taken as a sum. For a meter that keeps the last value or one event per hour or day, pass the config (-c) that says so.');
+
+  return {
+    source, ...(provider !== undefined ? { provider } : {}), sessions: sessions.size, requests, events: all.length, delivered,
+    customers: new Set(all.map((s) => s.e.customer)).size,
+    ...(first !== undefined ? { from: iso(first) } : {}), ...(last !== undefined ? { to: iso(last) } : {}),
+    periodEnds: ends.map((t) => ({ at: iso(t), assumed })), findings, notChecked,
+  };
+}
+
+const MARK: Record<SendCheckLevel, string> = { problem: '✗', risk: '!', note: '·' };
+
+export function formatSendCheck(r: SendCheckResult): string {
+  const out: string[] = [];
+  out.push(`Send log check · ${r.source}${r.provider ? ` · ${r.provider}` : ''}`);
+  out.push(`${plural(r.requests, 'request')}, ${plural(r.events, 'event')} (${r.delivered} accepted), ${plural(r.customers, 'customer')}${r.from && r.to ? ` · ${r.from} to ${r.to}` : ''}${r.sessions > 1 ? ` · ${r.sessions} sessions, each checked on its own` : ''}`);
+  out.push('');
+  const count = (l: SendCheckLevel) => r.findings.filter((f) => f.level === l).length;
+  if (r.findings.length === 0) out.push('Nothing found in how the usage was sent.');
+  else out.push(`${plural(count('problem'), 'problem')}, ${plural(count('risk'), 'risk')}, ${plural(count('note'), 'note')}. Problems are usage the provider did not count, by its answer in the log or by its rules as Kirbege models them; nothing here is a measured loss.`);
+  for (const f of r.findings) {
+    out.push('');
+    out.push(`${MARK[f.level]} ${f.title}`);
+    out.push(`  → ${f.advice}`);
+    for (const e of f.examples) out.push(`    ${e}`);
+    if (f.events > f.examples.length && f.examples.length) out.push(`    … and ${f.events - f.examples.length} more`);
+  }
+  out.push('');
+  out.push('Not checked:');
+  for (const n of r.notChecked) out.push(`  - ${n}`);
+  return `${out.join('\n')}\n`;
+}

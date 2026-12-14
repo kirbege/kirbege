@@ -1,0 +1,279 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays: the live provider checks below
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write # lets the Kirbege step comment on PRs
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then cannot fetch the
+      # commit ("couldn't find remote ref"), so every job checks out with git itself. The repository is public, so no
+      # token is needed.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      # Every test, with coverage; fails if line or branch coverage drops below the thresholds in vitest.config.ts.
+      - run: npm run coverage
+
+      - name: Action bundle is up to date
+        run: |
+          npm run build -w @kirbege/github-action
+          git diff --exit-code packages/github-action/dist || (echo "::error::Run 'npm run build' and commit packages/github-action/dist" && exit 1)
+
+      # Dogfood: run the action from this repo against the example scenarios.
+      - name: Kirbege
+        uses: ./packages/github-action
+        with:
+          config: examples/basic-usage/billing-tests.yml
+          baseline: examples/basic-usage/billing-baseline.json
+
+      - name: Kirbege edge cases
+        uses: ./packages/github-action
+        with:
+          config: examples/edge-cases/billing-tests.yml
+          junit-path: kirbege-edge-cases.xml
+
+      - name: Kirbege Metronome rules
+        uses: ./packages/github-action
+        with:
+          config: examples/metronome-rules/billing-tests.yml
+          junit-path: kirbege-metronome-rules.xml
+
+      - name: Kirbege Metronome tutorial
+        uses: ./packages/github-action
+        with:
+          config: examples/metronome-tutorial/billing-tests.yml
+          junit-path: kirbege-metronome-tutorial.xml
+
+      - name: Kirbege vBilling
+        uses: ./packages/github-action
+        with:
+          config: examples/vbilling/billing-tests.yml
+          junit-path: kirbege-vbilling.xml
+
+      - name: Kirbege backfill and corrections
+        uses: ./packages/github-action
+        with:
+          config: examples/backfill-and-corrections/billing-tests.yml
+          junit-path: kirbege-backfill.xml
+
+      # Must find exactly the four planted faults (exit 1); anything else is a regression.
+      - name: Revenue assurance example
+        run: |
+          set +e
+          node packages/cli/dist/bin.js assure -c examples/revenue-assurance/billing.yml \
+            --ledger examples/revenue-assurance/ledger.csv --recording examples/revenue-assurance/recording.jsonl \
+            --provider-usage examples/revenue-assurance/provider-usage.csv --invoices examples/revenue-assurance/invoices.json \
+            --start 2026-01-01T00:00:00Z --end 2026-02-01T00:00:00Z --json > assure.json
+          code=$?
+          set -e
+          test "$code" = 1
+          node -e "const r=require('./assure.json'); if (r.summary.discrepancies!==4||r.summary.confirmedUnderBilledMinor!==30000||r.summary.confirmedOverBilledMinor!==12000) { console.error(r.summary); process.exit(1) }"
+          # The same run from the example's kirbege.yml, with no flags, after checking its usage export.
+          (cd examples/revenue-assurance && node ../../packages/cli/dist/bin.js ledger check)
+          set +e; (cd examples/revenue-assurance && node ../../packages/cli/dist/bin.js assure --json > ../../assure-config.json); code=$?; set -e
+          test "$code" = 1
+          node -e "const r=require('./assure-config.json'); if (r.summary.discrepancies!==4) { console.error(r.summary); process.exit(1) }"
+
+      # The pattern for your own repo: run the app's tests that record its usage requests, then assert on them.
+      - name: Record the demo app's usage requests
+        run: npm run build && node examples/recorder-demo/record.mjs
+
+      - name: Kirbege recorded app traffic
+        uses: ./packages/github-action
+        with:
+          config: examples/recorder-demo/billing-tests.yml
+          junit-path: kirbege-recorder-demo.xml
+
+      # An app in another language asserts its billing in its own tests, run under the recording server.
+      - name: Python demo app's tests, with billing assertions
+        run: >-
+          node packages/cli/dist/bin.js record -o examples/recorder-demo-python/recordings/api-usage.jsonl
+          --config examples/recorder-demo-python/billing-tests.yml -- python3 examples/recorder-demo-python/test/test_usage.py
+
+  # The hub on a real Postgres (the main job uses the embedded PGlite): drivers differ (bigint as string, for one).
+  hub-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: pw }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx vitest run apps/hub
+        env:
+          HUB_TEST_DATABASE_URL: postgres://postgres:pw@localhost:5432/postgres
+
+  # Backups are tested by restoring them (docs/security/BACKUP_AND_RECOVERY.md); mirrors the GitLab job.
+  backup-drill:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: pw }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - name: PostgreSQL 17 client tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common gnupg
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm run build
+      - run: npx vitest run apps/hub/test/backup-restore.test.ts
+        env:
+          HUB_TEST_DATABASE_URL: postgres://postgres:pw@localhost:5432/postgres
+          BACKUP_DRILL: '1'
+
+  # Secrets, dependencies and the published ports, on the mirror too (GitLab runs the full set: ci/security.gitlab-ci.yml).
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      # Before npm ci, so node_modules is not scanned.
+      - name: Secrets in the checked-out tree
+        run: docker run --rm -v "$PWD:/repo" docker.io/zricethezav/gitleaks:v8.30.1 dir --no-banner --redact --config /repo/.gitleaks.toml /repo
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Dependencies with known vulnerabilities (production)
+        run: npm audit --omit=dev --audit-level=low
+      - name: Compose publishes the hub on 127.0.0.1 only
+        run: |
+          docker compose config --format json > compose.json
+          node -e "const c=require('./compose.json'); const p=c.services.hub.ports; if(!p.every(x=>x.host_ip==='127.0.0.1')){console.error(p);process.exit(1)} for(const [n,s] of Object.entries(c.services)) if(n!=='hub'&&s.ports?.length){console.error(n,s.ports);process.exit(1)}"
+
+  # Mutation testing of the money code (stryker.config.mjs): each small change to the code must make a test fail.
+  # The pricing engine on every push (a few minutes); the whole engine weekly and by hand (about half an hour).
+  # The hub in a real browser: sign-in, findings, the close with a second approval, materiality, the audit log.
+  hub-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm exec -w @kirbege/hub -- playwright-core install --with-deps chromium
+      - run: npm run test:e2e
+
+  # The end-to-end integration suite (integration/, docs/testing/integration.md): the hub image, Postgres 17 and stubs
+  # for Stripe, Resend and Slack under Docker Compose, on an internal network with no route out. Optional: on pull
+  # requests (before a merge) and by hand; it is not a required check.
+  integration:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run test:integration
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: integration-logs, path: reports/integration/ }
+
+  mutation-pricing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run mutation:pricing
+
+  mutation:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run mutation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mutation-report, path: reports/mutation/ }
+
+  # Weekly, and by hand: read the real provider sandboxes and check the response shapes Kirbege depends on.
+  # Read-only. A provider whose secret is not set is skipped. Use sandbox / test-mode keys only.
+  live-providers:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run test:live
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_TEST_RESTRICTED_KEY }}
+          METRONOME_API_TOKEN: ${{ secrets.METRONOME_SANDBOX_TOKEN }}
+          LAGO_API_KEY: ${{ secrets.LAGO_API_KEY }}
+          LAGO_API_URL: ${{ secrets.LAGO_API_URL }}

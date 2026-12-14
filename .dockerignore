@@ -1,0 +1,20 @@
+# Keep the hub image's build context small and free of local data and secrets.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+!packages/github-action/dist
+.git
+.cache
+.hub-data
+.kirbege-env
+.env
+.env.*
+!.env.example
+coverage
+reports
+research_notes
+.stryker-tmp
+examples
+**/.DS_Store
+# The integration suite runs against the image; it is not part of it.
+integration

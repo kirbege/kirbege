@@ -1,0 +1,14 @@
+# A clean machine for Kirbege's offline checks and for running other projects' code (reference runs).
+# Built and used by scripts/verify.sh (podman by default; CONTAINER_ENGINE=docker works too).
+FROM docker.io/library/node:24-bookworm
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-venv git curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+# Chromium for the hub's browser tests (playwright-core finds it through CHROME).
+RUN apt-get update && apt-get install -y --no-install-recommends chromium && rm -rf /var/lib/apt/lists/*
+ENV CHROME=/usr/bin/chromium
+# Not root: root ignores file permissions, and the reference runs need a read-only file to stay read-only
+# (the Metronome tutorial's failed state save).
+RUN mkdir -p /work && chown node:node /work
+USER node
+WORKDIR /work

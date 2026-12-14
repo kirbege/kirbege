@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Get started: billing tests and reconciliation · Kirbege</title>
+  <meta name="description" content="Install nothing: run your first billing test offline in a minute, then reconcile a Stripe, Metronome or Lago account read-only.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">Getting started</span>
+      <h1>Get started with Kirbege</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Kirbege is a command-line tool and a set of libraries. You need Node 22 or newer, and no account. Start with whichever question matters more to you today: does our billing code do what we intend, or did last month’s billing match our usage?</p>
+      <!-- on-this-page -->
+
+      <div class="path-grid">
+        <div>
+          <h3>Test your billing</h3>
+          <p>Offline, deterministic, in a few minutes. No provider key needed.</p>
+          <p><a href="#test">Start with billing tests →</a></p>
+        </div>
+        <div>
+          <h3>Verify production billing</h3>
+          <p>Read-only against your billing provider, with a restricted key.</p>
+          <p><a href="#verify">Start with reconciliation →</a></p>
+        </div>
+      </div>
+
+      <h2 id="test">Test your billing before you deploy</h2>
+      <p><strong>1. Write a starter scenario file and run it.</strong> <code>init --tests</code> writes <code>billing-tests.yml</code> with a meter, a few plans and sixteen scenarios covering retries, tier boundaries, minimums and rounding. <code>run</code> prices each one and compares it with what the scenario expects.</p>
+<pre class="code"><span class="c">$ npx kirbege init --tests</span>
+Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
+<span class="c">$ npx kirbege run</span>
+<span class="p">✓</span> minimum charge applies to low usage (minimum)
+<span class="p">✓</span> customers are billed independently (simple)
+<span class="p">✓</span> volume pricing cliff - more usage, smaller invoice (volume)
+…
+16 passed, 0 failed (16 scenarios)</pre>
+      <p><strong>2. Make it yours.</strong> Replace the sample plans with your own, by hand or imported from your provider: <code>kirbege import --from stripe --plan api=price_123</code> (a test-mode key, read-only), or <code>kirbege import --from metronome|lago</code>. Then write scenarios for the cases that worry you: a retried request, an event at the period boundary, usage that crosses a tier. The <a href="/docs/testing/">billing tests reference</a> lists every field.</p>
+      <p><strong>3. Lock in today’s invoices.</strong> A baseline records every scenario’s totals, so any later change fails until you accept it:</p>
+<pre class="code"><span class="c">$ npx kirbege run -b billing-baseline.json -u</span>   <span class="c"># create it, then commit the file</span></pre>
+      <p><strong>4. Run it in CI.</strong> On GitHub, the action fails the check on a failing scenario or baseline change and keeps one pull request comment up to date:</p>
+<pre class="code"><span class="k">- uses:</span> Kirbege/action@v1
+  <span class="k">with:</span>
+    <span class="k">config:</span> billing-tests.yml
+    <span class="k">baseline:</span> billing-baseline.json</pre>
+      <p>Anywhere else, <code>npx kirbege run -f junit -o results.xml</code> produces a report GitLab, Jenkins and CircleCI display; the <a href="https://github.com/Kirbege/kirbege/tree/main/examples/gitlab-ci">GitLab example</a> is ready to copy.</p>
+      <p><strong>5. Test what your code actually sends.</strong> Scenario files test your billing rules. The recorder tests your code: it stands in for Stripe or Metronome while your own test suite runs, in any language, and can lose responses or simulate an outage. <a href="/guides/test-your-integration/">Test your integration</a> walks through it.</p>
+
+      <h2 id="verify">Verify what production actually billed</h2>
+      <p><strong>1. Without any configuration (Stripe).</strong> <code>scan</code> reads a year of meters and finalized invoices and lists usage that was counted but not billed. Use a test-mode key first; for live data, a restricted read-only key and explicit consent. A live secret key (<code>sk_live_</code>) is always refused.</p>
+<pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_test_...</span>
+<span class="c">$ npx kirbege scan</span>                    <span class="c"># live: rk_live_ key and --allow-live-read</span></pre>
+      <p><strong>2. The full reconciliation, any supported provider.</strong> <code>init</code> asks a few questions and writes <code>kirbege.yml</code>: where your usage export is, which provider, how its customer IDs map to yours. <code>ledger check</code> reads your export the way the reconciliation will and lists anything that would weaken it. <code>assure</code> compares recorded, sent, counted and invoiced usage for the period.</p>
+<pre class="code"><span class="c">$ npx kirbege init</span>
+<span class="c">$ npx kirbege ledger check</span>
+<span class="c">$ npx kirbege assure</span></pre>
+      <p>The quick starts take you through it with each provider’s keys and quirks: <a href="/guides/quick-start-stripe/">Stripe</a>, <a href="/guides/quick-start-metronome/">Metronome</a>, and <a href="/guides/other-providers/">Lago and the others</a>. Exporting your usage, with SQL for common schemas: <a href="/guides/export-your-usage/">Export your usage</a>.</p>
+      <p><strong>3. Run it every day.</strong> A scheduled CI job catches problems while the invoice is still a draft and they can be fixed the normal way: <a href="/guides/run-it-every-day/">Run it every day</a>.</p>
+
+      <h2 id="try">Try it without installing anything</h2>
+      <ul>
+        <li><a href="/try/">The interactive demo</a> runs the same engine as the CLI in your browser, on sample data. Nothing is uploaded.</li>
+        <li>The repository’s examples run with no account or network: <code>git clone https://github.com/Kirbege/kirbege</code>, then follow <a href="https://github.com/Kirbege/kirbege/tree/main/examples/revenue-assurance">examples/revenue-assurance</a> for a reconciliation, or <a href="https://github.com/Kirbege/kirbege/tree/main/examples/demo-company">examples/demo-company</a> for one month’s story from lost usage to the test that prevents it.</li>
+      </ul>
+
+      <h2 id="next">Where to go next</h2>
+      <ul>
+        <li><a href="/docs/">Documentation</a>: every command, setting and report field.</li>
+        <li><a href="/guides/how-discrepancies-work/">How discrepancies work</a>: what confirmed, potential and investigate mean, and how amounts are worked out.</li>
+        <li><a href="/architecture/">Architecture</a>: the components and where each runs.</li>
+        <li><a href="/trust/">Security and privacy</a>: what Kirbege reads, and how to check it yourself.</li>
+        <li>Stuck? <a href="/guides/troubleshooting/">Troubleshooting</a>, or <a href="/support/">contact us</a>.</li>
+      </ul>
+      <nav class="guide-next" aria-label="More"><a href="/docs/">Documentation</a><a href="/guides/quick-start-stripe/">Quick start: Stripe →</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/" aria-current="page">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

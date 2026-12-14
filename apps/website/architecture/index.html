@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Architecture: how Kirbege works · Kirbege</title>
+  <meta name="description" content="Kirbege's components, the four layers it compares, how the engine models providers and prices usage, where each part runs, and where it fits.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">Architecture</span>
+      <h1>How Kirbege works</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Kirbege is a command-line tool built on a small set of libraries. It sits in no request path and installs no agent in your app: it reads files and provider APIs, and writes reports. One engine serves both testing and verification, so a test in CI and a check in production agree on what a correct invoice is.</p>
+      <!-- on-this-page -->
+
+      <h2 id="layers">The four layers</h2>
+      <p>Usage billing is a chain, and Kirbege compares its links customer by customer:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Layer</th><th scope="col">What it is</th><th scope="col">Where Kirbege reads it</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Recorded</strong></td><td>The usage your app recorded: the source of truth for what happened</td><td>A CSV export, a read-only SQL query (<code>ledger export</code>: Postgres, BigQuery, Snowflake), or the usage ledger written by <code>@kirbege/recorder</code></td></tr>
+            <tr><td><strong>Sent</strong></td><td>What your app sent to the provider</td><td>The send log written by <code>@kirbege/recorder</code> in production (optional)</td></tr>
+            <tr><td><strong>Counted</strong></td><td>What the provider counted per customer and period</td><td>The provider’s API, with read requests only, or a file</td></tr>
+            <tr><td><strong>Invoiced</strong></td><td>What the provider billed, line by line</td><td>The provider’s API (draft and finalized invoices), or a JSON file</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Testing</strong> produces the sent layer (hand-written in a scenario file, or recorded from your own tests) and computes the counted and invoiced layers with the provider’s rules, then compares the result with what you expected. <strong>Verification</strong> reads all four from production and compares them with each other.</p>
+
+      <h2 id="engine">The engine</h2>
+      <ul>
+        <li><strong>Meter rules, per provider.</strong> Which events count: deduplication on an identifier within a window, events too old or too far in the future, late arrivals after the invoice closes, all-or-nothing batches, identifier limits. Each provider has a profile, and every fact in it is marked with its basis: verified against the provider, read in its source, taken from its documentation, or set per account. The <a href="/providers/">provider matrix</a> lists them.</li>
+        <li><strong>Pricing.</strong> Per-unit, package, graduated and volume pricing, included units, caps, base fees, minimum charges and credits, applied in a documented order. Money is computed with exact decimals, never floating point, and each invoice line is rounded separately, as providers do.</li>
+        <li><strong>Matching.</strong> When your records and the provider share identifiers, events are matched one by one; otherwise by customer and period totals. Each difference is classified by its likely cause (never sent, rejected, duplicate, late, priced differently) with the records that show it.</li>
+        <li><strong>Confidence.</strong> <em>Confirmed</em>: the data proves it. <em>Potential</em>: it depends on Kirbege’s model of the provider’s rules. <em>Investigate</em>: nothing explains it, and no amount is claimed. Only confirmed amounts are counted as money. <a href="/guides/how-discrepancies-work/">How discrepancies work</a> explains each.</li>
+      </ul>
+
+      <h2 id="components">Components</h2>
+      <p>All in one <a href="https://github.com/Kirbege/kirbege">repository</a>, MIT licensed unless noted:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Component</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>kirbege</code></td><td>The command-line tool: <code>run</code>, <code>record</code>, <code>simulate</code>, <code>scan</code>, <code>assure</code>, <code>drift</code>, <code>migrate</code> and more (<a href="/docs/cli/">command reference</a>)</td></tr>
+            <tr><td><code>@kirbege/pricing-engine</code></td><td>The deterministic pricing calculator</td></tr>
+            <tr><td><code>@kirbege/core</code></td><td>Meter rules, the scenario runner, baselines, the reconciliation engine and reports. Has no provider code.</td></tr>
+            <tr><td><code>@kirbege/stripe</code>, <code>@kirbege/metronome</code>, <code>@kirbege/providers</code></td><td>Read-only clients that turn each provider’s answers into the engine’s inputs. They refuse non-read requests to a live account before sending them.</td></tr>
+            <tr><td><code>@kirbege/recorder</code></td><td>Stands in for Stripe or Metronome during tests; in production, writes the send log and usage ledger</td></tr>
+            <tr><td><code>Kirbege/action</code></td><td>The GitHub Action: scenarios and baselines on every pull request</td></tr>
+            <tr><td><code>@kirbege/mcp</code></td><td>A read-only MCP server, so an assistant can list and explain findings</td></tr>
+            <tr><td>Hub</td><td>A web app for uploaded reports: history, alerts, comments, month-end sign-off. Self-hosted (Docker and Postgres) or hosted. Its single sign-on is under the Business Source License 1.1.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="runs">Where each part runs</h2>
+      <ul>
+        <li><strong>Your machine:</strong> the CLI, with your keys from the environment.</li>
+        <li><strong>Your CI:</strong> the same commands, the GitHub Action, or any CI with JUnit reports. A scheduled job runs the daily reconciliation.</li>
+        <li><strong>Your test suite:</strong> the recorder, listening on 127.0.0.1 by default.</li>
+        <li><strong>Your browser:</strong> the <a href="/try/">interactive demo</a> runs the engine in the page.</li>
+        <li><strong>A hub</strong>, only if you choose: one you host, or ours. The CLI sends it a report only with <code>--upload</code>, never a key.</li>
+      </ul>
+
+      <h2 id="fit">Where it fits</h2>
+      <p>Kirbege complements your billing stack; it replaces none of it.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">You already have</th><th scope="col">What it checks</th><th scope="col">What Kirbege adds</th></tr></thead>
+          <tbody>
+            <tr><td>Unit tests</td><td>Your code, with the billing provider mocked out</td><td>What the provider would bill for the events your code sends, with its deduplication, age and cutoff rules</td></tr>
+            <tr><td>A provider’s test mode or sandbox</td><td>The events that reached it, by hand or in slow end-to-end runs</td><td>Fast, offline, deterministic tests in CI, with failures injected; and a check of usage that never reached the provider</td></tr>
+            <tr><td>A billing or metering platform</td><td>Rating, invoicing and its own records</td><td>An independent comparison with your application’s records, from outside the platform</td></tr>
+            <tr><td>Revenue recognition tools</td><td>Accounting for revenue once it is invoiced</td><td>Whether the invoice billed the usage in the first place</td></tr>
+            <tr><td>Monitoring and observability</td><td>Errors, latency and volumes</td><td>Billing-level differences with an amount, a cause and a deadline, including ones that raised no error</td></tr>
+            <tr><td>Spreadsheets and SQL scripts</td><td>Totals someone compares by hand</td><td>Each provider’s rules modelled, amounts priced through tiers and minimums, and the same check every day</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>It reports differences between records. It does not decide what a customer owes: contracts, credits and agreements outside your billing provider can change that.</li>
+        <li>It does not change anything at a billing provider. Corrections are files for a person to review.</li>
+        <li>Not yet modelled: Stripe proration on mid-cycle plan changes, prepaid commitment balances, and tiers carried across meters or price periods.</li>
+        <li>Readers marked experimental on the <a href="/providers/">provider matrix</a> have not yet been run against the provider.</li>
+      </ul>
+      <p>For contributors, the repository’s <a href="https://github.com/Kirbege/kirbege/blob/main/docs/architecture.md">architecture and development notes</a> cover the layout, the build and the test strategy.</p>
+      <nav class="guide-next" aria-label="More"><a href="/start/">Get started</a><a href="/trust/">Security and privacy →</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/" aria-current="page">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

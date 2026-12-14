@@ -1,0 +1,50 @@
+{
+  "name": "@kirbege/recorder",
+  "version": "0.2.0",
+  "description": "Stand in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar in your tests: record the usage requests your app sends and assert on what would be billed. Also the production send log and usage ledger for Kirbege.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kirbege/kirbege.git",
+    "directory": "packages/recorder"
+  },
+  "homepage": "https://github.com/Kirbege/kirbege/tree/main/packages/recorder#readme",
+  "bugs": {
+    "url": "https://github.com/Kirbege/kirbege/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@kirbege/core": "0.2.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "billing",
+    "usage-based-billing",
+    "metered-billing",
+    "stripe",
+    "metronome",
+    "revenue-assurance",
+    "reconciliation"
+  ]
+}

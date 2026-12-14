@@ -1,0 +1,64 @@
+# The hub and its Postgres on one machine. Works with Docker Compose and Podman:
+#   cp .env.example .env            # optional: fill in what you need
+#   docker compose up -d --build    # or: podman compose up -d --build  (or podman-compose)
+# Then open http://localhost:8787. Without RESEND_API_KEY, sign-in links are printed in `docker compose logs hub`.
+# The hub is published on 127.0.0.1 only: other machines on your network cannot reach it. To serve it to others, put
+# a TLS proxy in front and set HUB_REMOTE_ACCESS=1 and an https HUB_BASE_URL (docs/deploy.md, "Remote access").
+# See docs/deploy.md.
+name: kirbege
+
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kirbege
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kirbege-local}
+      POSTGRES_DB: kirbege
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # Not published: only the hub reaches it. To inspect: docker compose exec db psql -U kirbege
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kirbege -d kirbege"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  hub:
+    build:
+      context: .
+      dockerfile: apps/hub/Dockerfile
+    image: localhost/kirbege-hub:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # 127.0.0.1 by default: this machine only. HUB_PUBLISH_ADDRESS=0.0.0.0 publishes on every interface, which the
+    # hub refuses to serve without HUB_REMOTE_ACCESS=1 (it is passed in below).
+    ports:
+      - "${HUB_PUBLISH_ADDRESS:-127.0.0.1}:${HUB_PORT:-8787}:8787"
+    environment:
+      DATABASE_URL: postgres://kirbege:${POSTGRES_PASSWORD:-kirbege-local}@db:5432/kirbege
+      # Must be the address you open: forms from any other address are refused. Change it with HUB_PORT.
+      HUB_BASE_URL: ${HUB_BASE_URL:-http://localhost:8787}
+      HUB_PUBLISH_ADDRESS: ${HUB_PUBLISH_ADDRESS:-127.0.0.1}
+      HUB_REMOTE_ACCESS: ${HUB_REMOTE_ACCESS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      HUB_EMAIL_FROM: ${HUB_EMAIL_FROM:-}
+      HUB_ENCRYPTION_KEY: ${HUB_ENCRYPTION_KEY:-}
+      HUB_ENCRYPTION_KEYS_PREVIOUS: ${HUB_ENCRYPTION_KEYS_PREVIOUS:-}
+      HUB_TRUST_PROXY: ${HUB_TRUST_PROXY:-}
+      HUB_HOSTED_SCAN: ${HUB_HOSTED_SCAN:-}
+      HUB_STRIPE_APP_CLIENT_ID: ${HUB_STRIPE_APP_CLIENT_ID:-}
+      HUB_STRIPE_APP_KEY: ${HUB_STRIPE_APP_KEY:-}
+      HUB_STRIPE_APP_AUTHORIZE_URL: ${HUB_STRIPE_APP_AUTHORIZE_URL:-}
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+volumes:
+  db-data:

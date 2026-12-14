@@ -1,0 +1,14 @@
+# Semgrep (ci/security.gitlab-ci.yml) scans the code that runs: not tests, build output, examples or archives.
+:include .gitignore
+node_modules/
+dist/
+coverage/
+reports/
+research_notes/
+examples/
+archive/
+**/test/
+**/e2e/
+*.test.ts
+# GitHub workflows run only on a GitHub mirror; Renovate pins their actions to digests.
+.github/

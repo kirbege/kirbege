@@ -1,0 +1,29 @@
+# Assertions on what the demo app ACTUALLY sends to Stripe, recorded by its own test (record.mjs).
+# A change to src/usage-reporter.mjs that double-bills, drops usage or misattributes it fails here.
+# Run: node examples/recorder-demo/record.mjs && npx kirbege run examples/recorder-demo/billing-tests.yml
+
+version: 1
+
+meter:
+  eventName: api_requests
+  profile: stripe
+
+plans:
+  api:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.05" }
+
+scenarios:
+  - name: every API request the app reports is billed exactly once
+    description: >
+      cus_demo_a makes requests of 1, 2 and 3 units: 6 x $0.05 = $0.30. The response to the 2-unit request is
+      lost, and the 3-unit request first fails with a 503; both are retried. cus_demo_b makes one request of
+      5 units with the same request ID as cus_demo_a's first: $0.25.
+    plan: api
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    eventsFile: recordings/api-usage.jsonl
+    expect:
+      customers:
+        cus_demo_a: { usage: 6, total: "0.30" }
+        cus_demo_b: { usage: 5, total: "0.25" }
+      events: { counted: 4, duplicate: 1, rejected: 0 }

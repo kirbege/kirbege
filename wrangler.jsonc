@@ -1,0 +1,39 @@
+// Cloudflare Workers Builds deploys the website from here (`npx wrangler deploy` at the repository root).
+// The site is static: Workers static assets serve apps/website/dist, with its _headers and 404.html.
+// The one exception is /api/*, which runs apps/website/worker/index.ts: the pricing page's early-access form, sent
+// to the support mailbox through Resend. It needs one secret, set once and kept across deploys:
+//   npx wrangler secret put RESEND_API_KEY     (a Resend key with sending access only)
+// Until the secret is set the form stays hidden and the page shows its email button instead.
+// `build.command` builds it first, so the deploy works whatever the dashboard's build command is.
+// The build needs SITE_URL, the site's https address: without it every page is marked noindex and the sitemap is left
+// out. The command below defaults it to the production address, so a deploy is indexable even when no build variable
+// is set in Cloudflare; a SITE_URL build variable (Settings → Build → Variables) still takes precedence. Previews are
+// served from workers.dev, which the generated _headers file keeps out of search results.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kirbege",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "SITE_URL=${SITE_URL:-https://kirbege.com} npm run site:build" },
+  // Branches other than main deploy as previews (`npx wrangler preview`), which refuses to run without this block.
+  // Empty is enough: assets and compatibility settings come from the top level.
+  "previews": {},
+  "main": "apps/website/worker/index.ts",
+  "assets": {
+    "directory": "./apps/website/dist",
+    "binding": "ASSETS",
+    // Pages are served without running the Worker; only the form's address reaches it.
+    "run_worker_first": ["/api/*"],
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  // The sender must be at a domain verified in Resend; the mailbox is where requests arrive.
+  "vars": {
+    "EARLY_ACCESS_FROM": "Kirbege website <website@kirbege.com>",
+    "EARLY_ACCESS_TO": "support@kirbege.com"
+  },
+  // At most 10 early-access requests a minute in each Cloudflare location, counted for everyone together: a cap on
+  // how much mail the form can send. Needs Wrangler 4.36 or later.
+  "ratelimits": [
+    { "name": "EARLY_ACCESS_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

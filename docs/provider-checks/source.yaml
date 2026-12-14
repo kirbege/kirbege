@@ -1,0 +1,97 @@
+# Rules read in a provider's own source code at a pinned commit. Each job compares the pinned commit with the default
+# branch for the files the rules cite, and flags changes to the behaviour. Format: README.md in this folder.
+provider: source
+jobs:
+  - id: source-lago-api
+    kind: source
+    schedule: quarterly
+    repo: getlago/lago-api
+    commit: "1833318"
+    urls:
+      - https://github.com/getlago/lago-api/compare/1833318...HEAD
+    files: [app/queries/past_usage_query.rb, invoices/refresh_draft_service.rb]   # as cited in the matrix
+    look_for: >-
+      Changes to how past usage is computed (from invoiced fees) and to what a refreshed draft includes. Also changes
+      to event deduplication on transaction_id (the local run is the evidence for those rules; source changes mean the
+      run should be repeated).
+    checks:
+      - { rule: lago.late_events, model: not_counted }
+      - { rule: lago.reads, model: null }
+    last_result: { on: 2026-12-08, status: unchecked }
+
+  - id: source-openmeter
+    kind: source
+    schedule: quarterly
+    repo: openmeterio/openmeter
+    commit: b39e088
+    urls:
+      - https://github.com/openmeterio/openmeter/compare/b39e088...HEAD
+    files: [openmeter/dedupe/dedupe.go, app/config/sink.go, openmeter/billing/defaults.go, openmeter/billing/lineengine, service/stdinvoicestate.go]   # as cited in the matrix
+    look_for: >-
+      The dedupe key (namespace, source, id), the Redis deduplicator's default window, the default collection period
+      (PT1H), when invoice quantities are snapshotted, and any new ingest validation of timestamps or values.
+    checks:
+      - { rule: openmeter.duplicate_key, model: null }
+      - { rule: openmeter.identifier_scope, model: false }
+      - { rule: openmeter.dedupe_window, model: 24h }
+      - { rule: openmeter.max_event_age, model: 3650d }
+      - { rule: openmeter.future_skew, model: 365d }
+      - { rule: openmeter.batch_atomic, model: true }
+      - { rule: openmeter.negative_quantities, model: true }
+      - { rule: openmeter.late_arrival_grace, model: 1h }
+      - { rule: openmeter.late_events, model: counted_not_billed }
+    last_result: { on: 2026-12-08, status: unchecked }
+
+  - id: source-openmeter-readers
+    kind: source
+    schedule: quarterly
+    repo: openmeterio/openmeter
+    commit: 9c8ecdc
+    urls:
+      - https://github.com/openmeterio/openmeter/compare/9c8ecdc...HEAD
+    look_for: >-
+      Changes in the repository's OpenAPI specification to the meter query API (windowing, time zones, filters) and the invoice API that Kirbege's OpenMeter
+      reader uses: renamed or removed fields, new required parameters, a new API version.
+    checks:
+      - { rule: openmeter.reads, model: null }
+    last_result: { on: 2026-12-08, status: unchecked }
+
+  - id: source-polar
+    kind: source
+    schedule: quarterly
+    repo: polarsource/polar
+    commit: 4dcc4ee
+    urls:
+      - https://github.com/polarsource/polar/compare/4dcc4ee...HEAD
+    files: [models/event.py, event/repository.py, event/schemas.py, meter/service.py, billing_entry/repository.py]   # as cited in the matrix
+    look_for: >-
+      The unique index on external_id, the 5-second future limit in the event schema, request validation, how meter
+      quantities are summed, and which billing entries join the next cycle's order.
+    checks:
+      - { rule: polar.duplicate_key, model: null }
+      - { rule: polar.identifier_scope, model: false }
+      - { rule: polar.dedupe_window, model: null }
+      - { rule: polar.max_event_age, model: 3650d }
+      - { rule: polar.future_skew, model: 5s }
+      - { rule: polar.batch_atomic, model: true }
+      - { rule: polar.negative_quantities, model: true }
+      - { rule: polar.late_events, model: billed_next_period }
+      - { rule: polar.reads, model: null }
+    last_result: { on: 2026-12-08, status: unchecked }
+
+  - id: source-3scale-porta
+    kind: source
+    schedule: quarterly
+    repo: 3scale/porta
+    commit: 0fb2ef9
+    urls:
+      - https://github.com/3scale/porta/compare/0fb2ef9...HEAD
+    files: [app/lib/finance/variable_cost.rb]
+    look_for: >-
+      How variable costs are billed per period (variable_cost_paid_until), whether zero-cost lines are written, and
+      trial handling. 3scale reaches end of life in 2027: note any deprecation notice.
+    checks:
+      - { rule: threescale.late_arrival_grace, model: null }
+      - { rule: threescale.late_events, model: null }
+      - { rule: threescale.reads, model: null }
+    last_result: { on: 2026-12-08, status: unchecked }

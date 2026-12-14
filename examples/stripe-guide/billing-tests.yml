@@ -1,0 +1,15 @@
+# The meter and the price from Stripe's guide "Set up a pay-as-you-go pricing model": Hypernian charges
+# 0.04 USD per 100 tokens, rounded up (the guide's price has transform_quantity divide_by 100, round up).
+# There are no scenarios: the app's own tests (test/billing.test.mjs) assert what each customer is billed.
+# In a real project, `kirbege import --from stripe` writes the plans from your Stripe prices.
+
+version: 1
+
+meter:
+  eventName: hypernian_tokens
+  profile: stripe
+
+plans:
+  tokens:
+    currency: usd
+    usage: { type: package, packageSize: "100", packagePrice: "0.04", round: up }

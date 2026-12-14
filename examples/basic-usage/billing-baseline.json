@@ -1,0 +1,200 @@
+{
+  "format": "kirbege-baseline",
+  "version": 1,
+  "scenarios": {
+    "PITFALL: retry after the 24h dedupe window is double-billed": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "200",
+          "billableUnits": "200",
+          "total": "2.00"
+        }
+      }
+    },
+    "PITFALL: retry without a stable identifier is double-billed": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "200",
+          "billableUnits": "200",
+          "total": "2.00"
+        }
+      }
+    },
+    "billing period transition (end is exclusive)": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "11",
+          "billableUnits": "11",
+          "total": "0.11"
+        }
+      }
+    },
+    "credit is applied to the invoice": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "500",
+          "billableUnits": "500",
+          "total": "3.00"
+        }
+      }
+    },
+    "customer exceeds free allowance": {
+      "plan": "pro",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "25000",
+          "billableUnits": "15000",
+          "total": "44.00"
+        }
+      }
+    },
+    "customer reaches usage limit": {
+      "plan": "capped",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "1500",
+          "billableUnits": "1000",
+          "total": "10.00"
+        }
+      }
+    },
+    "customers are billed independently": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "100",
+          "billableUnits": "100",
+          "total": "1.00"
+        },
+        "cus_b": {
+          "currency": "usd",
+          "usage": "300",
+          "billableUnits": "300",
+          "total": "3.00"
+        },
+        "cus_idle": {
+          "currency": "usd",
+          "usage": "0",
+          "billableUnits": "0",
+          "total": "0.00"
+        }
+      }
+    },
+    "duplicate event submission is billed once": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "100",
+          "billableUnits": "100",
+          "total": "1.00"
+        }
+      }
+    },
+    "identical timestamps with \"last\" aggregation": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "7",
+          "billableUnits": "7",
+          "total": "0.07"
+        }
+      }
+    },
+    "invalid quantities are rejected, negative ones are subtracted": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "5",
+          "billableUnits": "5",
+          "total": "0.05"
+        }
+      }
+    },
+    "late-arriving event misses the invoice": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "100",
+          "billableUnits": "100",
+          "total": "1.00"
+        }
+      }
+    },
+    "minimum charge applies to low usage": {
+      "plan": "minimum",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "100",
+          "billableUnits": "100",
+          "total": "10.00"
+        }
+      }
+    },
+    "normal usage within free allowance": {
+      "plan": "pro",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "5000",
+          "billableUnits": "0",
+          "total": "29.00"
+        }
+      }
+    },
+    "retried request with the same idempotency key is billed once": {
+      "plan": "simple",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "100",
+          "billableUnits": "100",
+          "total": "1.00"
+        }
+      }
+    },
+    "usage crosses a graduated tier boundary": {
+      "plan": "pro",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "110000",
+          "billableUnits": "100000",
+          "total": "127.00"
+        }
+      }
+    },
+    "volume pricing cliff - more usage, smaller invoice": {
+      "plan": "volume",
+      "customers": {
+        "cus_a": {
+          "currency": "usd",
+          "usage": "1000",
+          "billableUnits": "1000",
+          "total": "100.00"
+        },
+        "cus_b": {
+          "currency": "usd",
+          "usage": "1001",
+          "billableUnits": "1001",
+          "total": "50.05"
+        }
+      }
+    }
+  }
+}

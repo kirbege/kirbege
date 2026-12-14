@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reconcile a billing period with assure · Kirbege</title>
+  <meta name="description" content="Run kirbege assure on one billing period: the sources it reads, the config, read-only live access, your customer IDs and pricing by model or meter.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Reconcile a billing period</span></nav>
+      <h1>Reconcile a billing period</h1>
+      <p class="lede"><code>kirbege assure</code> compares four layers of one billing period: what your app recorded, what it sent, what the provider counted and what it invoiced. It prints every difference with its price, its evidence and how to recover it.</p>
+      <!-- on-this-page -->
+
+      <h2 id="run">Run it</h2>
+<pre class="code"><span class="c">$ npx kirbege assure -c billing.yml --ledger ledger.csv --recording recording.jsonl \
+    --provider-usage provider-usage.csv --invoices invoices.json --period 2026-01</span>
+4 discrepancies: 3 confirmed, 1 potential, 0 to investigate.
+  Confirmed, not billed     300.00 USD
+  Confirmed, over-billed    120.00 USD
+  Potential, over-billed    180.00 USD (not yet confirmed by the provider)
+
+<span class="f">[critical] confirmed missing_usage · cus_acme · under-billed 100.00 USD</span>
+  Event evt_3 was never sent to the provider
+<span class="f">[critical] confirmed pricing · cus_bolt · over-billed 120.00 USD</span>
+  The invoice charges 360.00 for 2200 units; plan growth prices them at 240.00</pre>
+      <p>Each layer has its own source. Counts and invoices are read, read-only, from Stripe, Metronome, Lago, Orb, OpenMeter, Polar or Chargebee, or from files exported from any provider.</p>
+      <dl class="defs">
+        <div><dt>Your usage ledger</dt><dd><code>--ledger</code>, with optional <code>id</code> and <code>billable</code> columns.</dd></div>
+        <div><dt>What your app sent</dt><dd><code>--recording</code></dd></div>
+        <div><dt>What the provider counted</dt><dd><code>--usage-from &lt;provider&gt;</code>, or a file with <code>--provider-usage</code>. The older <code>--stripe-usage</code> and <code>--metronome-usage</code> still work.</dd></div>
+        <div><dt>What it invoiced</dt><dd><code>--invoices-from &lt;provider&gt;</code>, or a file with <code>--invoices</code>.</dd></div>
+      </dl>
+      <p>Each plan links to the provider's price or metric, for example <code>stripe: { price }</code> or <code>metronome: { billableMetric, product }</code>; see the <a href="/guides/config-reference/">config reference</a>. What each finding means is in <a href="/docs/report/">Read the report</a>.</p>
+
+      <h2 id="config">Run from the config</h2>
+      <p>An <code>assure:</code> section in the config holds the sources, the period, the customer mapping and the options, so a scheduled run is <code>npx kirbege assure</code>. Flags override it.</p>
+      <p>The period is always UTC. It is one of <code>closing</code>, <code>last-month</code>, <code>this-month</code>, <code>yesterday</code>, <code>today</code>, a month (<code>2026-01</code>), a day (<code>2026-01-15</code>) or a range (<code>2026-01-01..2026-02-01</code>).</p>
+      <p><code>npx kirbege ledger check</code> reads your usage export first and lists what would break a reconciliation:</p>
+      <ul>
+        <li>unrecognized columns;</li>
+        <li>missing or shared IDs;</li>
+        <li>timestamps without a timezone;</li>
+        <li>rows outside the period;</li>
+        <li>unmapped customers;</li>
+        <li>how many of your IDs were actually sent.</li>
+      </ul>
+
+      <h2 id="data">Get your usage in</h2>
+      <p>There are three ways to produce the ledger, from least to most work:</p>
+      <ul>
+        <li><strong>Write it from your app</strong> with <code>createUsageLedger</code>: one line per billable event, written before it is sent, with the identifier you send. A crash between the two then shows up as never sent.</li>
+        <li><strong>Run the export query</strong> with <code>kirbege ledger export --table usage_events</code> against Postgres, BigQuery or Snowflake: one SELECT, read-only, with credentials from the environment.</li>
+        <li><strong>Export a CSV yourself.</strong> See <a href="/guides/export-your-usage/">Export your usage</a>.</li>
+      </ul>
+      <p>Large exports are read in chunks. Without a send log, rows are summed while reading: 5 million rows take 20 seconds and under 200 MB.</p>
+
+      <h3 id="customer-ids">Your customer IDs</h3>
+      <p>Usage recorded under your own account or user IDs is compared through a map: a CSV (<code>--customer-map</code>) or a metadata key on each Stripe customer that holds your ID (<code>--stripe-customer-metadata</code>). <code>kirbege customers</code> finds which field on your Stripe or Metronome customers holds your IDs and writes the map.</p>
+      <p>Findings use your IDs. A customer with usage but no billing customer is reported as <code>unmapped_customer</code> to investigate, not as lost revenue.</p>
+
+      <h3 id="send-log">Name the exact event in production</h3>
+      <p>Wrap your billing SDK's fetch with <code>createSendLog</code> from <code>@kirbege/recorder</code>. It appends one line per usage request with its identifier, customer, value, timestamp and whether the provider accepted it: no keys, headers or other fields.</p>
+      <p>Pass that log as the recording, and production findings name the exact event. Requests the provider refused or failed are left out, because they never counted. The <a href="/guides/production-send-log/">send log guide</a> has the two lines to add.</p>
+
+      <h2 id="live-data">Read live data</h2>
+      <p>Commands that only read (<code>assure</code>, <code>scan</code>, <code>scan --drafts</code>, <code>drift --from stripe</code>, <code>import --from stripe</code>) can read live billing data with explicit consent: pass <code>--allow-live-read</code>. Nothing ever writes to a live account.</p>
+      <ul>
+        <li><strong>Stripe:</strong> only a restricted <code>rk_live_</code> key is accepted. Give it Read access to Billing Meters, Invoices and Prices. A live secret key is always refused, and only GET requests are sent: the client refuses anything else before it leaves your machine.</li>
+        <li><strong>Metronome:</strong> tokens look the same in sandbox and production, so every Metronome token needs <code>--allow-live-read</code>. Only GET requests and Metronome's usage queries are sent. Ask Metronome support for a read-only token.</li>
+        <li><strong>The other providers</strong> follow the same rule: only reads, and only with the flag.</li>
+      </ul>
+      <p>Everything runs in your own terminal or CI job, and nothing is sent to Kirbege unless you upload a report. The <a href="/trust/">security and privacy page</a> lists every limit and how to check it.</p>
+
+      <h2 id="pricing-options">Match the way you price</h2>
+      <h3 id="dimensions">Priced per model or tier</h3>
+      <p>Add a dimension to the config, and each value is reconciled with its own plan, provider totals and invoice lines:</p>
+<pre class="code">dimension: { key: model, plans: { model-a: plan_a, model-b: plan_b } }</pre>
+      <p>The key is a ledger column, and in recordings a Metronome property, a Stripe payload key or <code>event_name</code>. Metronome totals are read grouped by the key; Stripe totals from each value's meter. Lago, Orb and OpenMeter group one metric by the key, or read each value's own metric when each plan names one. Polar, Chargebee and 3scale cannot group by a key: give each value's plan its own meter, item price or metric, or pass what the provider counted with <code>--provider-usage</code>. Each value's plan is applied on its own, and findings name the value.</p>
+
+      <h3 id="meters">Several meters</h3>
+      <p>For input tokens, output tokens and requests on one invoice, use one plan per meter, each with its own provider link (a Stripe price, a Metronome billable metric):</p>
+<pre class="code">dimension: { key: event_name, plans: { api_tokens: tokens, api_requests: requests } }</pre>
+      <p>Stripe totals come from each plan's meter. Metronome totals come from each plan's billable metric, and each event type's quantity is read from its own metric. The ledger needs an <code>event_name</code> column. This was checked against a Metronome sandbox with two metrics.</p>
+
+      <h3 id="price-changes">A price change during a period</h3>
+      <p>List each change with the time it takes effect, which must be midnight UTC, and the plan that applies from then:</p>
+<pre class="code">priceChanges: [{ from: "2026-12-15T00:00:00Z", plan: v2 }]</pre>
+      <p>Usage is split by event time and each part is priced with the plan in force, which is how Metronome and Stripe bill a price change. This was checked in a Metronome sandbox and in Stripe test mode: one invoice line per price, each event at the price at its timestamp. It is supported with Stripe, Metronome and files.</p>
+      <p>With Stripe, the usage before a change is billed when the change is made. Usage for that part that arrives after the change is not billed, and with <code>proration_behavior: none</code> it is not billed at all. Kirbege finds both.</p>
+
+      <h3 id="discounts">Agreed discounts</h3>
+      <p><code>--customer-terms terms.csv</code> (<code>customer,discount_percent</code>) checks each customer's invoice discounts against the agreed percentage of their usage, base fee and minimum lines. A difference is potential, never confirmed: a coupon may apply to some lines only.</p>
+
+      <h3 id="credits">Prepaid credit</h3>
+      <p><code>--credits credits.csv</code> (<code>customer,balance</code>, and optionally <code>expires_at</code>) gives each customer’s prepaid balance at the start of the period. The invoices should use it on usage charges, after discounts, up to the balance.</p>
+      <ul>
+        <li><em>Credit over-applied:</em> using more gives revenue away.</li>
+        <li><em>Credit not applied:</em> using less makes the customer pay for usage their credit covered.</li>
+      </ul>
+      <p>Both are potential: credit granted during the period, or credit limited to some prices, can explain them. Credit that expires inside the period is not judged.</p>
+      <p>With Metronome (<code>invoices: metronome</code>), the balances come from the customers’ contracts: what each prepaid commit and credit granted, less what earlier invoices drew from it. An earlier invoice’s draw-down counts even though Metronome dates it at the end of that invoice’s period, the first moment of this one. <code>--credits</code> replaces them.</p>
+
+      <h2 id="scope">What is compared, and what is not</h2>
+      <p>Every report lists what it did not check for that run, under <em>Not checked</em>. This is the general picture, line by line on the invoice.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">On the invoice</th><th scope="col">Compared?</th><th scope="col">How, and how sure</th></tr></thead>
+          <tbody>
+            <tr><td>Usage quantities and usage charges</td><td>Yes</td><td>Recorded, sent, counted and invoiced, per customer, priced with your plan. Can be confirmed.</td></tr>
+            <tr><td>Base fee and minimum charge</td><td>Yes, when the plan sets them</td><td>Against the plan’s base fee and minimum.</td></tr>
+            <tr><td>A price change during the period</td><td>Yes: Stripe, Metronome and files</td><td>Usage is split at the change and each part priced with the plan in force (<a href="#price-changes">above</a>).</td></tr>
+            <tr><td>Stripe prorations</td><td>Metered prices only</td><td>A metered price’s proration line is usage at the old price, and is compared. Prorations of other prices, such as a base fee, are listed as warnings and not compared.</td></tr>
+            <tr><td>Agreed discounts</td><td>With <code>--customer-terms</code></td><td>Against each customer’s agreed percentage. Always potential, since a coupon may cover some lines only (<a href="#discounts">above</a>).</td></tr>
+            <tr><td>Prepaid credit</td><td>With <code>--credits</code>, or read from Metronome contracts</td><td>Against the balance at the start of the period. Always potential. Credit granted during the period, or expiring inside it, is not judged (<a href="#credits">above</a>).</td></tr>
+            <tr><td>Other discounts, coupons and credits</td><td>No</td><td>Read and totalled in the report, so you can see what they took off, but not compared with the plan.</td></tr>
+            <tr><td>Tax</td><td>No</td><td>Read and shown, not compared. A <a href="/guides/switch-billing-providers/">migration check</a> compares it with <code>--include-tax</code>.</td></tr>
+            <tr><td>Currency</td><td>One currency per run</td><td>An invoice in another currency is a finding to investigate, and its amounts are never added in. Metronome credit types that are not a currency are not compared.</td></tr>
+            <tr><td>One-off charges no plan describes</td><td>Flagged</td><td>To investigate, with the amount; never counted as a loss.</td></tr>
+            <tr><td>Duplicate invoices</td><td>Yes</td><td>The same lines for the same customer and period, issued twice.</td></tr>
+            <tr><td>Metronome contract overrides</td><td>Yes, when they can be modelled</td><td>An overwrite, multiplier or tiered override on the plan’s product or one of its tags, covering the whole period, becomes the customer’s price. Any other override (targeted by pricing groups or other specifiers, starting or ending inside the period, on commit rates) makes the price unknown: price comparisons are only to investigate and amounts are left out, so a contract term is never reported as a confirmed loss. Checked end to end in a Metronome sandbox.</td></tr>
+            <tr><td>Metronome postpaid commitments</td><td>Yes, for the plan’s product</td><td>When a minimum-spend commitment’s term ends in the period, the true-up Metronome billed against the commitment less the usage in its term. A missing or wrong true-up is potential, since the earlier periods’ use is Metronome’s own figure. A commitment counting spend on other products is not checked, and the report says so. Checked end to end in a Metronome sandbox, with and without a true-up.</td></tr>
+            <tr><td>Metronome prepaid commits and credits</td><td>Yes, when they can be modelled</td><td>The balance at the start of the period, from each contract’s ledger, against the invoice’s applied commit and credit lines. Always potential. Quantity-based commits, commits limited by tags or specifiers, and ledger entries other than grants and invoice draw-downs leave the customer unchecked, and the report says why. Credits and prepaid commits, on draft and finalized invoices, checked end to end in a Metronome sandbox.</td></tr>
+            <tr><td>Stripe credit notes</td><td>Shown</td><td>Read from each invoice’s credit note totals (never the credit notes API). To investigate, with the amount, and named on any over-billing finding for the same customer as its possible correction. Checked end to end in Stripe test mode.</td></tr>
+            <tr><td>Refunds, payments and collections</td><td>No</td><td>Not read.</td></tr>
+            <tr><td>Revenue recognition, tax liability</td><td>No</td><td>Out of scope. Findings are diagnostic, not accounting or tax advice.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="options">Exit code, history and output</h2>
+      <ul>
+        <li><code>--fail-on</code> sets the exit code: 1 when an open finding is at least <code>confirmed</code>, <code>potential</code> (the default) or <code>investigate</code>; <code>never</code> for scheduled jobs.</li>
+        <li><code>--previous report.json</code> keeps each finding's status between runs and marks new ones. Each finding has a stable ID.</li>
+        <li>Each customer is priced with the plan its Stripe invoices bill, or the one in <code>--customer-plans</code>.</li>
+        <li><code>--markdown</code> writes a summary for CI, an issue or an email. The scheduled workflow in <code>examples/revenue-assurance/scheduled-reconciliation.yml</code> runs it daily and opens an issue on new confirmed discrepancies.</li>
+        <li><code>--upload</code> sends the finished report to the <a href="/docs/hub/">hub</a>. Only the report is sent: your provider keys and usage data stay where the command runs.</li>
+      </ul>
+
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

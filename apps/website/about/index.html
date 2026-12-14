@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>About Kirbege · Kirbege</title>
+  <meta name="description" content="Why Kirbege exists, the engineering principles behind it, who builds it, and how the project is funded while the code stays open source.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">About</span>
+      <h1>Why Kirbege exists</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Kirbege is an independent, open-source tool for usage-based billing. It tests billing before release and, in production, compares your usage records with what your billing provider invoiced.</p>
+      <!-- on-this-page -->
+
+      <h2 id="problem">The problem</h2>
+      <p>Usage-based billing turns application events into money, through a chain of systems that each look correct on their own. A worker crashes and an event is never sent. A retry goes out under a new identifier and is counted twice. A price is edited in a dashboard and no longer matches the plan. None of these raise an error, and the invoice goes out.</p>
+      <p>Most teams test their application thoroughly and their billing barely at all: the provider is mocked in unit tests, the sandbox is checked by hand, and production is checked when a customer complains. Yet an incorrect invoice is a software defect with direct financial consequences, for the business and for its customers.</p>
+
+      <h2 id="independent">Why an independent check</h2>
+      <p>A billing provider can only check what reached it. It cannot see usage your app recorded but never sent, and it is not in a position to test the code that sends it. A check that starts from your own records, models each provider’s rules, and has no stake in either side’s numbers can.</p>
+      <p>Kirbege does not replace your billing provider. It reads from it, never writes to it, and reports what it finds to the people who decide what to do.</p>
+
+      <h2 id="principles">Engineering principles</h2>
+      <ul>
+        <li><strong>Diagnostic, not decisive.</strong> Kirbege reports differences between records. Whether a customer owes an amount depends on contracts it cannot see, so that decision stays with you.</li>
+        <li><strong>Evidence over estimates.</strong> Every finding is confirmed, potential or to investigate, and shows the records behind it. Only confirmed amounts are counted as money.</li>
+        <li><strong>Read-only by construction.</strong> The provider clients refuse write requests to live accounts before they are sent, and tests enforce it.</li>
+        <li><strong>Exact arithmetic.</strong> Money is computed in exact decimals and rounded the way providers round it.</li>
+        <li><strong>Every provider fact has a basis.</strong> Each rule Kirbege models says whether it was verified against the provider, read in its source or taken from its documentation.</li>
+        <li><strong>Measured, not just tested.</strong> An accuracy benchmark with planted faults scores the engine on every change, and an adversarial review’s scenarios run with the tests.</li>
+        <li><strong>Open by default.</strong> The code that touches your billing data is MIT licensed, so you can read, run and keep it. The one exception is the hub’s single sign-on, under the Business Source License 1.1.</li>
+      </ul>
+
+      <h2 id="who">Who builds it</h2>
+      <div class="founder">
+        <p class="founder-name"><strong>Kevin Flaherty</strong> <span>Founder, Kirbege</span></p>
+        <p>Kevin is building Kirbege to help engineering teams test, validate and independently verify usage-based billing systems. With a background in usage-based billing and payment software systems, he recognized the importance of making billing correctness independently testable and observable.</p>
+        <p><a href="https://www.linkedin.com/in/kevin-flaherty-9b88649a">Kevin on LinkedIn</a></p>
+      </div>
+      <p>Kirbege is an open-source project focused on bringing software testing discipline to billing infrastructure. It is operated as Simply Technical, and there is no large team behind it. That is also why it is designed to need as little trust as possible: open source, read-only, running on your own machines, with each claim pointing at code or a test you can check.</p>
+      <p>Support questions get an answer within two business days, and security reports within a week.</p>
+
+      <h2 id="funding">How it is funded</h2>
+      <p>Everything you run yourself stays free and open source, at any size. The project is funded by services we run for you: the hosted hub (in early access) and fixed-price migration checks. Pricing is never a share of what Kirbege finds. See <a href="/pricing/">pricing</a>.</p>
+
+      <h2 id="contact">Get in touch</h2>
+      <ul>
+        <li>Questions, bugs and ideas: <a href="https://github.com/Kirbege/kirbege/issues">GitHub issues</a>, or <a href="mailto:support@kirbege.com">support@kirbege.com</a>.</li>
+        <li>The hosted hub or a migration check: <a href="/pricing/#early-access">request early access</a>.</li>
+        <li>Security problems, privately: <a href="/security/">vulnerability disclosure</a>.</li>
+      </ul>
+      <nav class="guide-next" aria-label="More"><a href="/roadmap/">Status and roadmap</a><a href="/support/">Contact and support →</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/" aria-current="page">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

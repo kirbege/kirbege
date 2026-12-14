@@ -1,0 +1,79 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommitsDisabled"
+  ],
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 0,
+  "labels": [
+    "dependencies"
+  ],
+  "rangeStrategy": "bump",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": [
+      "at any time"
+    ],
+    "labels": [
+      "security"
+    ],
+    "minimumReleaseAge": null
+  },
+  "packageRules": [
+    {
+      "description": "Wait 7 days before proposing a new release: compromised versions are usually found and pulled within days. Security fixes skip the wait (vulnerabilityAlerts).",
+      "matchPackageNames": [
+        "*"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "One merge request for all non-major updates of established packages",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "matchCurrentVersion": "!/^0/",
+      "groupName": "non-major dependencies",
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Pin container images to digests: a tag can be moved, a digest cannot",
+      "matchDatasources": [
+        "docker"
+      ],
+      "pinDigests": true,
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Base images and scanner images together, so the Dockerfile and CI move in step",
+      "matchDatasources": [
+        "docker"
+      ],
+      "groupName": "container images",
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Node: stay on even (LTS) majors",
+      "matchPackageNames": [
+        "node",
+        "docker.io/library/node"
+      ],
+      "allowedVersions": "/^\\d*[02468]\\b/",
+      "minimumReleaseAge": "7 days"
+    }
+  ],
+  "minimumReleaseAge": "7 days"
+}

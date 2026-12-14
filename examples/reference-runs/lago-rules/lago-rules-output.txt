@@ -1,0 +1,55 @@
+# examples/reference-runs/lago-rules/run-live.sh against Lago v1.57.0 run locally, 2026-12-09
+
+$ ./run-live.sh
+tag: 1209063141
+subscription: HTTP 200
+
+1. How long a transaction_id may be (each event has value 1, on metric a)
+   100 characters: HTTP 200
+   255 characters: HTTP 200
+   256 characters: HTTP 200
+   1000 characters: HTTP 200
+   10000 characters: HTTP 200
+   100000 characters: HTTP 200
+   usage (metric: units, events): {'bc_probe_a': ('6.0', 6), 'bc_probe_b': ('0.0', 0)}
+
+2. One transaction_id on two metrics of one subscription
+   metric a, value 10: HTTP 200
+   metric b, the same id, value 10: HTTP 422 {"status":422,"error":"Unprocessable Entity","code":"validation_errors","error_details":{"transaction_id":["value_already_exist"]}}
+   metric b, a new id, value 5 (control): HTTP 200
+   usage: {'bc_probe_a': ('16.0', 7), 'bc_probe_b': ('5.0', 1)}
+
+3. Changing or deleting a sent event
+   GET /events/same-1209063141: HTTP 200
+   DELETE /events/same-1209063141: HTTP 404 {"status":404,"error":"Not Found","code":"resource_not_found"}
+   PUT /events/same-1209063141: HTTP 404 {"status":404,"error":"Not Found","code":"resource_not_found"}
+   PATCH /events/same-1209063141: HTTP 404 {"status":404,"error":"Not Found","code":"resource_not_found"}
+   a correcting event, value -4 on metric a: HTTP 200
+   usage: {'bc_probe_a': ('12.0', 8), 'bc_probe_b': ('5.0', 1)}
+
+4. Usage sent after the invoice is final (the subscription is ended, which invoices it at once)
+   end the subscription: HTTP 200
+   ('invoice', 'finalized', 1700, [('bc_probe_a', '12.0', 8), ('bc_probe_b', '5.0', 1)])
+   ('past_usage', [[('bc_probe_a', '12.0', 8), ('bc_probe_b', '5.0', 1)]])
+   late event, value 7 on metric a, dated before the end: HTTP 200
+   ('invoice', 'finalized', 1700, [('bc_probe_a', '12.0', 8), ('bc_probe_b', '5.0', 1)])
+   ('past_usage', [[('bc_probe_a', '12.0', 8), ('bc_probe_b', '5.0', 1)]])
+
+5. For part 2: a subscription whose monthly period ended today, with usage in it
+   subscription from a month ago: HTTP 200
+   event in the ended period, value 10: HTTP 200
+   event in the new period, value 3: HTTP 200
+
+Lago: {"version":"v1.57.0","github_url":"https://github.com/getlago/lago-api/tree/v1.57.0","message":"Success"}
+When Lago's clock has billed the ended period (within the hour): ./run-live.sh late 1209063141
+
+$ ./run-live.sh late 1209063141    # after Lago's clock billed the ended period at 07:10 UTC
+before the late event:
+('invoice', 'finalized', 1000, [('bc_probe_a', '10.0', 1)])
+('past_usage', [[('bc_probe_a', '10.0', 1)]])
+current_usage {'bc_probe_a': ('3.0', 1), 'bc_probe_b': ('0.0', 0)}
+late event (7, dated inside the billed period): HTTP 200
+after it:
+('invoice', 'finalized', 1000, [('bc_probe_a', '10.0', 1)])
+('past_usage', [[('bc_probe_a', '10.0', 1)]])
+current_usage {'bc_probe_a': ('3.0', 1), 'bc_probe_b': ('0.0', 0)}

@@ -1,0 +1,18 @@
+# Billing configuration for the Python demo: the meter and the plan Stripe bills with. There are no scenarios:
+# the app's own tests (test/test_usage.py) assert what each customer is billed, through the recording server:
+#
+#   npx kirbege record -o examples/recorder-demo-python/recordings/api-usage.jsonl \
+#     --config examples/recorder-demo-python/billing-tests.yml -- python3 examples/recorder-demo-python/test/test_usage.py
+#
+# In a real project, `kirbege import --from stripe` writes the plans from your Stripe prices.
+
+version: 1
+
+meter:
+  eventName: api_requests
+  profile: stripe
+
+plans:
+  api:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.05" }

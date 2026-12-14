@@ -1,0 +1,46 @@
+{
+  "name": "kirbege-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub && npm run build -w @kirbege/github-action",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage --testTimeout=30000",
+    "test:live": "vitest run -c vitest.live.config.ts",
+    "kirbege": "node packages/cli/dist/bin.js",
+    "site": "npm run dev -w @kirbege/website",
+    "site:build": "npm run build -w @kirbege/pricing-engine -w @kirbege/core && npm run build -w @kirbege/website",
+    "typecheck": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub && tsc -p integration/reference && tsc -p integration && tsc -p apps/stripe-app",
+    "hub": "npm run build && node apps/hub/dist/server.js",
+    "stripe-app:review": "node scripts/stripe-app-review.mjs",
+    "provenance": "UPDATE_PROVENANCE=1 vitest run packages/core/test/provenance.test.ts",
+    "accuracy": "UPDATE_ACCURACY=1 vitest run packages/core/test/accuracy.test.ts --testTimeout=600000",
+    "mutation": "stryker run",
+    "mutation:pricing": "stryker run stryker.pricing.config.mjs",
+    "test:e2e": "vitest run -c vitest.e2e.config.ts",
+    "test:integration": "node integration/run.mjs",
+    "test:reference": "node integration/reference/run.mjs",
+    "lint": "biome lint ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "fast-check": "4.11.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "qs": "^6.17.1",
+    "minimatch": "^11.0.11"
+  }
+}

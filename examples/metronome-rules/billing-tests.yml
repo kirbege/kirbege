@@ -1,0 +1,212 @@
+# Metronome ingestion rules, one scenario per rule.
+# Sources: Metronome's own agent skill (github.com/Metronome-Industries/ai,
+# skills/metronome-best-practices/references/events.md) and docs.metronome.com
+# (guides/events/send-usage-events, api-reference/usage/ingest-events).
+# Expected values are worked out by hand in each description, never by Kirbege.
+# Run: npx kirbege run examples/metronome-rules/billing-tests.yml
+
+version: 1
+
+meter:
+  eventName: api_call
+  profile: metronome
+
+plans:
+  per_call:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.01" }
+  per_minute:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.002" }
+
+scenarios:
+  # ---------- Timestamp window ----------
+  - name: a timestamp up to 24 hours ahead is accepted
+    description: "Docs: timestamps more than 24 hours in the future are rejected. 23h59m ahead is inside the limit. 10 x $0.01 = $0.10."
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_future_ok, quantity: 10, timestamp: "2026-11-11T09:59:00Z", receivedAt: "2026-11-10T10:00:00Z" }
+    expect:
+      total: "0.10"
+      eventStatus: { tx_future_ok: counted }
+
+  - name: a timestamp more than 24 hours ahead is rejected
+    description: 24h01m ahead is outside the limit, so it is never billed.
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_future_bad, quantity: 10, timestamp: "2026-11-11T10:01:00Z", receivedAt: "2026-11-10T10:00:00Z" }
+    expect:
+      total: "0.00"
+      eventStatus: { tx_future_bad: rejected }
+
+  # ---------- Requests are all-or-nothing ----------
+  - name: "PITFALL: one too-old event fails the whole batch"
+    description: >
+      Skill: /v1/ingest validates every event before publishing any, so one event backdated past
+      34 days returns 400 for the whole request. The two valid events are not ingested either: $0.00.
+    plan: per_call
+    period: { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z" }
+    meter: { lateArrivalGraceSeconds: 864000 }   # 10 days, so October usage sent in early November still bills
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_valid_1, batch: req_1, quantity: 5, timestamp: "2026-10-31T10:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+      - { id: tx_too_old, batch: req_1, quantity: 5, timestamp: "2026-10-01T10:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+      - { id: tx_valid_2, batch: req_1, quantity: 5, timestamp: "2026-10-31T11:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+    expect:
+      total: "0.00"
+      eventStatus: { tx_valid_1: rejected, tx_too_old: rejected, tx_valid_2: rejected }
+
+  - name: removing the bad event and resending the rest bills the valid usage
+    description: >
+      Skill: remove the invalid event(s) and retry the valid remainder. Events in a refused request
+      were never ingested, so their transaction_ids are free: 10 x $0.01 = $0.10.
+    plan: per_call
+    period: { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z" }
+    meter: { lateArrivalGraceSeconds: 864000 }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_valid_1, batch: req_1, quantity: 5, timestamp: "2026-10-31T10:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+      - { id: tx_too_old, batch: req_1, quantity: 5, timestamp: "2026-10-01T10:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+      - { id: tx_valid_2, batch: req_1, quantity: 5, timestamp: "2026-10-31T11:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+      - { id: tx_valid_1, batch: req_2, quantity: 5, timestamp: "2026-10-31T10:00:00Z", receivedAt: "2026-11-04T12:00:05Z" }
+      - { id: tx_valid_2, batch: req_2, quantity: 5, timestamp: "2026-10-31T11:00:00Z", receivedAt: "2026-11-04T12:00:05Z" }
+    expect:
+      total: "0.10"
+      eventStatus:
+        tx_valid_1: [rejected, counted]
+        tx_valid_2: [rejected, counted]
+        tx_too_old: rejected
+
+  - name: "PITFALL: resending the same failing batch unchanged never bills anything"
+    description: The retry repeats the same 400. Usage stays at $0.00 for as long as the client resends the bad event.
+    plan: per_call
+    period: { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z" }
+    meter: { lateArrivalGraceSeconds: 864000 }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_valid_1, batch: req_1, quantity: 5, timestamp: "2026-10-31T10:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+      - { id: tx_too_old, batch: req_1, quantity: 5, timestamp: "2026-10-01T10:00:00Z", receivedAt: "2026-11-04T12:00:00Z" }
+      - { id: tx_valid_1, batch: req_1_retry, quantity: 5, timestamp: "2026-10-31T10:00:00Z", receivedAt: "2026-11-04T12:01:00Z" }
+      - { id: tx_too_old, batch: req_1_retry, quantity: 5, timestamp: "2026-10-01T10:00:00Z", receivedAt: "2026-11-04T12:01:00Z" }
+    expect:
+      total: "0.00"
+      events: { rejected: 4 }
+
+  - name: a transaction_id over 128 characters fails its batch
+    description: "Skill: transaction_id is 1-128 characters. The 129-character ID makes the request invalid, taking the 128-character one with it."
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", batch: req_1, quantity: 1, timestamp: "2026-11-10T10:00:00Z" }
+      - { id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", batch: req_1, quantity: 1, timestamp: "2026-11-10T10:00:00Z" }
+      - { id: tx_separate_request, quantity: 1, timestamp: "2026-11-10T10:00:00Z" }
+    expect:
+      total: "0.01"
+      events: { rejected: 2, counted: 1 }
+
+  # ---------- Billable metrics ----------
+  - name: "PITFALL: usage sent before the billable metric exists is never billed"
+    description: >
+      Skill: streaming billable metrics only evaluate events ingested after the metric exists; no backfill.
+      Two events arrive before the metric is created at 12:00; only the 13:00 event bills: 4 x $0.01 = $0.04.
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { metricActiveFrom: "2026-11-02T12:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_early_1, quantity: 3, timestamp: "2026-11-02T09:00:00Z" }
+      - { id: tx_early_2, quantity: 3, timestamp: "2026-11-02T11:59:59Z" }
+      - { id: tx_after, quantity: 4, timestamp: "2026-11-02T13:00:00Z" }
+    expect:
+      total: "0.04"
+      eventStatus: { tx_early_1: rejected, tx_early_2: rejected, tx_after: counted }
+
+  - name: "PITFALL (VERIFY): resending early usage after the metric exists is deduplicated"
+    description: >
+      Metronome stored the early event, so its transaction_id is taken: the resend is a duplicate and
+      the usage stays unbilled. (vBilling documents that only Metronome support can reflow it.) $0.00.
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { metricActiveFrom: "2026-11-02T12:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_early, quantity: 3, timestamp: "2026-11-02T09:00:00Z" }
+      - { id: tx_early, quantity: 3, timestamp: "2026-11-02T09:00:00Z", receivedAt: "2026-11-02T12:30:00Z" }
+    expect:
+      total: "0.00"
+      eventStatus: { tx_early: [rejected, duplicate] }
+
+  - name: an event_type no billable metric counts is ignored
+    description: "Skill: events whose event_type matches no billable metric are ignored silently (200 OK, no error). Only the api_call event bills: $0.02."
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_typo, eventName: api_calls, quantity: 50, timestamp: "2026-11-05T10:00:00Z" }
+      - { id: tx_ok, quantity: 2, timestamp: "2026-11-05T10:00:00Z" }
+    expect:
+      total: "0.02"
+      eventStatus: { tx_typo: rejected, tx_ok: counted }
+
+  # ---------- Identifiers ----------
+  - name: "PITFALL: a retry with a fresh random UUID is billed twice"
+    description: "Skill: do not use random UUIDs for transaction_id. The retry gets a new UUID, so 100 + 100 = 200 calls: $2.00 instead of $1.00."
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: f47ac10b-58cc-4372-a567-0e02b2c3d479, quantity: 100, timestamp: "2026-11-05T10:00:00Z" }
+      - { id: 0c9a1f2e-7b3d-4e8a-9f61-2d4c5b6a7e80, quantity: 100, timestamp: "2026-11-05T10:00:00Z", receivedAt: "2026-11-05T10:00:30Z" }
+    expect:
+      total: "2.00"
+      events: { counted: 2 }
+
+  - name: a deterministic transaction_id makes the same retry safe
+    description: "Skill pattern {source}_{record_id}_{timestamp}. The retry repeats the ID and is dropped: $1.00."
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: billing-svc_req-7842_2026-11-05T10:00:00Z, quantity: 100, timestamp: "2026-11-05T10:00:00Z" }
+      - { id: billing-svc_req-7842_2026-11-05T10:00:00Z, quantity: 100, timestamp: "2026-11-05T10:00:00Z", receivedAt: "2026-11-05T10:00:30Z" }
+    expect:
+      total: "1.00"
+      events: { counted: 1, duplicate: 1 }
+
+  - name: heartbeats sent twice per minute bill each node-minute once
+    description: >
+      Docs: transaction_id <node id>_<floor(unix_now()/60)>, with two or more heartbeats per minute.
+      Three minutes, six heartbeats (one at :59.9 that still belongs to its minute), count = 3: 3 x $0.002 = $0.006 -> $0.01.
+    plan: per_minute
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    meter: { aggregation: count, eventName: node_heartbeat }
+    defaults: { customer: cus_a }
+    events:
+      - { id: node7_29897880, timestamp: "2026-11-05T10:00:00Z" }
+      - { id: node7_29897880, timestamp: "2026-11-05T10:00:30Z" }
+      - { id: node7_29897881, timestamp: "2026-11-05T10:01:00Z" }
+      - { id: node7_29897881, timestamp: "2026-11-05T10:01:59.900Z" }
+      - { id: node7_29897882, timestamp: "2026-11-05T10:02:00Z" }
+      - { id: node7_29897882, timestamp: "2026-11-05T10:02:30Z" }
+    expect:
+      usage: 3
+      total: "0.01"
+      events: { counted: 3, duplicate: 3 }
+
+  # ---------- Precision ----------
+  - name: numeric strings aggregate with arbitrary precision
+    description: "Docs: send property values as strings; Metronome sums them as exact decimals. 0.1 + 0.2 = 0.3 exactly (a float sum is 0.30000000000000004)."
+    plan: per_call
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: cus_a }
+    events:
+      - { id: tx_1, quantity: "0.1", timestamp: "2026-11-05T10:00:00Z" }
+      - { id: tx_2, quantity: "0.2", timestamp: "2026-11-05T10:00:01Z" }
+    expect:
+      usage: "0.3"
+      total: "0.00"

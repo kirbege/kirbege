@@ -1,0 +1,12 @@
+# gitleaks findings in commits already on main, each a fake test key renamed since to the sk_test_51Fake… pattern
+# .gitleaks.toml allows (624d894). One line per finding (commit:file:rule:line), never a whole file or folder: a real
+# key added later, in these files too, is still caught. Approved by the owner, 2026-12-09.
+230cbc5589895f9f50f69a298c90420a56c2ce11:integration/reference/src/billconcile-run.ts:stripe-access-token:76
+230cbc5589895f9f50f69a298c90420a56c2ce11:packages/stripe/test/stripe.test.ts:stripe-access-token:183
+230cbc5589895f9f50f69a298c90420a56c2ce11:integration/tests/full/cli.int.test.ts:stripe-access-token:231
+9290e166a7bbbd1a4c5f5c180aac4a3d0244e55d:integration/reference/src/billconcile-run.ts:stripe-access-token:80
+# These paths are as the commits hold them: the file was billconcile-run.ts then. Do not rename them (the
+# Billconcile→Kirbege rename did, and they stopped matching).
+# A fake ID token in a test ({"alg":"RS256"}.{"iss":"https://token"}, signature "signature-signature"). Approved by
+# the owner, 2026-12-14.
+959f298b730c13637bd54fced7315f5b402d05c8:packages/cli/test/hub-client.test.ts:jwt:8

@@ -1,0 +1,159 @@
+# Security checks, included from .gitlab-ci.yml. Free and open-source tools only; SECURITY.md ("How the code is
+# checked") explains each, and docs/security-scanning.md how to run them locally and handle a finding.
+#
+# Every pipeline:      secrets (gitleaks), sast (Semgrep), dependencies (npm audit, production; osv-scanner, all)
+# Hub changes, main:   hub-image → container-scan (Trivy)
+# Weekly / by hand:    the above on the whole history and a fresh image, dast (ZAP baseline against the hub),
+#                      and renovate when RENOVATE_TOKEN is set
+#
+# Images are pinned to versions; Renovate (renovate.json) proposes updates and pins them to digests.
+
+.security:
+  before_script: []
+  cache: []
+  interruptible: true
+
+.hub-changed: &hub-changed
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [apps/hub/**/*, packages/core/**/*, packages/pricing-engine/**/*, packages/stripe/**/*, package-lock.json, ci/**/*]
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+
+# Secrets in commits. A merge request or push checks its own commits; a schedule or manual run, the whole history.
+# Allowed fake keys are listed, value by value, in .gitleaks.toml; past findings of fakes since renamed, one by one,
+# in .gitleaksignore (read from the repository root).
+secrets:
+  extends: .security
+  image: { name: docker.io/zricethezav/gitleaks:v8.30.1, entrypoint: [""] }
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+        range="$CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_COMMIT_SHA"
+      elif [ "$CI_PIPELINE_SOURCE" = "push" ] && [ -n "$CI_COMMIT_BEFORE_SHA" ] && [ "$CI_COMMIT_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+        range="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA"
+      else
+        range=""
+      fi
+      echo "gitleaks: ${range:-whole history}"
+      gitleaks git --no-banner --redact --config .gitleaks.toml ${range:+--log-opts="$range"} .
+
+# Code patterns: injection, unsafe redirects, weak crypto, risky Node APIs. What is skipped: .semgrepignore.
+sast:
+  extends: .security
+  image: docker.io/semgrep/semgrep:1.187.0
+  variables:
+    SEMGREP_SEND_METRICS: "off"
+  script:
+    # The image sets SEMGREP_IN_DOCKER, which makes semgrep insist on code mounted at /src; CI checks out under /builds.
+    - unset SEMGREP_IN_DOCKER
+    - semgrep scan --metrics=off --config p/typescript --config p/nodejs --config p/owasp-top-ten --error
+
+# Known vulnerabilities in what ships (the CLI, the hub, the packages): any fails the pipeline.
+dependencies:
+  extends: .security
+  image: docker.io/library/node:24-bookworm-slim
+  script:
+    - npm audit --omit=dev --audit-level=low
+
+# Everything in the lockfile, development tools included, from the OSV database. Reported, not blocking: development
+# tools never ship, and Renovate opens the fixes.
+dependencies-all:
+  extends: .security
+  image: { name: ghcr.io/google/osv-scanner:v2.7.1, entrypoint: [""] }
+  allow_failure: true
+  script:
+    # The image keeps the binary at the root, not on PATH.
+    - /osv-scanner scan source --lockfile package-lock.json
+
+# The hub's container image, built and pushed to this project's registry for the scan and the DAST job.
+# Set a cleanup policy (Settings → Packages and registries) to keep the last few tags.
+hub-image:
+  extends: .security
+  <<: *hub-changed
+  # Docker-in-Docker needs a privileged runner: only the self-hosted runner tagged dind is (protected branches only).
+  tags: [dind]
+  image: docker.io/library/docker:29
+  services:
+    - name: docker.io/library/docker:29-dind
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: /certs
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build --pull -f apps/hub/Dockerfile -t "$CI_REGISTRY_IMAGE/hub:$CI_COMMIT_SHORT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE/hub:$CI_COMMIT_SHORT_SHA"
+
+# OS packages and node_modules in that image. Fails on HIGH or CRITICAL with a fix available.
+container-scan:
+  extends: .security
+  <<: *hub-changed
+  needs: [hub-image]
+  image: { name: docker.io/aquasec/trivy:0.77.0, entrypoint: [""] }
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+    TRIVY_CACHE_DIR: .trivycache
+    TRIVY_NO_PROGRESS: "true"
+  cache:
+    key: trivy-db
+    paths: [.trivycache/]
+  script:
+    - trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE/hub:$CI_COMMIT_SHORT_SHA"
+
+# The running hub from the outside: headers, cookies, CSP, information leaks. Passive (no attacks), weekly.
+# Accepted warnings, with reasons: ci/zap-baseline.conf. Any other warning fails the job.
+dast:
+  extends: .security
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+  needs: [hub-image]
+  image: ghcr.io/zaproxy/zaproxy:2.17.1
+  services:
+    - name: $CI_REGISTRY_IMAGE/hub:$CI_COMMIT_SHORT_SHA
+      alias: hub
+  variables:
+    HUB_BASE_URL: http://hub:8787
+  script:
+    - |
+      python3 - <<'EOF'
+      import time, urllib.request
+      for _ in range(60):
+          try:
+              if urllib.request.urlopen('http://hub:8787/healthz', timeout=2).status == 200:
+                  break
+          except Exception:
+              pass
+          time.sleep(2)
+      else:
+          raise SystemExit('the hub did not answer /healthz within 2 minutes')
+      EOF
+    - mkdir -p /zap/wrk && cp ci/zap-baseline.conf /zap/wrk/
+    - status=0; zap-baseline.py -t http://hub:8787/ -c zap-baseline.conf -r zap-report.html || status=$?; cp /zap/wrk/zap-report.html "$CI_PROJECT_DIR/" || true; exit $status
+  artifacts:
+    when: always
+    paths: [zap-report.html]
+    expire_in: 30 days
+
+# Dependency updates and security fixes as merge requests (renovate.json). Runs on a schedule when RENOVATE_TOKEN
+# is set: a project access token, role Developer, scopes api and write_repository. Optional: GITHUB_COM_TOKEN
+# (a read-only GitHub token) for release notes and higher rate limits.
+renovate:
+  extends: .security
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_TOKEN
+  image: docker.io/renovate/renovate:45
+  variables:
+    RENOVATE_PLATFORM: gitlab
+    RENOVATE_ENDPOINT: $CI_API_V4_URL
+    RENOVATE_REPOSITORIES: $CI_PROJECT_PATH
+    RENOVATE_ONBOARDING: "false"
+    RENOVATE_REQUIRE_CONFIG: required
+    LOG_LEVEL: info
+  script:
+    - renovate

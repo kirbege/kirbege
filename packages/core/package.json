@@ -1,0 +1,63 @@
+{
+  "name": "@kirbege/core",
+  "version": "0.2.0",
+  "description": "Usage event semantics, billing scenarios and reports for Kirbege.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kirbege/kirbege.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/Kirbege/kirbege/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/Kirbege/kirbege/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    }
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@kirbege/pricing-engine": "0.2.0",
+    "decimal.js": "^10.6.0",
+    "yaml": "^2.9.0",
+    "zod": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "billing",
+    "usage-based-billing",
+    "metered-billing",
+    "stripe",
+    "metronome",
+    "revenue-assurance",
+    "reconciliation"
+  ],
+  "browser": {
+    "node:crypto": false,
+    "node:fs": false,
+    "node:path": false,
+    "node:string_decoder": false
+  }
+}

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fix usage before the invoice closes · Kirbege</title>
+  <meta name="description" content="When each provider finalizes an invoice, what can still be fixed the normal way, Stripe draft invoices, and the corrections pack of files to review.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Before the invoice closes</span></nav>
+      <h1>Before the invoice closes</h1>
+      <p class="lede">A provider bills a period's usage only if it arrives before that period's invoice is finalized. Usage sent before then is billed the normal way; after it, only by hand. Every report says how long is left and what can still be fixed.</p>
+      <!-- on-this-page -->
+
+      <h2 id="close">When the invoice closes</h2>
+      <p>Stripe finalizes an invoice one hour after the period ends by default (configurable up to 72 hours). The other providers finalize after the account's grace period, set with <code>meter.lateArrivalGraceSeconds</code>.</p>
+      <p>Every report says:</p>
+      <ul>
+        <li>when the invoice closes, and how long is left;</li>
+        <li>what can still be fixed the normal way, soonest deadline first: events to send again and duplicates to cancel. Customers whose invoice is already finalized are left out;</li>
+        <li>which ledger events are newer than the end of the send log, as potential findings: they may still be on their way;</li>
+        <li>how long events take to reach the provider (median, 95th percentile, slowest), with a warning when the slow ones miss the grace period.</li>
+      </ul>
+<pre class="code"><span class="f">Stripe closes this period's invoice at 2026-02-01 01:00 UTC, in 40m (grace 1h; the period has ended).</span>
+  Fix before then, the normal way (1): 100.00 USD not billed, confirmed:
+    2026-02-01 01:00 UTC · cus_acme · send the usage (100.00 USD)
+Delivery to Stripe: 7 events · median 4s · 95% within 41 days · slowest 41 days (evt_7, cus_cove)</pre>
+      <p><code>--period closing</code> picks the month whose invoice closes next: last month until its invoice closes, then this month. Run it on a schedule, every 15 minutes or so around midnight UTC at the end of the month (see <a href="/guides/run-it-every-day/#close">Run it every day</a>). The hub emails each fixable finding once, with its deadline.</p>
+      <p>Stripe finalizes some invoices without the grace period: a subscription's first invoice when it charges automatically, and invoices cut mid-period (a cancellation, a plan change, a billing threshold). When invoices are read, a customer whose invoice is already finalized is treated as closed.</p>
+
+      <h2 id="drafts">Draft invoices</h2>
+      <p><code>kirbege scan --drafts</code> lists Stripe’s draft invoices, soonest to finalize first, each with the time Stripe has scheduled to finalize it (<code>automatically_finalizes_at</code>) and how long is left. A draft with automatic advancement off has no deadline: someone finalizes it by hand.</p>
+      <p>The command sends GET requests only. Use <code>--test-clock</code> for test-clock customers. The finalization times come straight from Stripe; the command has not yet been run against a draft waiting to finalize.</p>
+
+      <h2 id="corrections">Corrections pack</h2>
+      <p><code>--corrections &lt;dir&gt;</code> writes what the confirmed findings need, as files to review. <strong>Nothing is sent</strong>: sending usage, cancelling events and billing customers stay your decision.</p>
+      <dl class="defs">
+        <div><dt><code>resend.jsonl</code></dt><dd>One ingest request per line, in the provider's format, for usage to send again. Each event keeps its ledger ID as its identifier, so sending the file twice bills once.</dd></div>
+        <div><dt><code>cancel.jsonl</code></dt><dd>Duplicates to cancel by identifier (Stripe, within its 24 hours). Providers without cancellation by identifier are listed to do by hand.</dd></div>
+        <div><dt><code>charges.csv</code></dt><dd>Invoice items and credits to make by hand, with exact amounts.</dd></div>
+        <div><dt><code>CORRECTIONS.md</code></dt><dd>What to do and by when, and the potential findings to confirm before acting: acting on a wrong prediction can bill twice.</dd></div>
+      </dl>
+      <p>Customers are written under the provider's customer IDs through your customer map; a customer with no mapping is listed to do by hand.</p>
+      <p>Mark each finding resolved once it is done, on the hub or in the report passed as <code>--previous</code>, so the next run stops reporting it. See <a href="/guides/how-discrepancies-work/#recover">How to recover</a>.</p>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

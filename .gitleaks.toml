@@ -1,0 +1,12 @@
+# gitleaks (ci/security.gitlab-ci.yml): the default rules, plus the fake keys the tests use on purpose.
+# Allow exact fake values, never whole folders: a real key pasted into a test must still be caught.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake Stripe keys in tests"
+regexTarget = "match"
+regexes = [
+  '''(sk|rk)_(test|live)_51(Fake|AppDevel|LiveRest|AppKeyFo)[A-Za-z0-9]*''',
+  '''(sk|rk)_test_(unknowncus|abc123)[A-Za-z0-9]*''',
+]

@@ -1,0 +1,114 @@
+# Orb: documentation checks for the rules in docs/provider-rules.yaml. Format: README.md in this folder.
+provider: orb
+jobs:
+  - id: orb-ingest-events
+    kind: doc
+    schedule: weekly
+    urls:
+      - https://docs.withorb.com/api-reference/event/ingest-events
+    checks:
+      - rule: orb.duplicate_key
+        model: null
+        look_for: How many events are kept per idempotency_key.
+        expect: >-
+          "Exactly one event with a given idempotency key will be ingested" in one place and "At most one event with a
+          given idempotency key will be ingested" in another (as of 2026-12-09).
+        contradicted_if: Duplicates kept, or the key scoped to something narrower.
+      - rule: orb.identifier_scope
+        model: false
+        look_for: Whether the idempotency_key is unique per billable metric or across the account.
+        expect: No per-metric qualifier (as of 2026-12-09); the profile compares within each meter (a known model gap).
+        contradicted_if: Stated as per billable metric (the model gap would then close).
+      - rule: orb.future_skew
+        model: 5m
+        look_for: How far in the future an event timestamp may be.
+        expect: '"timestamp must conform to ISO 8601 and represent a timestamp at most 5 minutes in the future."'
+        contradicted_if: A limit other than 5 minutes.
+      - rule: orb.late_events
+        model: not_counted
+        look_for: What happens to an event dated before the grace period (refused at ingest), and what backfills allow.
+        expect: >-
+          "Events with `timestamp < current_time - grace_period` will not be accepted as a valid event, and will throw
+          validation errors."
+        contradicted_if: Late events accepted and billed on a later invoice.
+      - rule: orb.batch_atomic
+        model: false
+        look_for: >-
+          Whether the valid events of a request are kept when another event in it fails validation. Not stated today:
+          a statement either way would move this rule from `none` to `provider-doc`.
+        expect: >-
+          A 4xx "contain[s] at least one event with a validation failure"; a failed event can be sent again "since
+          that key is not marked as processed"; only a request holding one key twice with different bodies is said to
+          be "rejected" whole (as of 2026-12-09).
+        contradicted_if: The page says a request with one failing event is refused whole (the model would then change to true).
+      - rule: orb.max_identifier_length
+        model: null
+        look_for: A maximum length for idempotency_key.
+        expect: The schema gives minLength 1 and no maximum (as of 2026-12-09).
+        contradicted_if: A maximum length is stated.
+    last_result: { on: 2026-12-09, status: supports, note: batch behaviour and key length still not stated }
+
+  - id: orb-grace-periods
+    kind: doc
+    schedule: weekly
+    urls:
+      - https://docs.withorb.com/events-and-metrics/reporting-errors
+      - https://docs.withorb.com/events-and-metrics/event-ingestion
+      - https://docs.withorb.com/invoicing/invoice-issuance
+      - https://docs.withorb.com/api-reference/event/deprecate-event
+    checks:
+      - rule: orb.max_event_age
+        model: 3650d
+        look_for: How long after its timestamp an event may still be reported (the grace period), and who sets it.
+        expect: >-
+          "your system can report events to the Orb API up to 12 hours after the `timestamp`, which is called the
+          *grace period* for event reporting" and "The grace period is configurable at an account-wide level."
+          (reporting-errors). The profile does not refuse old events (a known model gap).
+        contradicted_if: A period other than 12 hours, or the grace period no longer set per account.
+      - rule: orb.late_arrival_grace
+        model: 12h
+        look_for: How long after the period ends a usage invoice is issued, and how the period is changed.
+        expect: >-
+          "Default grace period: 12 hours after the invoice period ends" and "To change your account's grace period,
+          please contact Orb support for assistance." (invoice-issuance)
+        contradicted_if: A default other than 12 hours.
+      - rule: orb.dedupe_window
+        model: null
+        look_for: How long an idempotency key is remembered.
+        expect: >-
+          "guarantee that duplicates are never processed within the account grace period" (event-ingestion); no longer
+          period stated.
+        contradicted_if: A period shorter than the grace period, or a fixed number of days.
+      - rule: orb.negative_quantities
+        model: true
+        look_for: Whether a numeric event property may be negative, and how a metric treats it.
+        expect: >-
+          "Numeric property values must be between `-9223372036854775808` and `9223372036854775807`"
+          (event-ingestion); how a sum treats a negative value is not stated.
+        contradicted_if: Negative values refused, or ignored by sums.
+      - rule: orb.cancel_window
+        model: null
+        look_for: Deprecating or amending one event after ingestion, and the limits on it.
+        expect: >-
+          "This endpoint will mark the existing event as ignored."; "Orb does not allow deprecating events for billing
+          periods that have already invoiced customers."; "no more than 100 events can be deprecated for a single
+          customer in a 100 day period." (deprecate-event). The profile models no cancellation (a known model gap).
+        contradicted_if: The endpoints removed, or deprecating allowed after the period is invoiced.
+    last_result: { on: 2026-12-09, status: supports }
+
+  - id: orb-open-questions
+    kind: search
+    schedule: quarterly
+    sites: [docs.withorb.com]
+    look_for: Also find Orb's official changelog page (docs.withorb.com/changelog and /product-updates return 404).
+    checks:
+      - rule: orb.batch_atomic
+        model: false
+        look_for: Whether one invalid event refuses the whole ingest request.
+      - rule: orb.negative_quantities
+        model: true
+        look_for: How a sum metric treats a negative event property (the docs say only that negative numbers are valid).
+      - rule: orb.max_identifier_length
+        model: null
+        look_for: A maximum length for idempotency_key.
+    last_result: { on: 2026-12-09, status: not_mentioned }

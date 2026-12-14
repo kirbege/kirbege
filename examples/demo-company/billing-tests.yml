@@ -1,0 +1,26 @@
+# The test that would have prevented it: Quillmark's own test drives the real reporter through
+# @kirbege/recorder with a lost response, and this file asserts what Stripe bills for what it sent.
+version: 1
+meter: { eventName: api_requests, profile: stripe }
+plans:
+  growth:
+    currency: usd
+    baseFee: "49"
+    includedUnits: 1000
+    usage:
+      type: graduated
+      tiers:
+        - { upTo: 10000, unitPrice: "0.20" }
+        - { upTo: inf, unitPrice: "0.10" }
+scenarios:
+  - name: a retry after a lost response is billed once
+    description: >
+      cus_test makes requests of 700 and 900 units. Stripe accepts the second, but its response is lost and the
+      app retries. Stripe must bill 1,600 units: $49 + 600 x $0.20 = $169.00.
+    plan: growth
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    eventsFile: recordings/retry.jsonl
+    expect:
+      customers:
+        cus_test: { usage: 1600, total: "169.00" }
+      events: { counted: 2, duplicate: 1 }

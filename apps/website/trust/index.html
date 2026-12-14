@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Security and privacy: read-only billing access · Kirbege</title>
+  <meta name="description" content="What Kirbege reads, what it never does, where your data goes, and how to check each claim yourself, instead of a certificate.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/" aria-current="page">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">Security and privacy</span>
+      <h1>What Kirbege can touch, and how to check</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Kirbege is built by one developer and has no SOC 2 report. So it is designed to need as little trust as possible, and every claim on this page points at something you can check yourself: the source code, the requests it sends, and what the hub stores.</p>
+      <!-- on-this-page -->
+
+      <h2 id="runs">Where it runs</h2>
+      <p>The CLI runs on your machine or in your own CI job. It reads your usage export from disk and calls your billing provider directly with a key you provide. Nothing goes to a Kirbege service unless you upload a report to the hosted hub with <code>--upload</code>. Self-hosted use is free and MIT-licensed, so you can read and build every line that runs.</p>
+
+      <h2 id="data">What goes where</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Data</th><th scope="col">Where it is processed</th><th scope="col">Where it is sent</th></tr></thead>
+          <tbody>
+            <tr><td>Your usage export</td><td>Your machine or CI</td><td>Nowhere</td></tr>
+            <tr><td>Provider keys and database connection strings</td><td>Read from the environment</td><td>Only to that provider or database</td></tr>
+            <tr><td>Your provider’s usage totals and invoices</td><td>Your machine or CI, read with GET requests</td><td>Nowhere</td></tr>
+            <tr><td>Reports (findings, amounts, customer IDs, evidence lines)</td><td>Written to files or the terminal</td><td>To a hub, only with <code>--upload</code></td></tr>
+            <tr><td>Raw usage events behind a finding</td><td>Your machine or CI</td><td>To a hub, only with <code>--upload-evidence</code></td></tr>
+            <tr><td>Usage statistics about you</td><td colspan="2">None: the CLI has no telemetry or analytics</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="credentials">Credentials</h2>
+      <ul>
+        <li>Keys and connection strings are read from environment variables, never from the command line, and are never printed or written to reports. Error messages have Stripe keys redacted.</li>
+        <li>For Stripe, use a restricted key with read permissions. A live secret key (<code>sk_live_</code>) is always refused.</li>
+        <li>The recorder listens on 127.0.0.1. To listen on another interface it needs a control token, or an explicit choice to leave its control endpoints open.</li>
+        <li>The hub stores the secrets it must keep encrypted, and API tokens, sign-in links and sessions only as hashes (<a href="#hub">below</a>).</li>
+      </ul>
+
+      <h2 id="reads">What it reads, and the limits enforced in code</h2>
+      <ul>
+        <li><strong>Live data only with consent.</strong> A live key is refused unless you pass <code>--allow-live-read</code>.</li>
+        <li><strong>Stripe:</strong> a live secret key (<code>sk_live_</code>) is always refused. A restricted key (<code>rk_live_</code>) is accepted for reading only, and the client refuses any request other than GET before it leaves your machine. Read access to Billing Meters, Invoices and Prices is enough (and Customers, if you map customers by metadata).</li>
+        <li><strong>Metronome:</strong> every token is treated as live, so <code>--allow-live-read</code> is always required, and only GET plus named queries that Metronome exposes as POST but that only read are sent: usage (<code>/v1/usage</code>), rates, rate cards and products for <code>drift</code> and <code>import</code>, and customers’ contracts (<code>/v2/contracts/list</code>) for their overrides, commits and credits. Any other POST is refused before it is sent.</li>
+        <li><strong>Lago, Orb, OpenMeter, Polar, Chargebee:</strong> GET only.</li>
+        <li><strong>Your database</strong> (<code>kirbege ledger export</code>, optional): one SELECT, in a read-only transaction that is rolled back, with a statement timeout. The connection string is read from an environment variable, never the command line, and never printed. Use a database user that can only read the usage table.</li>
+        <li><strong>Writes</strong> happen only in <code>kirbege stripe probe</code>, which accepts test-mode keys only. Writing a config file (<code>import</code>, <code>customers -o</code>) changes your files, not your provider.</li>
+      </ul>
+      <p>What each provider’s client reads, and which facts about each provider are verified, is on the <a href="/providers/">provider matrix</a>.</p>
+
+      <h2 id="never">What it never does</h2>
+      <ul>
+        <li>Write to a live billing account.</li>
+        <li>Send usage, cancel events, issue invoice items, credits or refunds. The corrections pack is a set of files for you to review; acting on it is your decision and your action.</li>
+        <li>Send your keys or your usage export anywhere but your provider.</li>
+        <li>Report a potential finding as confirmed money. Confirmed amounts are proven by your data; potential ones are shown apart and never added in.</li>
+      </ul>
+
+      <h2 id="accuracy">How accurate it is</h2>
+      <p>Kirbege is measured, not just tested: generated billing months with planted faults whose answers are written down first, scored on every change. On the last run every planted fault was found, every amount was exact and clean months raised nothing. That is data Kirbege generates itself, a weaker test than data it has never seen: an adversarial review that wrote its own scenarios found confirmed amounts the inputs did not prove. Those were fixed, and its scenarios now run with the others (<a href="https://github.com/Kirbege/kirbege/tree/main/docs/audits/adversarial-review">the review, with what is still open</a>). Real customers’ data will be the next measure.</p>
+      <p>How the engine itself is tested, on every change:</p>
+      <ul>
+        <li><strong>Coverage floor:</strong> CI fails below 94% of lines or 80% of branches.</li>
+        <li><strong>Mutation testing:</strong> changes to the engine’s rules are checked for tests that would notice them.</li>
+        <li><strong>Accuracy benchmark:</strong> generated billing months with planted faults. CI fails if detection gets worse.</li>
+        <li><strong>Property tests:</strong> 150 generated billing months: a consistent month has no findings, and one customer never changes another’s.</li>
+        <li><strong>Provider checks:</strong> rules measured in Stripe test mode, the Metronome sandbox and a self-hosted Lago, each re-runnable with one command.</li>
+      </ul>
+
+      <h2 id="hub">What the hosted hub stores</h2>
+      <ul>
+        <li><strong>Reports only:</strong> findings with customer IDs, amounts and evidence lines, comments your team writes on them, and run summaries. Never your usage export. Raw usage events only in evidence packs, and only if you upload them with <code>--upload-evidence</code>.</li>
+        <li><strong>No provider credentials, unless you choose the hosted scan.</strong> The hosted scan is off unless the hub’s operator enables it, and then an admin connects Stripe for a project. Without it the hub holds no provider credential.
+          <ul>
+            <li><strong>Live accounts will connect through Stripe</strong>, with the Kirbege Stripe App (OAuth). <em>The app is not published yet, so today the hosted scan reads test mode only; for live data now, run the CLI yourself.</em> Once it is published: Stripe shows you what it may read: invoices, prices, billing meters and their usage totals. All four are <em>read</em> permissions, so Stripe itself refuses any write from it, whatever happens on our side. You can revoke it any time by uninstalling the app in your Stripe Dashboard.</li>
+            <li><strong>What the hub keeps:</strong> only a refresh token, encrypted. Each scan exchanges it for an access token that expires within an hour and exists only in memory during the scan. If Stripe stops accepting the connection, the hub deletes it and tells you.</li>
+            <li><strong>A pasted key is for test mode only:</strong> a restricted test key (<code>rk_test_</code>), to try it on test data. Pasted live keys are refused, because the hub cannot check what a pasted key may do, it never expires, and Stripe does not list it among your installed apps.</li>
+            <li>Every scan sends GET requests only. Connecting, disconnecting and saving a key are recorded in the audit log.</li>
+          </ul>
+        </li>
+        <li><strong>Separate organizations:</strong> every table holding an organization’s data has a row-level security policy in Postgres, so a query can only see the organization it runs for.</li>
+        <li><strong>Secrets it must keep are encrypted:</strong> Slack webhook URLs and hosted-scan Stripe credentials are stored with AES-256-GCM under a key held outside the database. A Stripe credential is also bound to its project, so a copy moved to another project’s row cannot be decrypted. API tokens, sign-in links and sessions are stored only as hashes.</li>
+        <li><strong>Sign-in without passwords:</strong> email links, passkeys, Google or Microsoft, and single sign-on with your own identity provider (SAML or OIDC, with directory sync; an add-on, or included in quoted plans). Your organization can require passkeys or single sign-on, and sensitive actions ask you to confirm it is you first.</li>
+        <li><strong>Logs</strong> hold IDs, routes, statuses and durations: no secrets, emails or report contents.</li>
+        <li><strong>Retention and exit:</strong> reports are deleted after a retention period you set (30 days to 10 years; 400 days by default). Admins can export everything as JSON and delete the organization.</li>
+      </ul>
+
+      <h2 id="not-yet">What is not in place yet</h2>
+      <ul>
+        <li>No SOC 2 report or independent security audit. The automated checks that run on every change are listed in the <a href="/security/#checks">vulnerability disclosure policy</a>.</li>
+        <li>The Kirbege Stripe App is not yet published, so the hosted scan accepts restricted test-mode keys only.</li>
+      </ul>
+
+      <h2 id="check">How to check it yourself</h2>
+      <ul>
+        <li>Read the code that enforces the read-only rules: <a href="https://github.com/Kirbege/kirbege/blob/main/packages/stripe/src/client.ts"><code>packages/stripe/src/client.ts</code></a> and <a href="https://github.com/Kirbege/kirbege/blob/main/packages/metronome/src/client.ts">the Metronome client</a>, each with tests.</li>
+        <li>Run with a test-mode key first, or behind a proxy that logs requests, and see that only reads are sent.</li>
+        <li>Use <code>--json</code> or <code>-o report.json</code> and read the exact report before you choose to upload it.</li>
+        <li>Self-host the hub (<a href="https://github.com/Kirbege/kirbege/tree/main/apps/hub"><code>apps/hub</code></a>) if reports must stay in your infrastructure.</li>
+      </ul>
+
+      <h2 id="report">Reporting a problem</h2>
+      <p>If you find a way Kirbege could write to a live account, leak a key or show one organization another’s data, please report it privately before publishing it, as the <a href="/security/">vulnerability disclosure policy</a> describes.</p>
+      <nav class="guide-next" aria-label="More"><a href="/docs/">Documentation</a><a href="/providers/">Provider matrix →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/" aria-current="page">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

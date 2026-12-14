@@ -1,0 +1,18 @@
+{
+  "name": "@kirbege/stripe-app",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "The Kirbege Stripe App: Connect Stripe for the hosted hub, and a full-page scan inside the Stripe Dashboard.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "start": "stripe apps start",
+    "upload": "stripe apps upload"
+  },
+  "dependencies": {
+    "@kirbege/stripe": "0.2.0",
+    "@stripe/ui-extension-sdk": "9.4.0",
+    "stripe": "^17.7.0"
+  }
+}

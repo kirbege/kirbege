@@ -1,0 +1,152 @@
+# Scenarios for the Metronome billing tutorial app (github.com/Metronome-Industries/metronome-billing-tutorial).
+# It sends one `image_generation` event per request with properties {image_type, num_images}, priced
+# per image by image_type: standard 2c, high-res 5c, ultra 10c (config.py BILLABLE_PRICES).
+#
+# Every transaction_id below was produced by the tutorial's own _next_tx_id() (app.py), run with its
+# state file reset, failing to save, or read by two requests at once, and a fixed clock of
+# 2026-11-03T15:00Z. Format: nova-<tier>-<YYYYMMDD>-<last 5 alphanumerics of customer>-<seq4>.
+#
+# Kirbege prices one meter at a time, so each scenario covers one image_type. Mixed tiers on one
+# invoice need dimensional pricing (see docs/reference-integrations.md).
+# Run: npx kirbege run examples/metronome-tutorial/billing-tests.yml
+
+version: 1
+
+meter:
+  eventName: image_generation
+  profile: metronome
+
+plans:
+  standard: { currency: usd, usage: { type: per_unit, unitPrice: "0.02" } }
+  high_res: { currency: usd, usage: { type: per_unit, unitPrice: "0.05" } }
+  ultra: { currency: usd, usage: { type: per_unit, unitPrice: "0.10" } }
+
+scenarios:
+  - name: sequential ultra requests bill every image
+    description: Three requests of 4, 2 and 1 images get IDs 0001-0003. 7 x $0.10 = $0.70.
+    plan: ultra
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: nova-ultra-20261103-ab0be-0001, quantity: "4", timestamp: "2026-11-03T15:00:00Z" }
+      - { id: nova-ultra-20261103-ab0be-0002, quantity: "2", timestamp: "2026-11-03T15:00:10Z" }
+      - { id: nova-ultra-20261103-ab0be-0003, quantity: "1", timestamp: "2026-11-03T15:00:20Z" }
+    expect:
+      usage: 7
+      total: "0.70"
+
+  - name: a client-supplied transaction_id makes a retried request safe
+    description: The /api/generate body may carry transaction_id; a retry that repeats it is dropped. 3 x $0.05 = $0.15.
+    plan: high_res
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: ep3-demo-001, quantity: "3", timestamp: "2026-11-03T15:00:00Z" }
+      - { id: ep3-demo-001, quantity: "3", timestamp: "2026-11-03T15:00:00Z", receivedAt: "2026-11-03T15:00:30Z" }
+    expect:
+      total: "0.15"
+      eventStatus: { ep3-demo-001: [counted, duplicate] }
+
+  - name: "PITFALL: a retry without a transaction_id is billed twice"
+    description: >
+      Without one in the body the server generates the next sequence number, so the retry of a timed-out
+      request gets a new ID. 3 + 3 images: $0.30 instead of $0.15.
+    plan: high_res
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: nova-high-res-20261103-ab0be-0001, quantity: "3", timestamp: "2026-11-03T15:00:00Z" }
+      - { id: nova-high-res-20261103-ab0be-0002, quantity: "3", timestamp: "2026-11-03T15:00:30Z" }
+    expect:
+      total: "0.30"
+      events: { counted: 2 }
+
+  - name: "PITFALL: resetting the state file drops the day's new usage"
+    description: >
+      app.py: "Delete to reset demo state". The counter restarts at 0001, and Metronome already holds
+      0001 and 0002 from earlier today (34-day dedupe). The two new requests (5 and 6 images) are dropped:
+      billed 4 + 2 = 6 images, $0.60, instead of 17 images, $1.70.
+    plan: ultra
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: nova-ultra-20261103-ab0be-0001, quantity: "4", timestamp: "2026-11-03T09:00:00Z" }
+      - { id: nova-ultra-20261103-ab0be-0002, quantity: "2", timestamp: "2026-11-03T09:05:00Z" }
+      - { id: nova-ultra-20261103-ab0be-0001, quantity: "5", timestamp: "2026-11-03T15:00:00Z" }
+      - { id: nova-ultra-20261103-ab0be-0002, quantity: "6", timestamp: "2026-11-03T15:00:10Z" }
+    expect:
+      usage: 6
+      total: "0.60"
+      eventStatus:
+        nova-ultra-20261103-ab0be-0001: [counted, duplicate]
+        nova-ultra-20261103-ab0be-0002: [counted, duplicate]
+
+  - name: "PITFALL: a failed state save reuses the sequence number"
+    description: >
+      _save_state() logs a warning and carries on when the write fails, so the next request reads the old
+      counter and repeats 0002. The third request (7 images) is dropped: billed 1 + 2 = 3, $0.06, not $0.20.
+    plan: standard
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: nova-standard-20261103-ab0be-0001, quantity: "1", timestamp: "2026-11-03T15:00:00Z" }
+      - { id: nova-standard-20261103-ab0be-0002, quantity: "2", timestamp: "2026-11-03T15:00:10Z" }
+      - { id: nova-standard-20261103-ab0be-0002, quantity: "7", timestamp: "2026-11-03T15:00:20Z" }
+    expect:
+      total: "0.06"
+      eventStatus: { nova-standard-20261103-ab0be-0002: [counted, duplicate] }
+
+  - name: "PITFALL: two concurrent requests get the same ID"
+    description: >
+      The counter is a read-modify-write of a local file with no lock. Two requests that read it before
+      either saves (two threads, or two app workers) both produce 0001; the second, 8 images, is dropped.
+      Billed $0.10 instead of $0.90.
+    plan: ultra
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: nova-ultra-20261103-ab0be-0001, quantity: "1", timestamp: "2026-11-03T15:00:00.100Z", receivedAt: "2026-11-03T15:00:00.300Z" }
+      - { id: nova-ultra-20261103-ab0be-0001, quantity: "8", timestamp: "2026-11-03T15:00:00.120Z", receivedAt: "2026-11-03T15:00:00.310Z" }
+    expect:
+      total: "0.10"
+      eventStatus: { nova-ultra-20261103-ab0be-0001: [counted, duplicate] }
+
+  - name: "PITFALL: two customers whose IDs end in the same 5 characters collide"
+    description: >
+      The ID keeps only the last 5 alphanumerics of the customer ID, and transaction_ids are unique across
+      the whole Metronome account. Both customers' first high-res request of the day is ...-ab0be-0001, so
+      the second customer's 10 images are dropped and billed to no one.
+    plan: high_res
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    events:
+      - { id: nova-high-res-20261103-ab0be-0001, customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be, quantity: "2", timestamp: "2026-11-03T15:00:00Z" }
+      - { id: nova-high-res-20261103-ab0be-0001, customer: 77d0aa10-5e6f-4a90-b1c2-998877aab0be, quantity: "10", timestamp: "2026-11-03T15:05:00Z" }
+    expect:
+      customers:
+        9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be: { usage: 2, total: "0.10" }
+      eventStatus: { nova-high-res-20261103-ab0be-0001: [counted, duplicate] }
+
+  - name: the day bucket starts a fresh sequence at UTC midnight
+    description: The counter is scoped to the UTC day, and the date is part of the ID, so 23:59:59 and 00:00:00 never collide. 2 x $0.02 = $0.04.
+    plan: standard
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: nova-standard-20261103-ab0be-0001, quantity: "1", timestamp: "2026-11-03T23:59:59Z" }
+      - { id: nova-standard-20261104-ab0be-0001, quantity: "1", timestamp: "2026-11-04T00:00:00Z" }
+    expect:
+      total: "0.04"
+      events: { counted: 2 }
+
+  - name: timestamps are truncated to whole seconds, which keeps usage in its period
+    description: >
+      The client drops microseconds before sending. A request at 23:59:59.999 on Nov 30 is sent as
+      23:59:59Z, so it stays in November: 1 x $0.10.
+    plan: ultra
+    period: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" }
+    defaults: { customer: 9f1c2e44-0b7a-4d1e-8c3a-1a2b3c4ab0be }
+    events:
+      - { id: nova-ultra-20261130-ab0be-0001, quantity: "1", timestamp: "2026-11-30T23:59:59Z", receivedAt: "2026-11-30T23:59:59.999Z" }
+    expect:
+      total: "0.10"
+      eventStatus: { nova-ultra-20261130-ab0be-0001: counted }

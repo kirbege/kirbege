@@ -1,0 +1,32 @@
+// Lint only: the formatter is off, so the code keeps its own style. Errors fail CI (npm run lint); warnings do not.
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": ["**/*.ts", "**/*.mts", "**/*.mjs", "**/*.js", "!**/dist", "!**/coverage", "!**/reports", "!archive", "!research_notes", "!**/node_modules"]
+  },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      // Off: rules that fight deliberate choices in this codebase.
+      "style": {
+        "noNonNullAssertion": "off", // `x!` after a check, with noUncheckedIndexedAccess on
+        "useTemplate": "off",
+        "useImportType": "off"
+      },
+      "suspicious": {
+        "noAssignInExpressions": "off", // while ((m = re.exec(s)))
+        "noControlCharactersInRegex": "off", // \u0000 as a key separator
+        "noTemplateCurlyInString": "off", // ${{ secrets.X }} in GitHub workflow text
+        "noImplicitAnyLet": "off", // `let x;` that the compiler narrows on assignment
+        "useIterableCallbackReturn": "off" // forEach((h, i) => map.set(h, i))
+      },
+      "performance": {
+        "useDomNodeTextContent": "off" // the e2e tests read what a person sees (innerText)
+      }
+    }
+  }
+}

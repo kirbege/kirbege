@@ -1,0 +1,21 @@
+# The same example, run with no flags: `kirbege assure -c kirbege.yml` (or just `kirbege assure` from this
+# folder). Everything a scheduled job needs is here; flags on the command line still override it.
+version: 1
+meter: { eventName: api_requests, profile: stripe, unit: API requests }
+plans:
+  growth:
+    currency: usd
+    baseFee: "49"
+    includedUnits: 1000
+    usage:
+      type: graduated
+      tiers:
+        - { upTo: 10000, unitPrice: "0.20" }
+        - { upTo: inf, unitPrice: "0.10" }
+assure:
+  ledger: ledger.csv
+  period: 2026-01
+  recording: recording.jsonl
+  usage: { file: provider-usage.csv }     # or: stripe / metronome (read-only; add allowLiveRead: true for live data)
+  invoices: { file: invoices.json }       # or: stripe / metronome
+  failOn: confirmed                       # a scheduled job fails only on findings the data proves

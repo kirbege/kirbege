@@ -1,0 +1,20 @@
+{
+  "name": "@kirbege/website",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "preview": "vite preview",
+    "og": "${CHROME:-chromium} --headless --hide-scrollbars --virtual-time-budget=5000 --window-size=1200,630 --screenshot=public/og.png file://$PWD/og/card.html"
+  },
+  "dependencies": {
+    "@kirbege/core": "0.2.0",
+    "@kirbege/pricing-engine": "0.2.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

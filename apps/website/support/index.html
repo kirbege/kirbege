@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Contact and support · Kirbege</title>
+  <meta name="description" content="How to reach Kirbege: support, bug reports, commercial questions and security reports, with what to check first and what to include.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">Contact</span>
+      <h1>Contact and support</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Kirbege is built and supported by one developer. Write to <a href="mailto:support@kirbege.com">support@kirbege.com</a> and you will get an answer within two business days.</p>
+      <!-- on-this-page -->
+
+      <h2 id="where">Where to write</h2>
+      <ul>
+        <li><strong>Questions and help:</strong> <a href="mailto:support@kirbege.com">support@kirbege.com</a>.</li>
+        <li><strong>Bugs, wrong findings and ideas:</strong> <a href="https://github.com/Kirbege/kirbege/issues">GitHub issues</a>, so others can find the answer. Replace customer names and IDs, and never attach real usage data or keys.</li>
+        <li><strong>The hosted hub or a migration check:</strong> <a href="/pricing/#early-access">request early access</a>, or write to the address above.</li>
+        <li><strong>Security problems:</strong> privately, as the <a href="/security/">vulnerability disclosure policy</a> describes.</li>
+      </ul>
+
+      <h2 id="before">Before you write</h2>
+      <ul>
+        <li><a href="/guides/troubleshooting/">Troubleshooting</a> covers the common errors, with the fix for each.</li>
+        <li><a href="/docs/">The docs</a> list every command and setting.</li>
+      </ul>
+
+      <h2 id="what">What to include</h2>
+      <ul>
+        <li>The command you ran, or the hub page you were on, and what you expected.</li>
+        <li>The error message, with any keys removed. Kirbege already redacts Stripe keys from its own messages.</li>
+        <li>Your Kirbege version: <code>kirbege --version</code>.</li>
+      </ul>
+      <p>Never send an API key or token. We will never ask for one.</p>
+
+      <h2 id="stripe">The Stripe App</h2>
+      <p>To stop the hosted scan reading your Stripe account, click Disconnect in the hub’s Settings, and uninstall Kirbege under Settings, Installed apps, in your Stripe Dashboard.</p>
+
+      <h2 id="security">Security problems</h2>
+      <p>Report anything that could leak a key, write to a billing account or show one organization another’s data privately to <a href="mailto:support@kirbege.com">support@kirbege.com</a>, before publishing it. See the <a href="/security/">vulnerability disclosure policy</a> and <a href="/trust/">security and privacy</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/" aria-current="page">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CLI reference: every command and exit code · Kirbege</title>
+  <meta name="description" content="Every kirbege command with its options and what it does, grouped by task, plus the exit codes and the cases Kirbege does not support yet.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>CLI reference</span></nav>
+      <h1>CLI reference</h1>
+      <p class="lede">Every command, grouped by task, then the exit codes and what is not supported yet.</p>
+      <!-- on-this-page -->
+
+      <h2 id="cli-reconcile">Reconcile</h2>
+      <dl class="defs cli">
+        <div><dt><code><b>kirbege assure</b> [-c config] [--period …] [--corrections dir] [--upload] [--fail-on confidence]</code></dt><dd>Reconciliation: each discrepancy it finds, with confidence, priced impact, evidence, how to recover it and a stable ID, plus when the invoice closes. Sources, period and options come from the config's <code>assure:</code> section; every setting has a flag that overrides it (<code>--ledger</code>, <code>--recording</code>, <code>--stripe-usage</code>, <code>--usage-from lago</code>, <code>--invoices-from orb</code>, <code>--customer-map</code>, <code>--allow-live-read</code>, <code>-o</code>, <code>--markdown</code>, …). See the <a href="/guides/config-reference/#assure">config reference</a> and <code>kirbege assure --help</code>.</dd></div>
+        <div><dt><code><b>kirbege scan</b> [--days n] [--allow-live-read] [--json] [--upload]</code></dt><dd><p>No config, no export. It reads Stripe (GET only) and compares every metered line on invoices finalized in the last year with what its meter counted, including the line Stripe bills before a mid-period price change.</p>
+          <ul>
+            <li>It finds usage counted but not billed (for example, events that arrived after the invoice was finalized), priced with the line’s own Stripe price.</li>
+            <li>It also lists meters that went silent (to investigate, never money).</li>
+            <li><code>--days</code> sets how far back it reads (default 365; use 35 for a monthly run). Every invoice in that window is read, however many there are; <code>--max-invoices n</code> sets a limit.</li>
+            <li>Each invoice is compared as it is read, so memory stays flat, and Stripe's rate limits are waited out.</li>
+          </ul>
+          <p>It checks one link only: usage never sent needs <code>assure</code> with your records.</p></dd></div>
+        <div><dt><code><b>kirbege scan --drafts</b> [--test-clock]</code></dt><dd>List Stripe’s draft invoices, soonest to finalize first, each with the time Stripe has scheduled to finalize it. GET only. See <a href="/docs/invoice-close/#drafts">Draft invoices</a>.</dd></div>
+      </dl>
+
+      <h2 id="cli-data">Prepare your data</h2>
+      <dl class="defs cli">
+        <div><dt><code><b>kirbege ledger check</b> [file] [-c config] [--period …] [--recording file] [--customer-map file] [--json]</code></dt><dd>Check a usage export before reconciling: which columns are read, IDs, timestamps, the period, and with a recording or customer map, how well it matches the provider.</dd></div>
+        <div><dt><code><b>kirbege ledger sql</b> --dialect postgres|bigquery|snowflake|mysql --table name [-c config] [--period …] [--where condition]</code></dt><dd>Write the query that exports your usage for one period, from the config's <code>ledgerColumns</code>: the columns it reads, the period in UTC, times as ISO-8601. Prints the query; runs nothing. See <a href="/guides/export-your-usage/#sql">Write the export query</a>.</dd></div>
+        <div><dt><code><b>kirbege ledger export</b> --table name [--dialect postgres|bigquery|snowflake] [-c config] [--period …] [--where condition] [--location region] [-o file]</code></dt><dd>Run the <code>ledger sql</code> query and save the usage as CSV. Postgres: in a read-only transaction, connection string from <code>KIRBEGE_DATABASE_URL</code>. BigQuery: a dry run first refuses anything but a single SELECT (credentials from Application Default Credentials). Snowflake: one statement, credentials from <code>SNOWFLAKE_*</code>. Never from the command line. See <a href="/guides/export-your-usage/#export">Export your usage</a>.</dd></div>
+        <div><dt><code><b>kirbege customers</b> [ledger] [--from stripe|metronome] [-o map.csv]</code></dt><dd>Find which field on the provider's customers holds your customer IDs (metadata, email, ingest alias, …) and print the config line or write the map. Prints field names and counts, never emails or names.</dd></div>
+      </dl>
+
+      <h2 id="cli-plans">Plans and prices</h2>
+      <dl class="defs cli">
+        <div><dt><code><b>kirbege import</b> [file] --from stripe --plan name=price… [--base-price name=price…] [--dry-run]</code></dt><dd>Write plans into the scenario file from Stripe prices. Read-only, test mode.</dd></div>
+        <div><dt><code><b>kirbege import</b> [file] --from metronome|lago --plan name=ref… [--at iso] [--dry-run]</code></dt><dd>Write plans from a Metronome rate card or a Lago plan into the config. Read-only against the provider.</dd></div>
+        <div><dt><code><b>kirbege drift</b> [file] [--from stripe|metronome|lago] [--plan name…] [--at iso] [--json]</code></dt><dd>Check that the provider's prices still charge what the plans say, at every tier boundary. Read-only.</dd></div>
+        <div><dt><code><b>kirbege providers</b> [name]</code></dt><dd>What Kirbege knows about each provider (duplicates, time limits, batches, invoice close, what it reads) and whether each fact is verified, read in source, from docs, set per account or unknown. The same table as the <a href="/providers/">provider matrix</a>.</dd></div>
+      </dl>
+
+      <h2 id="cli-test">Test your billing code</h2>
+      <dl class="defs cli">
+        <div><dt><code><b>kirbege init</b> [file] [--force]</code></dt><dd>Write the starter scenario file.</dd></div>
+        <div><dt><code><b>kirbege run</b> [file]</code></dt><dd>Run scenarios. Options: <code>-f text|json|junit|markdown</code>, <code>-o path</code>, <code>--only name…</code>, <code>-v</code>, <code>-b baseline</code>, <code>-u</code>, <code>-t percent</code>.</dd></div>
+        <div><dt><code><b>kirbege simulate</b> [file] -p plan -u usage [-c credits] [--json]</code></dt><dd>Print one plan's invoice for a usage amount.</dd></div>
+        <div><dt><code><b>kirbege record</b> -o file [-c config] [--port 12111] [--host 127.0.0.1] [--control-token token | --allow-remote-control] [--allow-unexpected] [--lose-responses n,…] [--fail-requests n,…] [--timeout-requests n,…] [--rate-limit-requests n,…] [--delay-requests n=s,…] [--outage from/to] [--faults preset] [-- command]</code></dt><dd>Stand in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar and record the usage requests your app sends. With <code>-c</code>, your tests can assert billing through <code>/__kirbege/expect</code>. With a command, runs it with <code>KIRBEGE_RECORDER_URL</code> set and returns its exit code, or 1 when it sent requests that are not usage requests (unless <code>--allow-unexpected</code>); otherwise records until Ctrl-C. A <code>--host</code> other than this machine needs <code>--control-token</code> (control requests then send <code>Authorization: Bearer</code>) or <code>--allow-remote-control</code>.</dd></div>
+        <div><dt><code><b>kirbege stripe probe</b> [--timeout s] [--min-wait s] [--keep] [--json]</code></dt><dd>Send edge-case events to your Stripe test-mode account and compare what Stripe records with Kirbege's rules, then clean up.</dd></div>
+      </dl>
+
+      <h2 id="cli-migrate">Switch providers</h2>
+      <dl class="defs cli">
+        <div><dt><code><b>kirbege customers</b> --from stripe|metronome --to stripe|metronome [--by &lt;field&gt;=&lt;field&gt;] [-o map.csv] [--include-unpaired]</code></dt><dd>Pair customers between the old and new provider for <code>migrate compare</code>: tries every field on one side against every field on the other and pairs through the one with the most exact one-to-one matches. Ambiguous values are never paired; names only on request. Prints field names and counts, never emails or names.</dd></div>
+        <div><dt><code><b>kirbege migrate compare</b> --from &lt;provider|file&gt; --to &lt;provider|file&gt; --map map.csv [--period 2026-11] [--tolerance 1] [-f markdown] [-o parity.md]</code></dt><dd>Switching billing providers: compare one period’s invoices on the old and new provider, customer by customer, with where each difference comes from. Read-only on both. Exact unless you set a tolerance; tax shown but not compared unless <code>--include-tax</code>. <code>--save-invoices</code> keeps the inputs. Exit 1 until every customer matches. See <a href="/guides/switch-billing-providers/">Switch billing providers safely</a>.</dd></div>
+      </dl>
+
+      <h2 id="exit-codes">Exit codes</h2>
+      <dl class="defs">
+        <div><dt><code>0</code></dt><dd>Passed.</dd></div>
+        <div><dt><code>1</code></dt><dd>A scenario failed or errored, a baseline change exceeded the tolerance, or <code>assure</code> found an open finding at its <code>--fail-on</code> level.</dd></div>
+        <div><dt><code>2</code></dt><dd>Invalid config or arguments.</dd></div>
+        <div><dt><code>3</code></dt><dd>Internal error.</dd></div>
+      </dl>
+
+      <h2 id="limits">Not supported yet</h2>
+      <ul>
+        <li>Comparing tax and prepaid credits or commitments with the plan; they are listed with their amounts. Discounts are checked when you give the agreed terms.</li>
+        <li>Mid-cycle price changes and proration on Stripe. These differ by platform and will be modeled after checking real Stripe behavior; Metronome rate changes are supported.</li>
+        <li>Checking Stripe's own invoice arithmetic. The drift check compares configuration; rounding and flat fees at zero usage are not yet confirmed against real invoices.</li>
+        <li>Writing to live accounts. The probe, which sends events, works in Stripe test mode only; everything else only reads, and the corrections pack is written to files, never sent.</li>
+        <li>Metronome fixed charges (scheduled charges, subscriptions) are not compared with a plan's base fee, and Metronome amounts are read as cents only for credit types named like "USD (cents)", which Metronome's examples show but do not state as a rule.</li>
+        <li>Confirming cancellations against a real account, and Metronome's duplicate window and future limit, which follow its documentation. Metronome's age limit, batches, duplicates, late events, tiers and rate changes were checked in a sandbox.</li>
+        <li>Recording Stripe's v2 high-throughput meter event stream. Stripe's v1 meter events and adjustments, and the ingest endpoints of Metronome, Lago, Orb, OpenMeter and Polar, are recorded.</li>
+      </ul>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/" aria-current="page">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

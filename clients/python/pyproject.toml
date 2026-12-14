@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kirbege-recorder"
+version = "0.2.0"
+description = "Billing assertions in your Python tests: a client and pytest plugin for the Kirbege recording server."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = []
+classifiers = ["Framework :: Pytest", "Topic :: Software Development :: Testing"]
+
+[project.urls]
+Homepage = "https://kirbege.com/"
+Source = "https://github.com/Kirbege/kirbege/tree/main/clients/python"
+
+[project.entry-points.pytest11]
+kirbege = "kirbege_recorder.pytest_plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]

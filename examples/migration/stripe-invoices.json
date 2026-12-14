@@ -1,0 +1,149 @@
+[
+  {
+    "id": "in_1Qa",
+    "customer": "cus_PmX81",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "13000",
+        "amountMinor": 26000
+      },
+      {
+        "id": "tax",
+        "kind": "tax",
+        "description": "Sales tax",
+        "amountMinor": 2480
+      }
+    ],
+    "totalMinor": 33380,
+    "source": "stripe"
+  },
+  {
+    "id": "in_1Qb",
+    "customer": "cus_Qr2Ka",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "36000",
+        "amountMinor": 72000
+      },
+      {
+        "id": "tax",
+        "kind": "tax",
+        "description": "Sales tax",
+        "amountMinor": 6150
+      }
+    ],
+    "totalMinor": 83050,
+    "source": "stripe"
+  },
+  {
+    "id": "in_1Qc",
+    "customer": "cus_Tz77d",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "4000",
+        "amountMinor": 8000
+      }
+    ],
+    "totalMinor": 12900,
+    "source": "stripe"
+  },
+  {
+    "id": "in_1Qd",
+    "customer": "cus_Wn5Lc",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "59000",
+        "amountMinor": 118000
+      }
+    ],
+    "totalMinor": 122900,
+    "source": "stripe"
+  },
+  {
+    "id": "in_1Qe",
+    "customer": "cus_Ab9Xe",
+    "period": {
+      "start": "2026-11-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "base",
+        "kind": "base_fee",
+        "description": "Growth plan",
+        "amountMinor": 4900
+      },
+      {
+        "id": "use",
+        "kind": "usage",
+        "description": "API requests",
+        "quantity": "0",
+        "amountMinor": 0
+      }
+    ],
+    "totalMinor": 4900,
+    "source": "stripe"
+  }
+]

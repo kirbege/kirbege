@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Source of public/og.png, the social preview image (1200×630). Regenerate: npm run og -w @kirbege/website -->
+<html lang="en"><head><meta charset="utf-8">
+<style>
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 100 700; src: url("../src/fonts/ibm-plex-sans-latin-wght-normal.woff2") format("woff2-variations"); }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { position: relative; background: #f6f7fa; color: #0b1224; font-family: "IBM Plex Sans", sans-serif; display: grid; grid-template-columns: 1fr 452px; gap: 64px; padding: 64px 76px; box-sizing: border-box; align-items: center; }
+  /* The guilloché rosette of the site (src/art/guilloche.svg), drawn here so the card needs no other file. */
+  .lace { position: absolute; width: 900px; height: 900px; right: -190px; top: -135px; opacity: 0.2; }
+  body > div { position: relative; }
+  .brand { display: flex; align-items: center; gap: 14px; font-weight: 600; font-size: 30px; letter-spacing: -0.015em; }
+  h1 { font-weight: 560; font-size: 66px; line-height: 1.03; letter-spacing: -0.03em; margin: 44px 0 24px; }
+  p { font-size: 25px; line-height: 1.42; color: #394260; margin: 0; max-width: 560px; }
+  ol { list-style: none; margin: 0; padding: 4px 0 16px; background: #fff; border: 1px solid #e2e6ef; border-radius: 16px; box-shadow: 0 2px 4px rgba(15, 23, 66, 0.05), 0 18px 40px -14px rgba(15, 23, 66, 0.22), 0 48px 80px -40px rgba(43, 63, 212, 0.28); overflow: hidden; }
+  li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 10px 16px; padding: 17px 24px 19px; font-size: 20px; font-weight: 500; color: #394260; }
+  li + li { border-top: 1px solid #e2e6ef; }
+  li b { font-weight: 600; font-size: 30px; line-height: 1; letter-spacing: -0.02em; color: #0b1224; }
+  li i { grid-column: 1 / -1; display: flex; gap: 3px; height: 9px; border-radius: 5px; background: #ecefff; overflow: hidden; }
+  li i u { width: 72.22%; background: #2b3fd4; border-radius: 0 5px 5px 0; }
+  li i s { flex: 1; border-radius: 0 5px 5px 0; background: repeating-linear-gradient(135deg, #c0222d 0 2px, #f0c6c9 2px 5px); }
+  li:first-child i u { width: 100%; background: #0b1224; border-radius: 0; }
+  li.short { background: #fdf3f3; box-shadow: inset 3px 0 0 #c0222d; }
+  li.short i { background: #fff; }
+  .finding { margin: -14px -24px 0 36px; position: relative; background: #fff; border: 1px solid #e2e6ef; border-radius: 12px; padding: 15px 20px; font-size: 19px; line-height: 1.4; box-shadow: 0 2px 4px rgba(15, 23, 66, 0.05), 0 18px 40px -14px rgba(15, 23, 66, 0.22); }
+  .finding em { font-style: normal; font-weight: 600; font-size: 14px; color: #c0222d; background: #fbeaeb; padding: 2px 9px; border-radius: 5px; margin-right: 6px; vertical-align: 2px; }
+  .finding b { font-weight: 600; color: #c0222d; white-space: nowrap; }
+</style></head>
+<body>
+  <svg class="lace" viewBox="-500 -500 1000 1000" fill="none" stroke="#2b3fd4" aria-hidden="true"></svg>
+  <div>
+    <div class="brand"><svg width="40" height="40" viewBox="0 0 28 28"><rect width="28" height="28" rx="7" fill="#2b3fd4"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Kirbege</div>
+    <h1>Test your billing before you ship. Check your invoices after.</h1>
+    <p>Open-source billing tests and reconciliation for usage-based software: catch billing regressions in CI, and compare your usage with what Stripe, Metronome or Lago invoiced.</p>
+  </div>
+  <div>
+    <ol>
+      <li><span>Recorded by your app</span><b>1,800</b><i><u></u></i></li>
+      <li class="short"><span>Sent to Stripe</span><b>1,300</b><i><u></u><s></s></i></li>
+      <li><span>Counted by Stripe</span><b>1,300</b><i><u></u></i></li>
+      <li><span>On the draft invoice</span><b>1,300</b><i><u></u></i></li>
+    </ol>
+    <div class="finding"><em>Confirmed</em>500 requests never sent, <b>100.00 USD</b> not billed.</div>
+  </div>
+  <script>
+    // Two families of ellipses turned about one centre: the same figure as src/art/guilloche.svg.
+    const lace = document.querySelector('.lace');
+    const ring = (n, cy, rx, ry, w) => {
+      for (let i = 0; i < n; i++) {
+        const e = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+        for (const [k, v] of Object.entries({ cy, rx, ry, 'stroke-width': w, transform: `rotate(${(360 / n) * i})` })) e.setAttribute(k, v);
+        lace.append(e);
+      }
+    };
+    ring(72, -215, 130, 275, 0.7);
+    ring(48, -120, 60, 120, 0.6);
+  </script>
+</body></html>

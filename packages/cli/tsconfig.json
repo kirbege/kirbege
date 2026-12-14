@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  "include": ["src"],
+  "references": [{ "path": "../core" }, { "path": "../pricing-engine" }, { "path": "../stripe" }, { "path": "../metronome" }, { "path": "../providers" }, { "path": "../recorder" }]
+}

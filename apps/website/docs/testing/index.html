@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Test your billing code: recorder and scenarios · Kirbege</title>
+  <meta name="description" content="Run your tests under a local stand-in for the billing provider, assert what each customer should owe, pin results with a baseline and test webhooks.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Test your billing code</span></nav>
+      <h1>Test your billing code</h1>
+      <p class="lede">Run your app's own tests under a local server that stands in for the billing provider, and assert in those tests what each customer should owe. Hand-written events test your billing rules. Recorded events test your code.</p>
+      <!-- on-this-page -->
+
+      <h2 id="recorded">Test what your app sends</h2>
+      <p>The typical setup has four parts:</p>
+      <ol>
+        <li>Import your plans (<a href="/docs/rules/#import">Import plans</a>).</li>
+        <li>Run your tests under the recorder.</li>
+        <li>Assert in those tests what each customer should owe.</li>
+        <li>Add <code>kirbege drift --from stripe</code> to CI to catch prices edited in Stripe.</li>
+      </ol>
+      <p>The billing assertions go in your app's own tests, in any language. Run them under <code>kirbege record</code>, a local server that stands in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar, with your meter and plans:</p>
+<pre class="code">npx kirbege record --config billing-tests.yml -- pytest</pre>
+      <p>The requests are written to <code>recordings/usage.jsonl</code>; <code>-o</code> names another file. The recording decides whose rules judge it: a file with no <code>meter.profile</code> is judged by the provider the requests were sent to, and a profile that names another provider is an error. Set <code>meter.profile</code> anyway in every file that is not for Stripe, because hand-written scenarios have no recording to go by.</p>
+      <p>Point your billing SDK's base URL at <code>KIRBEGE_RECORDER_URL</code>: for example <code>stripe.api_base</code> in Python and Ruby, <code>Stripe.overrideApiBase</code> in Java, a custom backend URL in Go, or <code>Metronome(base_url=...)</code>.</p>
+      <p>Then each test injects the failure it is about, drives your code, and asks what the provider would bill:</p>
+<pre class="code"><span class="k">def</span> test_retry_after_a_lost_response_is_billed_once(self):
+    post("/__kirbege/reset", {"loseResponses": [2]})   <span class="c"># accepted, response lost</span>
+    reporter.record_request("cus_a", "r1", units=1)
+    reporter.record_request("cus_a", "r2", units=2)
+    result = post("/__kirbege/expect", {"expect": {"customers": {"cus_a": {"usage": 3}}}})
+    <span class="k">assert</span> result["passed"], result["report"]</pre>
+
+      <h3 id="recorder-endpoints">Recorder endpoints</h3>
+      <dl class="defs">
+        <div><dt><code>POST /__kirbege/reset</code></dt><dd><p>Start a fresh session, as if against a new account. It takes optional faults, numbered from the session's first usage request:</p>
+          <pre class="code">{"loseResponses": [n], "failRequests": [n], "timeoutRequests": [n],
+ "rateLimitRequests": [n], "delayRequests": {"n": seconds},
+ "outages": [{"from": iso, "to": iso}], "preset": name}</pre>
+          <ul>
+            <li>A delayed request arrives that much later, so later requests overtake it: out-of-order delivery and backfills.</li>
+            <li>A timed-out request hangs until the client gives up.</li>
+            <li>A rate-limited request gets 429.</li>
+            <li>An outage refuses every request in its window (by the recorder's clock).</li>
+          </ul>
+          <p>Presets: <code>lost-response</code>, <code>server-error</code>, <code>timeout</code>, <code>rate-limited</code>, <code>late-delivery</code>, <code>flaky-network</code>.</p></dd></div>
+        <div><dt><code>POST /__kirbege/expect</code></dt><dd><code>{"expect": {...}}</code>, the same shape as a scenario's <code>expect</code>, with optional <code>plan</code>, <code>period</code>, <code>name</code>, <code>credits</code>, <code>meter</code> and <code>eventName</code>. Returns <code>passed</code>, <code>mismatches</code>, <code>hints</code> and a printable <code>report</code>.</dd></div>
+        <div><dt><code>GET /__kirbege/bill</code></dt><dd>What each customer would be billed so far, and why any event was not counted.</dd></div>
+        <div><dt><code>PUT /__kirbege/clock</code></dt><dd><code>{"now": "&lt;ISO&gt;"}</code>, for tests that fake time.</dd></div>
+        <div><dt><code>GET /__kirbege/requests</code></dt><dd>Every usage request of the session and what happened to it (recorded, refused, lost, replayed, failed, rate limited, timed out), with the body as sent. <code>?customer=&amp;outcome=&amp;limit=</code> optional.</dd></div>
+        <div><dt><code>GET /__kirbege/requests/unmatched</code></dt><dd>Requests that were not usage requests, each with the usage request it most likely meant.</dd></div>
+      </dl>
+      <p>With no period, the whole session is one billing period. The server listens on 127.0.0.1. The command's exit code is your test run's, except that a run whose code sent requests that are not usage requests fails: each got a 404 naming the route it likely meant (<code>--allow-unexpected</code> accepts them, <code>--forward</code> sends them to a mock of your own).</p>
+      <p>For pytest, the <code>kirbege-recorder</code> package (<code>clients/python</code> in the repository; not on PyPI yet) gives each test its own session as the <code>kirbege</code> fixture, with faults from <code>@pytest.mark.kirbege(lose_responses=[2])</code>; Go tests use <code>kirbege.Start(t)</code> from <code>clients/go</code>; Node suites use <code>useRecorder</code> from <code>@kirbege/recorder</code>. The recording server also runs as a container (<code>packages/recorder/Dockerfile</code>), with a Testcontainers recipe in <a href="https://github.com/Kirbege/kirbege/blob/main/docs/recorder.md#in-a-container">docs/recorder.md</a>.</p>
+      <p>On 127.0.0.1 these endpoints need no sign-in. To listen on another interface (<code>--host 0.0.0.0</code> in a container), <code>record</code> starts only with <code>--control-token &lt;token&gt;</code> (or <code>KIRBEGE_RECORDER_TOKEN</code>), after which every <code>/__kirbege/*</code> request must send <code>Authorization: Bearer &lt;token&gt;</code>, or with <code>--allow-remote-control</code>, which leaves them open to anyone who can reach the port.</p>
+
+      <h3 id="recorder-replies">What the recorder answers</h3>
+      <p>A request the provider would refuse gets the provider's refusal, so your error handling runs in the test too. The reply and the bill come from the same rules: an event the recorder refused is an event <code>/bill</code> does not count, with the reason. Every request is in the file, refused ones too, with the <code>status</code> it got.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Provider</th><th>Refused</th><th>Evidence</th></tr></thead>
+        <tbody>
+          <tr><td>Stripe</td><td>400: an identifier Stripe already holds, a timestamp over 35 days old or over 5 minutes ahead, an identifier over 100 characters. With <code>--config</code>, also an event name that is none of the file's meters, and a missing or non-numeric value.</td><td>Measured in test mode</td></tr>
+          <tr><td>Metronome</td><td>400 for the whole request: one event over 34 days old or over 24 hours ahead, or a <code>transaction_id</code> over 128 characters. A repeated <code>transaction_id</code> is accepted and dropped. Also 400 for a missing <code>transaction_id</code>.</td><td>Measured in a sandbox, except the missing ID (Metronome's API reference)</td></tr>
+          <tr><td>Lago</td><td>422 for the whole request: a <code>transaction_id</code> the subscription already has, or a timestamp that is not unix seconds.</td><td>Measured on Lago v1.57.0</td></tr>
+          <tr><td>Orb</td><td>400 listing each failing event: a timestamp over 5 minutes ahead, or no <code>idempotency_key</code>.</td><td>Orb's documentation; not measured</td></tr>
+          <tr><td>OpenMeter</td><td>Nothing: always 204; duplicates are dropped afterwards.</td><td>OpenMeter's source; not run</td></tr>
+          <tr><td>Polar</td><td>422 for the whole request: a timestamp over 5 seconds ahead or without a time zone.</td><td>Polar's source; not run</td></tr>
+        </tbody>
+      </table></div>
+      <p>The recorder is a model of the provider, not the provider. A passing test says your code sends what the model bills as you expect. It does not say that the real provider answers the same, and these are not simulated at all: Stripe's 404 for an unknown customer and its 400 for a payload without the customer key (the recorder does not know your customers), Stripe's v2 meter event stream (answered 404), authentication, and rate limits other than the ones you inject. Error messages other than Stripe's “An event already exists with identifier …” and “must be at most 100 characters” are Kirbege's wording: match on the status and <code>error.type</code>. <code>kirbege providers stripe</code> prints the list, and <code>kirbege stripe probe</code> compares the Stripe rules with your own test-mode account.</p>
+
+      <h3 id="recorder-retries">Retries and Idempotency-Key</h3>
+      <p>A lost response is recorded and then the connection drops, which is the case that double-bills. What the retry gets depends on how it is sent. An official Stripe SDK retries with the same <code>Idempotency-Key</code> header: the recorder answers the same key and body with the first answer again and ingests nothing twice (from Stripe's documentation of idempotent requests; not measured for meter events). Your own retry without that header reaches the meter again: with the same <code>identifier</code> Stripe answers 400, “An event already exists”. The usage was counted the first time, so treat that 400 after an unanswered attempt as delivered. Without an identifier the event is counted twice.</p>
+
+      <h3 id="recorder-sessions">Sessions and parallel tests</h3>
+      <p>A session is one test against a fresh account: its own identifiers, fault numbering and lines. <code>reset</code> starts one, and every line in the file carries its session's label. Tests that run at the same time each name their own, in the base URL (<code>$KIRBEGE_RECORDER_URL/session/&lt;name&gt;</code>) or with the header <code>X-Kirbege-Session</code>, and use the same name on control requests (also <code>?session=</code> or <code>"session"</code> in the body).</p>
+
+      <h3 id="recorder-other-requests">Requests that are not usage</h3>
+      <p>Anything that is not a usage request gets a 404 that names it, so nothing is silently faked. If your suite already runs a mock of the rest of the provider's API, <code>--forward http://127.0.0.1:&lt;port&gt;</code> passes those requests to it. Only an address on this machine is accepted; the recorder never sends anything to a billing provider.</p>
+
+      <h3 id="recorder-meters">Several meters</h3>
+      <p>List meters beyond <code>meter.eventName</code> under <code>dimension: { key: event_name, plans: { &lt;event name&gt;: &lt;plan&gt; } }</code>. <code>/bill</code> prices the main meter and returns the others under <code>meters</code>; <code>/expect</code> takes <code>"eventName"</code> to check another one.</p>
+
+      <h3 id="events-file">Assert in the scenario file instead</h3>
+      <p>The recording is also a file, and a scenario reads it with <code>eventsFile: recordings/usage.jsonl</code>, or <code>eventsFile: { path, session }</code> when the file holds several sessions: sessions are separate accounts and are never read as one. That keeps the expectation away from the test that produced the traffic, so the two must be kept in sync by hand.</p>
+      <p>Recorded files load only in the CLI and the GitHub Action, not in the playground. Node apps can also record in-process with <code>createRecorder</code> from <code>@kirbege/recorder</code>, which has <code>reset()</code>, <code>bill()</code> and <code>expect()</code> for assertions in the same test.</p>
+
+      <h3 id="which-tool">Which tool for which question</h3>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Question</th><th>Use</th><th>What it cannot tell you</th></tr></thead>
+        <tbody>
+          <tr><td>Are my billing rules and prices what I think they are?</td><td>A scenario with hand-written <code>events</code></td><td>Whether your code sends those events</td></tr>
+          <tr><td>Does my code send the right usage, and survive retries, outages and lost responses?</td><td>The recorder</td><td>Whether the real provider agrees with the model, and what happens in production</td></tr>
+          <tr><td>Did production usage reach the provider and the invoice?</td><td><code>kirbege assure</code> with the usage ledger, the send log and the provider's count</td><td>Why your code sent what it sent</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="scenario-file">Scenario file</h2>
+      <p>A file has a meter, named plans, and scenarios. Unknown keys are rejected, so a typo such as <code>expected:</code> fails loudly instead of being ignored.</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span>
+  <span class="k">eventName:</span> api_call
+  <span class="k">aggregation:</span> sum              <span class="c"># sum | count | last</span>
+<span class="k">plans:</span>
+  <span class="k">pro:</span>
+    <span class="k">currency:</span> usd
+    <span class="k">baseFee:</span> "29"
+    <span class="k">includedUnits:</span> 10000
+    <span class="k">usage:</span>
+      <span class="k">type:</span> graduated           <span class="c"># per_unit | package | graduated | volume</span>
+      <span class="k">tiers:</span>
+        - { upTo: 90000, unitPrice: "0.001" }
+        - { upTo: inf, unitPrice: "0.0008" }
+<span class="k">scenarios:</span>
+  - <span class="k">name:</span> retried request is billed once
+    <span class="k">plan:</span> pro
+    <span class="k">period:</span> { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    <span class="k">defaults:</span> { customer: cus_a }
+    <span class="k">credits:</span> { cus_a: "5" }      <span class="c"># optional</span>
+    <span class="k">events:</span>
+      - { id: evt_1, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: evt_2, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:30Z" }
+    <span class="k">expect:</span>
+      <span class="k">usage:</span> 100
+      <span class="k">total:</span> "24.00"
+      <span class="k">events:</span> { counted: 1, duplicate: 1 }</pre>
+      <div class="callout">Write money as quoted decimals (<code>"0.001"</code>) so they stay exact. Timestamps need a timezone (<code>Z</code> or <code>+02:00</code>), so results never depend on the machine's local time.</div>
+
+      <h3 id="event-fields">Event fields</h3>
+      <dl class="defs">
+        <div><dt><code>id</code> <small>Required</small></dt><dd>Your event ID. Used to detect duplicates unless <code>idempotencyKey</code> is set.</dd></div>
+        <div><dt><code>timestamp</code> <small>Required</small></dt><dd>When the usage happened. Decides the billing period.</dd></div>
+        <div><dt><code>quantity</code> <small>Optional</small></dt><dd>Defaults to 1. Decimal strings or numbers.</dd></div>
+        <div><dt><code>customer</code> <small>Optional with a default customer</small></dt><dd>Required unless the scenario sets <code>defaults.customer</code>.</dd></div>
+        <div><dt><code>receivedAt</code> <small>Optional</small></dt><dd>When the platform received it. Defaults to <code>timestamp</code>. Drives arrival order, dedupe and lateness.</dd></div>
+        <div><dt><code>idempotencyKey</code> <small>Optional</small></dt><dd>The dedupe identifier (Stripe calls it <code>identifier</code>). Retries must reuse it.</dd></div>
+        <div><dt><code>eventName</code> <small>Optional</small></dt><dd>Defaults to the meter's. A different name is rejected.</dd></div>
+        <div><dt><code>cancels</code> <small>Optional</small></dt><dd>Makes the event a correction: it cancels the earlier event with this identifier (Stripe's meter event adjustment). No customer or quantity needed.</dd></div>
+      </dl>
+      <p>How a period is priced and how events are treated is in <a href="/docs/rules/">Pricing and event rules</a>.</p>
+
+      <h2 id="assertions">Assertions</h2>
+      <p>For a single customer, put <code>usage</code>, <code>billableUnits</code> and <code>total</code> directly under <code>expect</code>. For several customers, use <code>expect.customers</code>; a listed customer with no events is still billed, so base fees are checked too.</p>
+<pre class="code"><span class="k">expect:</span>
+  <span class="k">customers:</span>
+    <span class="k">cus_a:</span> { usage: 100, total: "1.00" }
+    <span class="k">cus_idle:</span> { total: "0.00" }
+  <span class="k">events:</span> { counted: 1, duplicate: 0, rejected: 0, late: 0, outside_period: 0 }
+  <span class="k">eventStatus:</span> { evt_1: [counted, duplicate], evt_late: late }</pre>
+      <p>With <code>expect.customers</code>, usage attributed to any customer you did not list fails the scenario, so misattribution cannot pass silently. <code>eventStatus</code> pins the exact outcome of each event; counts alone can hide two mistakes that cancel out. Outcomes are <code>counted</code>, <code>duplicate</code>, <code>rejected</code>, <code>outside_period</code>, <code>late</code>, <code>cancelled</code> (removed by a correction) and <code>adjustment</code> (the correction itself).</p>
+      <p>When usage is short and no dropped event accounts for it, the failure says the usage was never sent: revenue leakage, usually an error swallowed after retries ran out.</p>
+      <p>Amounts compare as numbers, so <code>1</code> equals <code>"1.00"</code>. A failure shows each wrong value with its difference and the likely causes: retries with different identifiers, identifiers reused after the dedupe window, late or out-of-period events, rejected events, or a pure pricing difference.</p>
+
+      <h2 id="baselines">Baselines</h2>
+      <p>Expectations check what you decided a scenario should cost. A baseline catches everything else: any change to totals or usage for every scenario and customer.</p>
+<pre class="code">kirbege run -b billing-baseline.json -u   <span class="c"># create or accept; commit the file</span>
+kirbege run -b billing-baseline.json      <span class="c"># fails if anything moved</span>
+kirbege run -b billing-baseline.json -t 5 <span class="c"># allow up to 5% change</span></pre>
+      <ul>
+        <li>A change away from zero always fails, whatever the tolerance.</li>
+        <li>With <code>--only</code>, <code>-u</code> updates just those scenarios and keeps the rest. Scenarios deleted from the config are dropped from the baseline.</li>
+        <li>New or removed scenarios and customers are reported but do not fail the run.</li>
+        <li>The file is sorted JSON without timings, so its diff in a pull request shows exactly which invoices changed.</li>
+      </ul>
+
+      <h2 id="webhooks">Webhook failures</h2>
+      <p>Stripe delivers each webhook event at least once, in any order, and retries until it gets a 2xx. <code>kirbege stripe webhooks</code> plays Stripe against your endpoint in a test environment, with events signed by the endpoint's test secret (<code>STRIPE_WEBHOOK_SECRET</code>), and checks:</p>
+      <ul>
+        <li>a signed event is accepted, quickly;</li>
+        <li>a forged signature, a tampered body and a replayed old signature are refused;</li>
+        <li>an event type the handler doesn't know is still acknowledged.</li>
+      </ul>
+      <p>With two test-only endpoints of your app, <code>--state-url</code> (what the handler did, as JSON) and <code>--reset-url</code>, it also checks:</p>
+      <ul>
+        <li>the same event twice changes nothing;</li>
+        <li>a redelivery after a timed-out delivery changes nothing;</li>
+        <li>an older subscription update arriving late doesn't overwrite a newer one.</li>
+      </ul>
+<pre class="code"><span class="c">$ STRIPE_WEBHOOK_SECRET=whsec_... npx kirbege stripe webhooks --url http://localhost:4242/webhooks \
+    --state-url http://localhost:4242/test/state --reset-url http://localhost:4242/test/reset</span>
+<span class="f">✗</span> the same event twice changes nothing: state after one delivery: {"paidInvoices":1}; after two: {"paidInvoices":2}
+    → Record each event ID you have processed and skip repeats, answering 2xx.</pre>
+      <p>This is a side tool: it checks your webhook handler, not your usage reporting, so <code>kirbege --help</code> does not list it. <code>kirbege stripe webhooks --help</code> shows its options.</p>
+      <p>Signed events can trigger real side effects, so only local and private addresses are accepted unless you pass <code>--test-environment</code>. A reference handler that passes every check is in <a href="https://github.com/Kirbege/kirbege/tree/main/examples/webhook-handler"><code>examples/webhook-handler</code></a>.</p>
+
+      <h2 id="github-action">GitHub Action</h2>
+      <p><strong>Coming at launch:</strong> the action is published with the first npm release of the CLI, and the example below works from then on. The daily revenue check needs no action: a scheduled workflow runs <code>npx kirbege assure</code> (see <a href="/guides/run-it-every-day/">Run it every day</a>).</p>
+<pre class="code"><span class="k">permissions:</span>
+  <span class="k">contents:</span> read
+  <span class="k">pull-requests:</span> write   <span class="c"># only for the PR comment</span>
+<span class="k">jobs:</span>
+  <span class="k">billing:</span>
+    <span class="k">runs-on:</span> ubuntu-latest
+    <span class="k">steps:</span>
+      - <span class="k">uses:</span> actions/checkout@v5
+      - <span class="k">uses:</span> Kirbege/action@v1
+        <span class="k">with:</span>
+          <span class="k">config:</span> billing-tests.yml
+          <span class="k">baseline:</span> billing-baseline.json</pre>
+      <dl class="defs">
+        <div><dt><code>config</code> <small>Default: <code>billing-tests.yml</code></small></dt><dd>Scenario file.</dd></div>
+        <div><dt><code>baseline</code> <small>Default: none</small></dt><dd>Baseline JSON. Changes beyond the tolerance fail the check.</dd></div>
+        <div><dt><code>tolerance</code> <small>Default: <code>0</code></small></dt><dd>Allowed percent change.</dd></div>
+        <div><dt><code>comment</code> <small>Default: <code>true</code></small></dt><dd>One PR comment, created only when something failed or changed, then kept up to date.</dd></div>
+        <div><dt><code>junit-path</code> <small>Default: <code>kirbege-results.xml</code></small></dt><dd>JUnit report location; empty to skip.</dd></div>
+        <div><dt><code>working-directory</code> <small>Default: <code>.</code></small></dt><dd>Base directory for the paths.</dd></div>
+      </dl>
+      <p>Outputs: <code>passed</code>, <code>failed</code>, <code>errored</code>, <code>regressions</code>, <code>invoices-changed</code>, <code>largest-change</code>, <code>junit-path</code>.</p>
+      <p>On pull requests from forks the token is read-only; the action warns and the check still reflects only your billing tests. For GitLab CI, see <a href="/guides/test-your-integration/#ci">Test your integration</a>.</p>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

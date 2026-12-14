@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Map app customer IDs to Stripe customers · Kirbege</title>
+  <meta name="description" content="When your usage records say acct_123 and Stripe or Metronome says cus_ABC: three ways to connect them.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Set up</span></nav>
+      <h1>Map your customer IDs</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>4 minute read</span></div>
+
+      <p class="lede">Your records name customers your way (<code>acct_123</code>, a workspace ID). The provider names them its way (<code>cus_ABC</code>). Kirbege needs to know which is which, and then reports every finding in <em>your</em> IDs.</p>
+
+      <h2 id="which">Which one do I need?</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Your export's customer column holds…</th><th>Use</th></tr></thead>
+        <tbody>
+          <tr><td>The provider's IDs (<code>cus_...</code>, or the ID you send to Metronome)</td><td><a href="#none">Nothing to do</a></td></tr>
+          <tr><td>Your IDs, and your Stripe customers carry your ID in their metadata</td><td><a href="#metadata">Stripe metadata</a> (easiest)</td></tr>
+          <tr><td>Your IDs, and you can export the pairs from your database</td><td><a href="#file">A mapping file</a></td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="none">Same IDs: nothing to do</h2>
+      <p>Leave <code>customers</code> out of the config. For Metronome this also covers ingest aliases: when your app sends <code>customer_id: "acct_123"</code> and Metronome knows that alias, Kirbege finds the customer by it.</p>
+
+      <h2 id="metadata">Stripe metadata</h2>
+      <p>If your Stripe customers were created with your ID in their metadata (for example <code>metadata[account_id]=acct_123</code>), point Kirbege at that key:</p>
+<pre class="code">assure:
+  customers: { stripeMetadata: account_id }</pre>
+      <p>It reads the customers' metadata (read-only) and builds the map in memory. Nothing is written or stored. The restricted key needs <b>Read</b> on Customers.</p>
+
+      <h2 id="file">A mapping file</h2>
+      <p>A CSV with your ID and the provider's, and optionally a display name:</p>
+<pre class="code">account_id,stripe_customer_id,name
+acct_123,cus_PqR8s1,Acme Robotics
+acct_456,cus_Lm2Xk9,Bolt Analytics</pre>
+<pre class="code">assure:
+  customers: { file: customers.csv }</pre>
+      <p>Recognised headers: yours is one of <code>customer</code>, <code>account_id</code>, <code>user_id</code>, <code>workspace_id</code>, <code>tenant</code>, <code>app_customer_id</code>; the provider's is one of <code>stripe_customer_id</code>, <code>metronome_customer_id</code>, <code>provider_customer_id</code>, <code>provider_id</code>. A Postgres export:</p>
+<pre class="code">psql "$DATABASE_URL" -c "copy (select id as account_id, stripe_customer_id, name from accounts where stripe_customer_id is not null) to stdout with csv header" &gt; customers.csv</pre>
+      <p>One of your IDs mapped to two provider customers, or the reverse, is an error: findings couldn't say whose usage it is.</p>
+
+      <h2 id="unmapped">Customers with no mapping</h2>
+      <p>Usage from a customer with no billing customer at all shows up as <b>No billing customer</b>: someone used the product and nobody is billed. That is often the most valuable finding in a first run (a sign-up flow that skipped Stripe, a migrated account). If they are free or internal, mark their rows <code>billable=false</code>.</p>
+      <p>Check the map before running: <code>npx kirbege ledger check --customer-map customers.csv</code>.</p>
+
+      <h2 id="names">Names</h2>
+      <p>A <code>name</code> column in either the map or the export makes findings read "Acme Robotics (acct_123)". Names are only shown in your reports; they are never sent to the provider, and uploads to the hub include them only so the hub can show them.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/config-reference/">Next: Config reference →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

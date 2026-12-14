@@ -1,0 +1,13 @@
+# Meter and plan for `kirbege assure`. Prices are high so the money is easy to check by hand.
+version: 1
+meter: { eventName: api_requests, profile: stripe }
+plans:
+  growth:
+    currency: usd
+    baseFee: "49"
+    includedUnits: 1000
+    usage:
+      type: graduated
+      tiers:
+        - { upTo: 10000, unitPrice: "0.20" }
+        - { upTo: inf, unitPrice: "0.10" }

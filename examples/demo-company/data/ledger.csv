@@ -1,0 +1,13 @@
+id,customer,quantity,timestamp,billable
+req_a1,cus_atlas,400,2026-01-05T10:00:00Z,true
+req_b1,cus_birch,700,2026-01-06T14:00:00Z,true
+req_c1,cus_cedar,800,2026-01-08T09:00:00Z,true
+req_d1,cus_delta,1500,2026-01-09T16:00:00Z,true
+req_a2,cus_atlas,600,2026-01-14T11:00:00Z,true
+req_b2,cus_birch,900,2026-01-20T08:00:00Z,true
+req_c2,cus_cedar,900,2026-01-22T13:00:00Z,true
+req_d2,cus_delta,1500,2026-01-24T18:00:00Z,true
+req_a3,cus_atlas,300,2026-01-28T15:00:00Z,true
+req_b3,cus_birch,600,2026-01-29T12:00:00Z,true
+req_a4,cus_atlas,500,2026-01-31T21:30:00Z,true
+req_c3,cus_cedar,300,2026-01-31T22:10:00Z,true

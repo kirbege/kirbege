@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Status and roadmap · Kirbege</title>
+  <meta name="description" content="What Kirbege does today, what is experimental, what is not supported yet, and how priorities are set. Pre-1.0, open source, built in the open.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Reconciliation</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <span class="label">Status</span>
+      <h1>Status and roadmap</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Where each part of Kirbege stands today, so you can decide what to rely on. Kirbege is before 1.0: a minor version may change behaviour, and the <a href="/changelog/">changelog</a> says when one does.</p>
+      <!-- on-this-page -->
+
+      <h2 id="available">Available now</h2>
+      <p>Published on npm and documented, with the tests and the accuracy benchmark that run on every change:</p>
+      <ul>
+        <li><strong>Billing tests:</strong> scenario files, provider meter rules, regression baselines, pricing drift, plan import from Stripe, Metronome and Lago, and the <a href="/docs/testing/">GitHub Action</a>.</li>
+        <li><strong>The recorder:</strong> a stand-in for Stripe or Metronome in your own test suite, with injected failures, and a production send log.</li>
+        <li><strong>Reconciliation:</strong> <code>scan</code> (Stripe, no configuration) and <code>assure</code> (any supported provider), with confidence levels, recovery deadlines and corrections packs.</li>
+        <li><strong>Provider migrations:</strong> <code>customers --from &lt;old&gt; --to &lt;new&gt;</code> and <code>migrate compare</code>.</li>
+        <li><strong>The self-hosted hub</strong> and the read-only MCP server.</li>
+        <li><strong>Providers checked against their own test environments:</strong> Stripe (test mode), Metronome (sandbox), Lago (self-hosted, v1.57).</li>
+      </ul>
+
+      <h2 id="experimental">Experimental</h2>
+      <ul>
+        <li><strong>Orb, OpenMeter, Polar, Chargebee and 3scale readers.</strong> Built from each provider’s published API specification, SDK or source, and not yet run against the provider. Check one against your own sandbox before relying on it; the <a href="/providers/">provider matrix</a> gives the basis of each fact.</li>
+      </ul>
+
+      <h2 id="early-access">In early access</h2>
+      <ul>
+        <li><strong>The hosted hub</strong>, opening to a few teams first: <a href="/pricing/#early-access">request access</a>.</li>
+        <li><strong>The hosted Stripe scan</strong> is off unless the hub’s operator enables it. Connecting a live Stripe account to it needs the Kirbege Stripe App, which is not yet published; until then it accepts restricted test-mode keys only.</li>
+      </ul>
+
+      <h2 id="not-yet">Not supported yet</h2>
+      <ul>
+        <li><strong>Stripe prorations of prices that are not metered</strong> (a base fee on a mid-cycle plan change). Prorations of metered prices are compared as usage, measured in Stripe test mode.</li>
+        <li><strong>Metronome overrides and commits that cannot be modelled yet:</strong> overrides targeted by pricing groups or other specifiers, commit-rate overrides, tiered overrides on a tiered list price, quantity-based commits, and commitments counting spend across several products. Each leaves the customer’s price or balance unknown, and the report says so.</li>
+        <li><strong>Tax and refunds</strong> are not compared. Stripe credit notes are shown, not compared.</li>
+        <li><strong>Prepaid commitments</strong> are not checked against a balance (prepaid credit balances are).</li>
+        <li><strong>Tiers carried across meters or price periods:</strong> each part is priced on its own.</li>
+      </ul>
+
+      <h2 id="priorities">How priorities are set</h2>
+      <ol>
+        <li>Security problems, and anything that could let Kirbege write to a billing account.</li>
+        <li>Wrong findings: a confirmed amount the data does not prove, or a loss that was missed.</li>
+        <li>Provider facts that turn out to be wrong, and verifying experimental readers against real accounts.</li>
+        <li>New capabilities, in the order users ask for them.</li>
+      </ol>
+      <p>Requests and reports go to <a href="https://github.com/Kirbege/kirbege/issues">GitHub issues</a>. We don’t publish dates: a single maintainer’s estimates would not be worth much to you.</p>
+      <nav class="guide-next" aria-label="More"><a href="/changelog/">Changelog</a><a href="/about/">About →</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/" aria-current="page">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>
