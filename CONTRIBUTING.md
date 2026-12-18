@@ -26,7 +26,9 @@ npm run build     # the CLI, the hub and the GitHub Action bundle
 npm run test:integration -- --quick   # with Docker: the hub image, Postgres and stubbed providers, end to end
 ```
 
-`npm run test:integration` (without `--quick`) is the full end-to-end run for before a merge;
+`npm run test:integration` (without `--quick`) is the full end-to-end run for before a merge: run it when a change
+touches what the CLI sends to a provider or the hub, or the hub's routes, because `npm test` does not. On GitHub it
+runs on every pull request and every push to `main`.
 [docs/testing/integration.md](docs/testing/integration.md) says how it works and how to add a test.
 
 - `packages/core` is the engine and has no provider code; adapters (`packages/stripe`, `packages/metronome`,
@@ -36,7 +38,8 @@ npm run test:integration -- --quick   # with Docker: the hub image, Postgres and
 - Nothing may write to a live billing account. The clients refuse every non-GET request to one before it is sent;
   a change that weakens that will not be merged.
 - A fix comes with a test that fails without it. The engine's rules are also checked by mutation testing
-  (`npm run mutation`) and an accuracy benchmark (`npm run accuracy`); run them when you change `packages/core/src/engine`.
+  (`npm run mutation`, or the part that holds your change: `MUTATION_PART=events npm run mutation`, parts in
+  `stryker.config.mjs`) and an accuracy benchmark (`npm run accuracy`); run them when you change `packages/core/src/engine`.
 - If you change `packages/github-action/src`, run `npm run build` and commit `packages/github-action/dist`: CI checks
   that the bundle matches.
 - Comments say why, in plain words. Lint must pass; there is no formatter, so match the code around your change.

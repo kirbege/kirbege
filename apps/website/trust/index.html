@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/" aria-current="page">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -71,9 +72,9 @@
       <h2 id="reads">What it reads, and the limits enforced in code</h2>
       <ul>
         <li><strong>Live data only with consent.</strong> A live key is refused unless you pass <code>--allow-live-read</code>.</li>
-        <li><strong>Stripe:</strong> a live secret key (<code>sk_live_</code>) is always refused. A restricted key (<code>rk_live_</code>) is accepted for reading only, and the client refuses any request other than GET before it leaves your machine. Read access to Billing Meters, Invoices and Prices is enough (and Customers, if you map customers by metadata).</li>
+        <li><strong>Stripe:</strong> a live secret key (<code>sk_live_</code>) is always refused. A restricted key (<code>rk_live_</code>) is accepted for reading only, and the client refuses any request other than GET before it leaves your machine. It needs Read on Billing Meters, Invoices, Prices and Subscriptions; without Subscriptions a free trial cannot be told from a loss, and a line that charges nothing is not confirmed. Add Customers if you map customers by metadata, billing credits if you grant prepaid credit and want it compared (without it the report says credit was not compared), and, if you like, Balance transaction sources, so refunds made without a credit note are named.</li>
         <li><strong>Metronome:</strong> every token is treated as live, so <code>--allow-live-read</code> is always required, and only GET plus named queries that Metronome exposes as POST but that only read are sent: usage (<code>/v1/usage</code>), rates, rate cards and products for <code>drift</code> and <code>import</code>, and customers’ contracts (<code>/v2/contracts/list</code>) for their overrides, commits and credits. Any other POST is refused before it is sent.</li>
-        <li><strong>Lago, Orb, OpenMeter, Polar, Chargebee:</strong> GET only.</li>
+        <li><strong>Lago, Orb, OpenMeter, Polar, Chargebee, 3scale:</strong> GET only.</li>
         <li><strong>Your database</strong> (<code>kirbege ledger export</code>, optional): one SELECT, in a read-only transaction that is rolled back, with a statement timeout. The connection string is read from an environment variable, never the command line, and never printed. Use a database user that can only read the usage table.</li>
         <li><strong>Writes</strong> happen only in <code>kirbege stripe probe</code>, which accepts test-mode keys only. Writing a config file (<code>import</code>, <code>customers -o</code>) changes your files, not your provider.</li>
       </ul>
@@ -88,7 +89,19 @@
       </ul>
 
       <h2 id="accuracy">How accurate it is</h2>
-      <p>Kirbege is measured, not just tested: generated billing months with planted faults whose answers are written down first, scored on every change. On the last run every planted fault was found, every amount was exact and clean months raised nothing. That is data Kirbege generates itself, a weaker test than data it has never seen: an adversarial review that wrote its own scenarios found confirmed amounts the inputs did not prove. Those were fixed, and its scenarios now run with the others (<a href="https://github.com/Kirbege/kirbege/tree/main/docs/audits/adversarial-review">the review, with what is still open</a>). Real customers’ data will be the next measure.</p>
+      <p>Kirbege is measured, not just tested: generated billing months with planted faults whose answers are written down first, scored on every change. On the last run every planted fault was found, every amount was exact, clean months raised nothing, and no finding said as confirmed that a customer was over-billed unless that was planted. That is data Kirbege generates itself, a weaker test than data it has never seen: an adversarial review that wrote its own scenarios found confirmed amounts the inputs did not prove. Those were fixed, and its scenarios now run with the others (<a href="https://github.com/Kirbege/kirbege/tree/main/docs/audits/adversarial-review">the review, with what is still open</a>). Real customers’ data will be the next measure.</p>
+      <h3 id="over-billing-claims">What we say about over-billing, and what stands behind it</h3>
+      <p>Kirbege reports what your data shows, after the fact. It does not stop a charge, and nothing here says how often over-billing happens: no measured rate exists.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>What we say</th><th>What stands behind it</th></tr></thead>
+        <tbody>
+          <tr><td>It shows each customer billed for more usage than your records hold, with both numbers.</td><td>The benchmark’s over-billing rows: every planted fault of this kind found, with its amount. <a href="https://github.com/Kirbege/kirbege/blob/main/docs/accuracy.md">docs/accuracy.md</a></td></tr>
+          <tr><td>It confirms an over-charge only when your own data proves it and shows that nothing was given back since. Read from a billing provider, over-billing is at most potential.</td><td>A gate in CI: no confirmed over-billing finding that was not planted, including in months built to look like over-billing (a second sender, usage billed a period late, every customer counted in another unit). <a href="/docs/report/#over-billing">What each class rests on</a></td></tr>
+          <tr><td>It tests that a retry is billed once.</td><td>The recorder and the billing assertions run in your own test suite. <a href="/docs/testing/">Billing tests</a></td></tr>
+          <tr><td>It tells you how long remains before the invoice closes.</td><td>Each provider’s close rule, measured for Stripe, Metronome and Lago. <a href="/docs/invoice-close/">The invoice close</a></td></tr>
+          <tr><td>It writes an evidence pack you can send to that customer.</td><td>One file per customer, with other customers’ IDs masked. <a href="/docs/report/">Read the report</a></td></tr>
+        </tbody>
+      </table></div>
       <p>How the engine itself is tested, on every change:</p>
       <ul>
         <li><strong>Coverage floor:</strong> CI fails below 94% of lines or 80% of branches.</li>
@@ -103,14 +116,14 @@
         <li><strong>Reports only:</strong> findings with customer IDs, amounts and evidence lines, comments your team writes on them, and run summaries. Never your usage export. Raw usage events only in evidence packs, and only if you upload them with <code>--upload-evidence</code>.</li>
         <li><strong>No provider credentials, unless you choose the hosted scan.</strong> The hosted scan is off unless the hub’s operator enables it, and then an admin connects Stripe for a project. Without it the hub holds no provider credential.
           <ul>
-            <li><strong>Live accounts will connect through Stripe</strong>, with the Kirbege Stripe App (OAuth). <em>The app is not published yet, so today the hosted scan reads test mode only; for live data now, run the CLI yourself.</em> Once it is published: Stripe shows you what it may read: invoices, prices, billing meters and their usage totals. All four are <em>read</em> permissions, so Stripe itself refuses any write from it, whatever happens on our side. You can revoke it any time by uninstalling the app in your Stripe Dashboard.</li>
+            <li><strong>Live accounts will connect through Stripe</strong>, with the Kirbege Stripe App (OAuth). <em>The app is not published yet, so today the hosted scan reads test mode only; for live data now, run the CLI yourself.</em> Once it is published: Stripe shows you what it may read: invoices, prices, billing meters and their usage totals, and subscriptions (to tell a free trial from a loss). All of them are <em>read</em> permissions, so Stripe itself refuses any write from it, whatever happens on our side. You can revoke it any time by uninstalling the app in your Stripe Dashboard.</li>
             <li><strong>What the hub keeps:</strong> only a refresh token, encrypted. Each scan exchanges it for an access token that expires within an hour and exists only in memory during the scan. If Stripe stops accepting the connection, the hub deletes it and tells you.</li>
             <li><strong>A pasted key is for test mode only:</strong> a restricted test key (<code>rk_test_</code>), to try it on test data. Pasted live keys are refused, because the hub cannot check what a pasted key may do, it never expires, and Stripe does not list it among your installed apps.</li>
             <li>Every scan sends GET requests only. Connecting, disconnecting and saving a key are recorded in the audit log.</li>
           </ul>
         </li>
         <li><strong>Separate organizations:</strong> every table holding an organization’s data has a row-level security policy in Postgres, so a query can only see the organization it runs for.</li>
-        <li><strong>Secrets it must keep are encrypted:</strong> Slack webhook URLs and hosted-scan Stripe credentials are stored with AES-256-GCM under a key held outside the database. A Stripe credential is also bound to its project, so a copy moved to another project’s row cannot be decrypted. API tokens, sign-in links and sessions are stored only as hashes.</li>
+        <li><strong>Secrets it must keep are encrypted:</strong> Slack webhook URLs and hosted-scan Stripe credentials are stored with AES-256-GCM under a key held outside the database. Each is also bound to its own row (a webhook to its channel, a Stripe credential to its project), so a copy moved to another row cannot be decrypted. API tokens, sign-in links and sessions are stored only as hashes.</li>
         <li><strong>Sign-in without passwords:</strong> email links, passkeys, Google or Microsoft, and single sign-on with your own identity provider (SAML or OIDC, with directory sync; an add-on, or included in quoted plans). Your organization can require passkeys or single sign-on, and sensitive actions ask you to confirm it is you first.</li>
         <li><strong>Logs</strong> hold IDs, routes, statuses and durations: no secrets, emails or report contents.</li>
         <li><strong>Retention and exit:</strong> reports are deleted after a retention period you set (30 days to 10 years; 400 days by default). Admins can export everything as JSON and delete the organization.</li>
@@ -147,8 +160,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

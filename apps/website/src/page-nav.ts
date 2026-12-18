@@ -20,7 +20,7 @@ export const DOCS_PAGES: NavLink[] = [
   { path: '/docs/', label: 'Start here' },
   { path: '/docs/reconcile/', label: 'Reconcile a billing period' },
   { path: '/docs/report/', label: 'Read the report' },
-  { path: '/docs/leakage-scenarios/', label: 'Revenue leakage scenarios' },
+  { path: '/docs/leakage-scenarios/', label: 'Billing error scenarios' },
   { path: '/docs/invoice-close/', label: 'Before the invoice closes' },
   { path: '/docs/testing/', label: 'Test your billing code' },
   { path: '/docs/rules/', label: 'Pricing and event rules' },

@@ -20,7 +20,7 @@ export function relyingParty(baseUrl: string): RelyingParty {
 }
 
 export type PasskeyPurpose = 'signin' | 'register' | 'confirm';
-/** approved_for: the organizations that approved it for their passkey rule (migration 038). */
+/** approved_for: the organizations that approved it for their passkey rule (migrations 038 and 045). */
 export interface PasskeyRow { id: string; name: string; created_at: Date; last_used_at: Date | null; backed_up: boolean; approved_for: string[] }
 
 export async function listPasskeys(db: Db, userId: string): Promise<PasskeyRow[]> {
@@ -153,17 +153,36 @@ export async function memberPasskey(db: Db, orgId: string, passkeyId: string): P
   return row ?? null;
 }
 
-/** Approves a passkey for this organization (inside db.tenant). False when it was approved here already. */
-export async function approvePasskey(tx: Tx, orgId: string, passkeyId: string, now: Date): Promise<boolean> {
-  return (await tx.query('insert into passkey_approvals (org_id, passkey_id, approved_at) values ($1, $2, $3) on conflict do nothing returning 1', [orgId, passkeyId, now])).length > 0;
+/**
+ * Approves a member's passkey for this organization (inside db.tenant), which answers any request for it. The approval
+ * is the membership's and ends with it (migration 045). False when it was approved here already, or they are no member.
+ */
+export async function approvePasskey(tx: Tx, orgId: string, userId: string, passkeyId: string, now: Date): Promise<boolean> {
+  const added = (await tx.query(`insert into passkey_approvals (org_id, user_id, passkey_id, approved_at)
+    select org_id, user_id, $3, $4 from memberships where org_id = $1 and user_id = $2 on conflict do nothing returning 1`, [orgId, userId, passkeyId, now])).length > 0;
+  await tx.query('delete from passkey_requests where passkey_id = $1', [passkeyId]);
+  return added;
 }
 
-export interface PendingPasskey { id: string; user_id: string; email: string; name: string; created_at: Date }
-/** Members' passkeys that do not count here yet: not approved by this organization. */
+/** The member asks this organization to approve their passkey (inside db.tenant). False when they had already. */
+export async function requestPasskeyApproval(tx: Tx, orgId: string, userId: string, passkeyId: string, now: Date): Promise<boolean> {
+  return (await tx.query('insert into passkey_requests (org_id, user_id, passkey_id, requested_at) values ($1, $2, $3, $4) on conflict do nothing returning 1', [orgId, userId, passkeyId, now])).length > 0;
+}
+
+/** Whether the member has asked this organization to approve the passkey (inside db.tenant). */
+export async function approvalRequested(tx: Tx, passkeyId: string): Promise<boolean> {
+  return (await tx.query('select 1 from passkey_requests where passkey_id = $1', [passkeyId])).length > 0;
+}
+
+export interface PendingPasskey { id: string; user_id: string; email: string; name: string; created_at: Date; requested_at: Date }
+/**
+ * Passkeys whose owners asked this organization to approve them, and only those: anyone can be added to an
+ * organization by email address without agreeing to it, so a member's other passkeys are not its admins' to see.
+ */
 export async function pendingPasskeys(db: Db, orgId: string): Promise<PendingPasskey[]> {
   return db.system((tx) => tx.query<PendingPasskey>(
-    `select p.id, p.user_id, u.email, p.name, p.created_at from passkeys p join users u on u.id = p.user_id
-     join memberships m on m.user_id = p.user_id and m.org_id = $1
-     where not exists (select 1 from passkey_approvals a where a.passkey_id = p.id and a.org_id = $1)
-     order by p.created_at desc limit 100`, [orgId]));
+    `select p.id, p.user_id, u.email, p.name, p.created_at, r.requested_at from passkey_requests r
+     join passkeys p on p.id = r.passkey_id and p.user_id = r.user_id join users u on u.id = p.user_id
+     where r.org_id = $1 and not exists (select 1 from passkey_approvals a where a.passkey_id = p.id and a.org_id = $1)
+     order by r.requested_at desc limit 100`, [orgId]));
 }

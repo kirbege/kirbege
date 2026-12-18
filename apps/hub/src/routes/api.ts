@@ -7,11 +7,12 @@ import { ingestReport, MAX_REPORT_BYTES, statusesForPeriod } from '../reports.js
 import { MAX_EVIDENCE_BYTES, parseEvidenceUpload, storeEvidence } from '../evidence.js';
 import { drillRowVerdict, getDrill, listDrills, MAX_DRILL_BYTES, storeDrill, type DrillRow } from '../drills.js';
 import { alertAfterIngest, recordFailure } from '../alerts.js';
-import { type DiscrepancyRow, type RunRow, causes, getDiscrepancy, getRun, listDiscrepancies, listRuns, overview, exposure, workflowOf } from '../queries.js';
+import type { QueuedAlerts } from '../notify.js';
+import { type DiscrepancyRow, type RunRow, causes, countedRecovered, getDiscrepancy, getRun, listDiscrepancies, listRuns, overview, exposure, workflowOf } from '../queries.js';
 import { causeInfo } from '@kirbege/core';
 import { causeTitle } from '../views/pages.js';
 import { clientAddress, TooManyRequests, type HubContext, type Env } from './shared.js';
-import { exactMinor } from '@kirbege/core';
+import { addMinor, exactMinor } from '@kirbege/core';
 import { errorText } from '../log.js';
 
 export function registerApiRoutes(h: HubContext): void {
@@ -58,13 +59,23 @@ export function registerApiRoutes(h: HubContext): void {
   app.post('/api/v1/reports', bodyLimit({ maxSize: MAX_REPORT_BYTES, onError: (c) => c.json({ error: 'Report is larger than 10 MB' }, 413) }), async (c) => {
     const auth = await writeAuth(c);
     const body = await c.req.text();
-    const result = await ingestReport(db, auth, body, { now: now(), ...(c.req.header('X-Kirbege-CLI') ? { cliVersion: c.req.header('X-Kirbege-CLI')! } : {}) });
-    const project = await db.tenant(auth.orgId, async (tx) => (await tx.query<Project & { currency: string; minor_unit_digits: number }>(
-      'select p.id, p.name, p.slug, r.currency, r.minor_unit_digits from projects p join runs r on r.project_id = p.id where p.id = $1 and r.id = $2', [auth.projectId, result.runId],
-    ))[0]!);
-    const runUrl = `${cfg.baseUrl}/o/${auth.orgId}/p/${project.slug}/runs/${result.runId}`;
-    const report = JSON.parse(body) as { period: { start: string; end: string } };
-    const alerted = await alertAfterIngest(notifier, cfg.baseUrl, auth.orgId, project, result, report.period);
+    // The alerts are queued in the ingest's transaction and sent once it has committed: stored with the run, or not at all.
+    const after = { slug: '', alerted: false, alerts: [] as QueuedAlerts[] };
+    const result = await ingestReport(db, auth, body, {
+      now: now(), ...(c.req.header('X-Kirbege-CLI') ? { cliVersion: c.req.header('X-Kirbege-CLI')! } : {}),
+      within: async (tx, r) => {
+        const project = (await tx.query<Project & { currency: string; minor_unit_digits: number }>(
+          'select p.id, p.name, p.slug, r.currency, r.minor_unit_digits from projects p join runs r on r.project_id = p.id where p.id = $1 and r.id = $2', [auth.projectId, r.runId],
+        ))[0]!;
+        const alerts = notifier.within(tx, auth.orgId);
+        after.slug = project.slug;
+        after.alerted = await alertAfterIngest(alerts, cfg.baseUrl, auth.orgId, project, r, r.period);
+        after.alerts.push(alerts);
+      },
+    });
+    for (const alerts of after.alerts) await alerts.deliver();
+    const { alerted } = after;
+    const runUrl = `${cfg.baseUrl}/o/${auth.orgId}/p/${after.slug}/runs/${result.runId}`;
     log.info('report ingested', { id: c.get('requestId'), org: auth.orgId, run: result.runId, duplicate: result.duplicate, new: result.newIds.length, alerted });
     return c.json({ runId: result.runId, url: runUrl, duplicate: result.duplicate, new: result.newIds.length, newConfirmed: result.newConfirmed.length, reopened: result.reopened.length, noLongerDetected: result.noLongerDetected, unusualUsage: result.anomalies.length, awaitingApproval: result.awaitingApproval }, result.duplicate ? 200 : 201);
   });
@@ -140,11 +151,19 @@ export function registerApiRoutes(h: HubContext): void {
     id: d.id, periodStart: new Date(d.period_start).toISOString(), periodEnd: new Date(d.period_end).toISOString(),
     customer: d.customer, dimension: d.dimension, category: d.category, cause: d.cause, group: d.group_id, confidence: d.confidence,
     severity: d.severity, title: d.title, expected: d.expected, actual: d.actual, measure: d.measure, units: d.units,
-    impactMinor: d.impact_minor === null ? null : exactMinor(d.impact_minor), currency: d.currency, direction: d.direction, method: d.method,
+    impactMinor: d.impact_minor === null ? null : exactMinor(d.impact_minor), currency: d.currency, minorUnitDigits: d.digits, direction: d.direction, method: d.method,
     evidence: d.evidence, firstDetectedAt: new Date(d.first_detected_at).toISOString(), lastSeenAt: new Date(d.last_seen_at).toISOString(),
     stillDetected: d.still_detected, status: d.status, workflow: workflowOf(d.status, d.resolution), note: d.status_note, resolution: d.resolution,
     recoveredMinor: d.recovered_minor === null ? null : exactMinor(d.recovered_minor),
     recoveredRef: d.recovered_ref ?? null,
+    // What to add up: nothing where another finding carries the amount, or the provider's document is missing.
+    countedRecoveredMinor: ((m) => (m === null ? null : exactMinor(m.toString())))(countedRecovered(d)),
+    // The finding that carries this one's amount (the same invoice lines, found by a scan and a reconciliation): leave
+    // this one out when adding amounts up. partCountedIn: that one carries part of this one's amount. countedMinor: what
+    // to add up, impactMinor less what is counted there.
+    countedIn: d.counted_in, partCountedIn: d.part_counted_in, countedMinor: d.amount_minor === null ? null : d.counted_in ? 0 : exactMinor(d.amount_minor),
+    // A finding about the same invoice line that says the opposite: settle which is right before billing either.
+    conflictsWith: d.conflicts_with,
     // A settling decision proposed and waiting for a second person; status and workflow are unchanged until then.
     awaitingApproval: d.pending ? workflowOf(d.pending.status, d.pending.resolution) : null,
     customerName: d.customer_name ?? null,
@@ -192,16 +211,17 @@ export function registerApiRoutes(h: HubContext): void {
     const f = filtersFrom(c);
     const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 500) || 500, 1), 5000);
     const { rows, digits } = await db.tenant(auth.orgId, async (tx) => ({ rows: await listDiscrepancies(tx, auth.projectId, f, limit), digits: (await overview(tx, auth.projectId)).minorUnitDigits }));
-    // minorUnitDigits: impactMinor and recoveredMinor are in minor units of the currency (2 for USD, 0 for JPY).
+    // minorUnitDigits: impactMinor and recoveredMinor are in minor units of the currency (2 for USD, 0 for JPY). Each
+    // finding carries its own; the one beside the list is the project's currency's.
     return c.json({ data: rows.map(apiFinding), minorUnitDigits: digits });
   });
 
   // Revenue at risk, as the dashboard shows it: confirmed and potential kept apart, and each recovery path.
   app.get('/api/v1/discrepancies/:id', async (c) => {
     const auth = await tokenAuth(c);
-    const found = await db.tenant(auth.orgId, async (tx) => ({ x: await getDiscrepancy(tx, auth.projectId, c.req.param('id')), digits: (await overview(tx, auth.projectId)).minorUnitDigits }));
+    const found = await db.tenant(auth.orgId, async (tx) => ({ x: await getDiscrepancy(tx, auth.projectId, c.req.param('id')), }));
     if (!found.x) throw new HubError('No such discrepancy', 404);
-    return c.json({ data: apiFinding(found.x.d), minorUnitDigits: found.digits });
+    return c.json({ data: apiFinding(found.x.d), minorUnitDigits: found.x.d.digits });
   });
 
   app.get('/api/v1/exposure', async (c) => {
@@ -213,10 +233,12 @@ export function registerApiRoutes(h: HubContext): void {
   app.get('/api/v1/causes', async (c) => {
     const auth = await tokenAuth(c);
     const rows = await db.tenant(auth.orgId, (tx) => causes(tx, auth.projectId, filtersFrom(c)));
-    return c.json({ data: rows.map((g) => ({
-      group: g.group_id, cause: g.cause, title: causeTitle(g), advice: causeInfo(g.cause).advice, findings: g.findings, customers: g.customers,
-      confirmedMinor: exactMinor(g.confirmed), potentialMinor: exactMinor(g.potential), investigateMinor: exactMinor(g.investigate),
-    })) });
+    // One entry for each currency a cause has findings in: its amounts are in that currency alone.
+    return c.json({ data: rows.flatMap((g) => g.amounts.map((a) => ({
+      group: g.group_id, cause: g.cause, title: causeTitle(g), advice: causeInfo(g.cause).advice, findings: a.findings, customers: g.customers, currency: a.currency, minorUnitDigits: a.digits,
+      confirmedMinor: addMinor(a.confirmed_under, -a.confirmed_over), potentialMinor: addMinor(a.potential_under, -a.potential_over), investigateMinor: a.investigate,
+      confirmedUnderMinor: a.confirmed_under, confirmedOverMinor: a.confirmed_over, potentialUnderMinor: a.potential_under, potentialOverMinor: a.potential_over,
+    }))) });
   });
 
   app.get('/api/v1/statuses', async (c) => {

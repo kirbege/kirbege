@@ -103,7 +103,7 @@ first paying customer, 10 P2 items for the first quarter, 11 P3 improvements.
 | Confirmed financial correctness defects | FIN-01, FIN-02, FIN-06/PROV-01, PROV-02 (High); FIN-03, FIN-04, FIN-05, FIN-07, FIN-10, PROV-03 (Medium); FIN-08, FIN-09, PROV-04 (Low) |
 | Confirmed data-integrity defects (hub) | ING-01, ING-02, ING-08 (Medium); ING-03, ING-05, ING-06, ING-09 (Low) |
 | Confirmed reliability defects | REL-01 (High); REL-02, STR-01/REL-03 (Medium); REL-04, REL-05 (Low) |
-| Potential issues needing investigation | FIN-P1 … FIN-P5, STR-03, PROV-05 |
+| Potential issues needing investigation | FIN-P1 (fixed 2026-12-15) … FIN-P5, STR-03, PROV-05 |
 | Architectural recommendations | TEN-01 (project-level RLS), TEN-02 (non-owner DB role), STR-02 (pin Stripe API version), STR-04 (pin connected account), APP-02/03 (API limits, token expiry) |
 | False alarms / held up under test | Cross-tenant access (9 attacks), read-only enforcement, OAuth state/CSRF, XSS, SQL injection, SSRF, magic-link reuse, >2^53 amounts, idempotent uploads, waterfall arithmetic, timezone/period boundaries, partly overlapping invoice lines (investigate only, as designed) |
 
@@ -139,5 +139,5 @@ Implemented after approval, with regression tests in the product suite. Full sui
 | ING-08 | Fixed | A Stripe scan retires its own findings whose line ended inside the scanned window | same |
 | APP-01 | Fixed | With `NODE_ENV=production` (the container image): refuses `HUB_DEV_EMAIL_TO_LOG` and a public http base URL; any console mailer logs a warning. Local tunnels without `NODE_ENV` still work | started the built hub with each configuration |
 | STR-01 / REL-03 | Fixed | Exchange outside any transaction (60 s lease, migration 033), 20 s timeout, new token stored at once, lease cleared on failure; an interrupted refresh is reported as that, not as a revocation | `apps/hub/test/stripe-connect.test.ts` |
-| Not done (P2/P3) | Open | REL-02 (slow re-ingest under the org lock), TEN-01/02, TEN-03, STR-02…07, APP-02…06, PROV-04/05, REL-04/05, ING-09, FIN-P1…P5 | — |
+| Not done (P2/P3) | Open | REL-02 (slow re-ingest under the org lock), TEN-01/02, TEN-03, STR-02…07, APP-02…06, PROV-04/05, REL-04/05, ING-09, FIN-P2…P5 (FIN-P1 fixed 2026-12-15) | — |
 | Website wording and provider labels | Changed | The home page calls the five adapters never run against their provider experimental; the trust page states the benchmark's limit and links to this review | — |

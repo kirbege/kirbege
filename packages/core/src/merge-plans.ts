@@ -5,9 +5,10 @@
  */
 import { isMap, parseDocument, type YAMLMap } from 'yaml';
 import { ConfigError } from './config.js';
+import { PROVIDER_IDS } from './provider-registry.js';
 
-const KEPT = ['rounding', 'minimumCharge', 'maxBillableUnits', 'stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'];
-const ORDER = ['currency', 'minorUnitDigits', 'rounding', 'baseFee', 'includedUnits', 'maxBillableUnits', 'minimumCharge', 'usage', 'stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'];
+const KEPT: string[] = ['rounding', 'minimumCharge', 'maxBillableUnits', ...PROVIDER_IDS];
+const ORDER: string[] = ['currency', 'minorUnitDigits', 'rounding', 'baseFee', 'includedUnits', 'maxBillableUnits', 'minimumCharge', 'usage', ...PROVIDER_IDS];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function mergePlans(text: string, sourceName: string, plans: Record<string, Record<string, unknown>>, source: string): { text: string; changes: string[] } {

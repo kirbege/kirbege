@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -44,19 +45,26 @@
       <!-- on-this-page -->
 
       <h2 id="available">Available now</h2>
-      <p>Published on npm and documented, with the tests and the accuracy benchmark that run on every change:</p>
+      <p>Documented, with tests and an accuracy benchmark that run on every change:</p>
       <ul>
         <li><strong>Billing tests:</strong> scenario files, provider meter rules, regression baselines, pricing drift, plan import from Stripe, Metronome and Lago, and the <a href="/docs/testing/">GitHub Action</a>.</li>
-        <li><strong>The recorder:</strong> a stand-in for Stripe or Metronome in your own test suite, with injected failures, and a production send log.</li>
-        <li><strong>Reconciliation:</strong> <code>scan</code> (Stripe, no configuration) and <code>assure</code> (any supported provider), with confidence levels, recovery deadlines and corrections packs.</li>
-        <li><strong>Provider migrations:</strong> <code>customers --from &lt;old&gt; --to &lt;new&gt;</code> and <code>migrate compare</code>.</li>
+        <li><strong>The recorder:</strong> a stand-in for Stripe (v1 and v2 meter events), Metronome, Lago, Orb, OpenMeter or Polar in your own test suite, with injected failures, and a production send log.</li>
+        <li><strong>The drill:</strong> <code>drill</code> runs your usage reporting through seven failures around the end of a billing period and compares what each one bills with a run where nothing failed.</li>
+        <li><strong>Reconciliation:</strong> <code>scan</code> (Stripe, no configuration) and <code>assure</code> (any supported provider), with confidence levels, recovery deadlines and corrections packs. The report file has a <a href="https://github.com/Kirbege/kirbege/blob/main/docs/report.schema.json">published schema</a>.
+          <ul>
+            <li><a href="/guides/find-over-billing/">Over-billing</a>, held to a higher bar than usage not billed.</li>
+            <li><a href="/guides/ai-token-billing/">AI token usage</a> priced by model, with a finding for a model that has no price.</li>
+            <li><a href="/docs/reconcile/#credits">Prepaid credit</a>, from a file or read from Stripe credit grants and Metronome contracts.</li>
+          </ul></li>
+        <li><strong>Provider migrations:</strong> <code>customers --from &lt;old&gt; --to &lt;new&gt;</code>, <code>migrate compare</code> for the invoices and <code>migrate drill</code> for the usage reporting.</li>
         <li><strong>The self-hosted hub</strong> and the read-only MCP server.</li>
+        <li><strong>The command line as a container</strong>, built from the repository. It is not on a registry yet.</li>
         <li><strong>Providers checked against their own test environments:</strong> Stripe (test mode), Metronome (sandbox), Lago (self-hosted, v1.57).</li>
       </ul>
 
       <h2 id="experimental">Experimental</h2>
       <ul>
-        <li><strong>Orb, OpenMeter, Polar, Chargebee and 3scale readers.</strong> Built from each provider’s published API specification, SDK or source, and not yet run against the provider. Check one against your own sandbox before relying on it; the <a href="/providers/">provider matrix</a> gives the basis of each fact.</li>
+        <li><strong>Orb, OpenMeter, Polar, Chargebee and 3scale readers.</strong> Built from each provider’s published API specification, SDK or source, and not yet run against the provider, so nothing found in what they read is confirmed: it is reported as potential. Check one against your own sandbox before relying on it; the <a href="/providers/">provider matrix</a> gives the basis of each fact.</li>
       </ul>
 
       <h2 id="early-access">In early access</h2>
@@ -70,7 +78,7 @@
         <li><strong>Stripe prorations of prices that are not metered</strong> (a base fee on a mid-cycle plan change). Prorations of metered prices are compared as usage, measured in Stripe test mode.</li>
         <li><strong>Metronome overrides and commits that cannot be modelled yet:</strong> overrides targeted by pricing groups or other specifiers, commit-rate overrides, tiered overrides on a tiered list price, quantity-based commits, and commitments counting spend across several products. Each leaves the customer’s price or balance unknown, and the report says so.</li>
         <li><strong>Tax and refunds</strong> are not compared. Stripe credit notes are shown, not compared.</li>
-        <li><strong>Prepaid commitments</strong> are not checked against a balance (prepaid credit balances are).</li>
+        <li><strong>The charge for usage in a Metronome custom pricing unit</strong> is not compared; its quantity is.</li>
         <li><strong>Tiers carried across meters or price periods:</strong> each part is priced on its own.</li>
       </ul>
 
@@ -98,8 +106,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

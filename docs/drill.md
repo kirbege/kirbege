@@ -1,4 +1,4 @@
-# The drill: your usage reporting through eight failures
+# The drill: your usage reporting through seven failures
 
 `kirbege drill` runs your usage reporting through a fixed set of failures placed around the end of a billing
 period, and compares what each one bills with a run where nothing failed. The recorder stands in for the provider:

@@ -3,7 +3,7 @@
 #                                  podman build -f apps/hub/Dockerfile -t kirbege-hub .
 
 # --- build: compile the hub and the workspace packages it uses ---
-FROM docker.io/library/node:24-bookworm-slim AS build
+FROM docker.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS build
 WORKDIR /src
 COPY . .
 RUN npm ci --ignore-scripts --no-audit --no-fund \
@@ -13,7 +13,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
  && find packages apps -mindepth 2 -maxdepth 2 -name package.json -exec cp --parents {} /manifests \;
 
 # --- runtime: production dependencies of the hub only, and the compiled output ---
-FROM docker.io/library/node:24-bookworm-slim
+FROM docker.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 # HUB_HOST=0.0.0.0 inside the container's own network namespace, so the published port reaches it; HUB_IN_CONTAINER=1
 # says so (config.ts). Who can reach the hub is decided where the port is published: compose.yaml publishes it on
 # 127.0.0.1 only; with `docker run`, publish it the same way and say so (-p 127.0.0.1:8787:8787 -e

@@ -4,7 +4,8 @@
  */
 import { bodyLimit } from 'hono/body-limit';
 import { hashSecret, newSecret, uuid } from '../crypto.js';
-import { CI_TOKEN_TTL_MS, CI_UNAVAILABLE_RETRY_S, CiTokenError, CiUnavailableError, DEFAULT_CI_ISSUERS, normalizeRef, normalizeRepository, ruleMatches, verifyCiToken, type CiIdentity, type CiProvider, type CiRule } from '../ci-identity.js';
+import { createHash } from 'node:crypto';
+import { CI_TOKEN_SKEW_S, CI_TOKEN_TTL_MS, CI_UNAVAILABLE_RETRY_S, CiTokenError, CiUnavailableError, DEFAULT_CI_ISSUERS, effectiveScope, normalizeRef, normalizeRepository, ruleMatches, verifyCiToken, type CiIdentity, type CiProvider, type CiRule } from '../ci-identity.js';
 import { audit, HubError } from '../orgs.js';
 import { clientAddress, TooManyRequests, type HubContext } from './shared.js';
 import { boundedFetch } from '@kirbege/core';
@@ -56,7 +57,7 @@ export function registerCiRoutes(h: HubContext): void {
     // gives, the oldest such rule first.
     const rules = (await db.system((tx) => tx.query<CiRule>(
       'select id, org_id, project_id, provider, issuer, repository, repository_id, owner_id, ref, environment, scope from ci_trust_rules where project_id = $1 and issuer = $2 and repository = $3 order by created_at, id',
-      [project, id.issuer, id.repository]))).filter((r) => ruleMatches(r, id));
+      [project, id.issuer, id.repository]))).filter((r) => ruleMatches(r, id)).map((r) => ({ ...r, scope: effectiveScope(r) }));
     // The same answer whether the project does not exist, has no rule for this repository, or has one for another
     // ref: nothing about any organization's projects or rules is told.
     const noRule = `No trust rule of that project lets ${id.repository} (${id.ref}${id.environment ? `, environment ${id.environment}` : ''}) upload. Check KIRBEGE_HUB_PROJECT, or add a rule in Settings → API access.`;
@@ -64,6 +65,12 @@ export function registerCiRoutes(h: HubContext): void {
     if (!rule) return refuse(noRule);
     const r = await limiters.apiRead.hit(`project:${rule.project_id}`, now());
     if (!r.allowed) throw new TooManyRequests(r.retryAfterS, 'Too many API requests for this project. Wait and try again.');
+    // One exchange per ID token: a token copied from a job's log or environment gets nothing a second time. Kept until
+    // the token can no longer be accepted (its exp, the allowed clock skew and a minute more), as a hash of its issuer
+    // and id (system role; purged daily).
+    const jtiHash = createHash('sha256').update(`${id.issuer}\u0000${id.jti}`).digest('hex');
+    const first = await db.system((tx) => tx.query('insert into ci_token_uses (jti_hash, expires_at) values ($1, to_timestamp($2)) on conflict do nothing returning 1', [jtiHash, id.exp + CI_TOKEN_SKEW_S + 60]));
+    if (first.length === 0) return refuse('This CI ID token was already exchanged: ask your CI for a new one in each job.');
 
     const secret = newSecret('kbk_');
     const expiresAt = new Date(now().getTime() + CI_TOKEN_TTL_MS);
@@ -110,6 +117,11 @@ export function registerCiRoutes(h: HubContext): void {
       throw new HubError('On GitHub, name the branch as well as the environment: a workflow on any branch can name an environment that has no protection rules, and the hub cannot tell whether it has them');
     }
     const scope = body.scope === 'read' ? 'read' : 'write';
+    if (scope === 'write' && effectiveScope({ provider, ref, environment, scope }) !== 'write') {
+      throw new HubError(provider === 'gitlab'
+        ? 'To let jobs upload, name a branch or tag (or a protected environment): with neither, any branch could upload. Leave both empty only for read-only access.'
+        : 'To let jobs upload, name a branch or tag: with none, any branch could upload, a pull request\'s included. Leave it empty only for read-only access.');
+    }
     const projectId = String(body.project ?? '');
     await db.tenant(a.m.orgId, async (tx) => {
       if ((await tx.query('select 1 from projects where id = $1', [projectId])).length === 0) throw new HubError('Unknown project', 404);

@@ -253,6 +253,34 @@ func TestPresetAndUnknownPreset(t *testing.T) {
 	}
 }
 
+func TestUnansweredWindow(t *testing.T) {
+	now := time.Now()
+	s := kirbege.Start(t, kirbege.WithFaults(kirbege.Faults{Unanswered: []kirbege.Window{{From: now.Add(-time.Minute), To: now.Add(time.Hour)}}}))
+	if err := report(s.URL(), "cus_a", "r1", 3, ""); err == nil {
+		t.Error("every answer in the window should be lost")
+	}
+	rs := s.AssertSent(t, 2, kirbege.Filter{Customer: "cus_a"})
+	if rs[0].Outcome != kirbege.Lost || rs[1].Outcome != kirbege.Lost {
+		t.Errorf("outcomes: %+v", rs)
+	}
+	s.AssertBilled(t, customer(3)) // the provider took the first, and kept the retry out as a repeat
+}
+
+func TestUnknownCustomers(t *testing.T) {
+	s := kirbege.Start(t, kirbege.WithFaults(kirbege.Faults{UnknownCustomers: []string{"cus_gone"}}))
+	if err := report(s.URL(), "cus_gone", "r1", 3, ""); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Errorf("a customer the provider does not know: %v", err)
+	}
+	if err := report(s.URL(), "cus_a", "r1", 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	rs := s.AssertSent(t, 1, kirbege.Filter{Customer: "cus_gone", Outcome: kirbege.Refused})
+	if rs[0].Status != 404 {
+		t.Errorf("status %d", rs[0].Status)
+	}
+	s.AssertSent(t, 1, kirbege.Filter{Customer: "cus_a", Outcome: kirbege.Recorded})
+}
+
 func TestSetClock(t *testing.T) {
 	s := kirbege.Start(t)
 	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)

@@ -123,13 +123,20 @@ export async function tick(db: Db, jobs: Job[], log: Logger, now: () => Date = (
   return ran;
 }
 
-/** Ticks every `everyMs` (default one minute) until stopped; a tick never overlaps the previous one. */
+/**
+ * Ticks every `everyMs` (default one minute) until stopped. Each job has its own tick: a job still running from an
+ * earlier tick is skipped, and the others are not held back by it. (They were run one after another in one tick, so
+ * a scan of a large Stripe account kept missed-run alerts and alert retries waiting until it was done.)
+ */
 export function startScheduler(db: Db, jobs: Job[], log: Logger, everyMs = 60_000): { stop: () => Promise<void> } {
-  let running: Promise<unknown> | null = null;
+  const running = new Map<string, Promise<unknown>>();
   let stopped = false;
   const go = () => {
-    if (stopped || running) return; // still busy with the last tick: skip this one
-    running = tick(db, jobs, log).catch(() => undefined).finally(() => { running = null; });
+    if (stopped) return;
+    for (const job of jobs) {
+      if (running.has(job.name)) continue; // still busy with its last run: skip it this time
+      running.set(job.name, tick(db, [job], log).catch(() => undefined).finally(() => { running.delete(job.name); }));
+    }
   };
   go();
   const timer = setInterval(go, everyMs);
@@ -138,7 +145,7 @@ export function startScheduler(db: Db, jobs: Job[], log: Logger, everyMs = 60_00
     stop: async () => {
       stopped = true;
       clearInterval(timer);
-      await running;
+      await Promise.all(running.values());
     },
   };
 }

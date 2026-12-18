@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
+import { citext } from '@electric-sql/pglite/contrib/citext';
 import { Decimal } from 'decimal.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ledgerSql, parseLedger, providerExportSql, type LedgerColumns, type LedgerRow } from '../../core/src/index.js';
@@ -47,7 +48,7 @@ function read(csv: string) {
 }
 
 beforeAll(async () => {
-  db = new PGlite();
+  db = new PGlite({ extensions: { citext } });
   await db.exec(`
     create table usage (request_id text, account_id text, tokens numeric, created_at timestamptz, internal boolean, model text, account_name text);
     insert into usage values
@@ -56,8 +57,8 @@ beforeAll(async () => {
       ('r1', 'acme', 100,   '2026-02-03T10:00:00Z', false, 'large', 'Acme Inc'),   -- and a third time
       ('r2', 'acme', 50.5,  '2026-02-05T08:00:00Z', false, 'large', 'Acme Inc'),
       ('r3', 'acme', 7,     '2026-02-06T08:00:00.250Z', false, 'small', 'Acme Inc'),
-      (null, 'acme', 3,     '2026-02-07T08:00:00Z', false, 'small', 'Acme Inc'),   -- no ID: two such rows are
-      (null, 'acme', 3,     '2026-02-07T08:00:00Z', false, 'small', 'Acme Inc'),   -- two events, not a repeat
+      (null, 'acme', 3,     '2026-02-07T08:00:00Z', false, 'small', 'Acme Inc'),   -- no ID: two such rows may be
+      (null, 'acme', 3,     '2026-02-07T08:00:00Z', false, 'small', 'Acme Inc'),   -- two events, or one exported twice
       ('',   'acme', 4,     '2026-02-07T09:00:00Z', false, 'small', 'Acme Inc'),   -- an empty ID is no ID either
       ('',   'acme', 4,     '2026-02-07T09:00:00Z', false, 'small', 'Acme Inc'),
       ('r4', 'bolt', 10,    '2026-02-08T08:00:00Z', true,  'large', 'Bolt'),       -- internal: not billable
@@ -87,21 +88,37 @@ describe('ledger sql --totals, run by Postgres', () => {
       { customer: 'dana', quantity: '12345678901234567.890123456', billable: true, model: 'large', name: 'Dana', count: 1, timestamp: '2026-02-11T08:00:00.000Z' },
       { customer: "O'Neil & co", quantity: '-0.002', billable: true, model: 'large', name: "O'Neil", count: 1, timestamp: '2026-02-10T08:00:00.000Z' },
     ]);
-    // r1 came three times: two repeats, 200 tokens. The rows without an ID and the internal ones are not repeats.
-    expect(totals.repeats).toEqual({ acme: { rows: 2, quantity: '0.2' } });
+    // r1 came three times: two repeats, 200 tokens. Two pairs of rows without an ID: 3 and 4 tokens. The internal ones are not counted.
+    expect(totals.repeats).toEqual({ acme: { rows: 4, quantity: '0.207' } });
     // One line per customer, model and billable flag left the database: 6 lines for 14 rows in the period, no IDs.
     expect(totalsCsv.trim().split('\n')).toHaveLength(7);
     expect(totalsCsv).not.toMatch(/r[1-9]/);
   });
 
-  it('without IDs in the mapping, sums the rows as they are and reports no repeats', async () => {
+  it('customers and IDs that differ only in case are told apart, whatever the column compares them as', async () => {
+    await db.exec(`create extension if not exists citext; create table mixed (request_id citext, account_id citext, tokens numeric, created_at timestamptz);
+      insert into mixed values ('r1', 'Acme', 5, '2026-02-03T10:00:00Z'), ('r1', 'acme', 7, '2026-02-04T10:00:00Z'), ('x', 'acme', 1, '2026-02-05T10:00:00Z'), ('X', 'acme', 1, '2026-02-05T10:00:00Z')`);
+    const cols = { customer: 'account_id', quantity: 'tokens', timestamp: 'created_at', id: 'request_id' };
+    const duplicates = new Map<string, { rows: number; quantity: Decimal }>();
+    const lines = parseLedger(await run(ledgerSql({ dialect: 'postgres', table: 'mixed', columns: cols, period, totals: true }).select), 'usage.csv', { columns: cols, compact: { period }, duplicates });
+    expect(lines.map((r) => [r.customer, r.quantity, r.count]).sort()).toEqual([['Acme', '5', 1], ['acme', '9', 3]]);
+    expect(duplicates.size).toBe(0);
+    // MySQL compares text that way by default. Run on MySQL 8.4, 2026-12-16: `Acme`, `acme`, `acme ` and `acmé` came out
+    // as one customer with one total before, and as four since.
+    const mysql = ledgerSql({ dialect: 'mysql', table: 'usage', columns: cols, period, extra: ['model'], totals: true, customers: ['acme'] }).select;
+    for (const [col, as] of [['account_id', 'c_customer'], ['request_id', 'c_id'], ['model', 'x0']]) expect(mysql).toContain(`cast(convert(u.${col} using utf8mb4) as binary) as ${as}`);
+    expect(mysql).toContain('convert(r.c_customer using utf8mb4) as account_id');
+    expect(mysql).toContain("convert(u.account_id using utf8mb4) collate utf8mb4_bin in ('acme')");
+  });
+
+  it('without IDs in the mapping, sums the rows as they are and counts those alike in customer, quantity and time', async () => {
     const { id: _id, ...noId } = columns;
     const csv = await run(ledgerSql({ dialect: 'postgres', table: 'usage', columns: noId, period, totals: true }).select);
-    expect(csv.split('\n')[0]).toBe('account_id,internal,tokens,created_at,account_name,kirbege_rows');
+    expect(csv.split('\n')[0]).toBe('account_id,internal,tokens,created_at,account_name,kirbege_rows,kirbege_first_time,kirbege_repeat_rows,kirbege_repeat_quantity');
     const duplicates = new Map<string, { rows: number; quantity: Decimal }>();
     const lines = parseLedger(csv, 'usage.csv', { columns: noId, compact: { period }, duplicates });
     expect(lines.find((r) => r.customer === 'acme')).toMatchObject({ quantity: '0.3715', count: 9 });
-    expect(duplicates.size).toBe(0);
+    expect(Object.fromEntries([...duplicates].map(([c, d]) => [c, [d.rows, d.quantity.toString()]]))).toEqual({ acme: [4, '0.207'] });
   });
 
   it('a customer with a row that has no quantity comes out without a total, and is refused as the row would be', async () => {
@@ -234,7 +251,7 @@ assure: { period: 2026-02, usage: { file: provider-usage.csv }, failOn: never }
     expect(fromTotals.code).toBe(fromRows.code);
     // The run found something to compare: acme and the customer the provider never counted.
     expect(a.discrepancies.map((d) => d.customer).sort()).toEqual(["O'Neil & co", 'acme']);
-    expect(a.warnings.join('\n')).toContain('2 ledger rows repeat another row exactly');
+    expect(a.warnings.join('\n')).toContain('4 ledger rows repeat another row exactly');
 
     // Only those two customers' rows leave the database for the detail.
     const detail = await cli(['ledger', 'export', '--table', 'usage', '-c', cfg, '-o', join(dir, 'detail.csv'), '--customers-from', join(dir, 'totals.json')]);
@@ -324,18 +341,24 @@ describe('ledger provider-sql: the provider\'s count from its warehouse export',
       create schema orb;
       create table orb.invoice_line_item_billing (customer_id text, invoice_id text, billable_metric_id text, timeframe_start timestamptz, timeframe_end timestamptz, quantity numeric, voided_at timestamptz);
       create table orb.customer (id text, external_customer_id text);
-      insert into orb.customer values ('orb_1', 'acme'), ('orb_2', 'bolt');
+      insert into orb.customer values ('orb_1', 'acme'), ('orb_2', 'bolt'), ('orb_3', 'cord'), ('orb_4', 'dune');
       insert into orb.invoice_line_item_billing values
         ('orb_1', 'in_1', 'bm_tokens', '2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z', 40, null),
         ('orb_1', 'in_1', 'bm_tokens', '2026-02-01T00:00:00Z', '2026-02-15T00:00:00Z', 1.5, null),
         ('orb_1', 'in_0', 'bm_tokens', '2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z', 40, '2026-03-02T00:00:00Z'), -- voided
         ('orb_1', 'in_1', 'bm_seats',  '2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z', 3, null),                    -- another metric
         ('orb_2', 'in_2', 'bm_tokens', '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z', 8, null),                    -- last month
-        ('orb_2', 'in_3', 'bm_tokens', '2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z', 9, null);
+        ('orb_2', 'in_3', 'bm_tokens', '2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z', 9, null),
+        ('orb_3', 'in_4', 'bm_tokens', '2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z', 600, null),                  -- two subscriptions,
+        ('orb_3', 'in_5', 'bm_tokens', '2026-02-10T00:00:00Z', '2026-03-10T00:00:00Z', 430, null),                  -- one across the edge
+        ('orb_4', 'in_6', 'bm_tokens', '2026-01-10T00:00:00Z', '2026-02-10T00:00:00Z', 50, null),                   -- and across the other
+        ('orb_4', 'in_7', 'bm_tokens', '2026-02-10T00:00:00Z', '2026-02-20T00:00:00Z', 5, null);
     `);
     const q = providerExportSql({ provider: 'orb', dialect: 'postgres', table: 'orb.invoice_line_item_billing', customerTable: 'orb.customer', meter: 'bm_tokens', period });
     expect(await usageOf(q.select)).toEqual({ acme: '41.5', bolt: '9' });
     expect(q.notes.join('\n')).toMatch(/not a count of events/);
+    // cord and dune have a line across the edge: no row, where their other lines alone would read as the whole count.
+    expect(q.notes.join('\n')).toMatch(/crosses the edge of the period is left out/);
     expect(await usageOf(providerExportSql({ provider: 'orb', dialect: 'postgres', table: 'orb.invoice_line_item_billing', meter: 'bm_tokens', period }).select)).toEqual({ orb_1: '41.5', orb_2: '9' });
     expect(() => providerExportSql({ provider: 'orb', dialect: 'postgres', meter: 'bm_tokens', period })).toThrow(/--table is not set.*does not give its name/);
   });

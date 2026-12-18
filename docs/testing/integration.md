@@ -95,6 +95,8 @@ expired backups) are not repeated here: `--with-browser` and `--with-drill` run 
   `customers`, `migrate`): they build the same clients, with the same `STRIPE_API_URL` and `METRONOME_API_URL`, but
   only `assure` is run here. Lago, OpenMeter, Polar and Chargebee take an address like Orb does; only Orb is exercised.
   The live checks (`npm run test:live`) read real sandboxes.
+- **Commands that read files only** (`costs`, `ledger check`, `migrate drill`): they contact nothing, so there is no
+  connection to test here; the tests in `packages/cli/test` run them whole.
 - **Scheduled jobs other than the retention purge**: the weekly digest, missing-run alerts and scheduled hosted
   scans run on timers (15 minutes to a week); their logic is covered by unit tests.
 - **Remote access that does start**: an https deployment behind a TLS proxy. The guard is tested; a working remote
@@ -138,7 +140,7 @@ Measured on the development laptop (12 cores, Docker 29), image layers cached:
 | Migrate the template once, copy it for three hubs | 0.4 |
 | Three hubs up and healthy | 6.5 |
 | Tests, quick subset (1 file, 5 tests) | 2.7 |
-| Tests, full suite (13 files, 94 tests, in parallel; the CLI file is the longest at 12 s) | 14.7 |
+| Tests, full suite (13 files, 94 tests when timed, 97 since, in parallel; the CLI file is the longest at 12 s) | 14.7 |
 | Teardown | 1 |
 | **Total, quick / full** (image cached) | **17 / 29** |
 | `--with-drill` (6 tests) / `--with-browser` (14 tests) | +13 / +21 |

@@ -235,8 +235,11 @@ describe('reports: upload, history, statuses and alerts', () => {
     const list = await owner.get(`${org.base}/discrepancies?active=1`);
     const ids = [...list.text.matchAll(/discrepancies\/(disc_[0-9a-f]{16})"/g)].map((m) => m[1]!);
     expect(ids).toHaveLength(4);
+    // Over-billing is credited: billing more does not settle it, and is refused.
+    const over = new Set((await db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from discrepancies where amount_minor < 0'))).map((d) => d.id));
+    expect(over.size).toBeGreaterThan(0);
     for (const id of ids) {
-      const { res } = await owner.post(`${org.base}/discrepancies/${id}/status`, { status: 'resolved', resolution: 'invoiced', note: 'credited in February', reference: 'in_1QxFeb' });
+      const { res } = await owner.post(`${org.base}/discrepancies/${id}/status`, { status: 'resolved', resolution: over.has(id) ? 'credited' : 'invoiced', note: 'credited in February', reference: 'in_1QxFeb' });
       expect(res.status).toBe(303);
     }
     const r = await assure(token, ['--fail-on', 'investigate']);
@@ -338,6 +341,9 @@ describe('upload API', () => {
       [{ ledgerUsage: 'lots' }, 'ledgerUsage'], [{ ledgerUsage: 12 }, 'ledgerUsage'], [{ billedUsage: 'NaN' }, 'billedUsage'], [{ invoicedUsage: 'Infinity' }, 'invoicedUsage'],
       [{ expectedChargeMinor: '100' }, 'expectedChargeMinor'], [{ expectedChargeMinor: 10.5 }, 'expectedChargeMinor'], [{ expectedChargeMinor: 2 ** 53 }, 'expectedChargeMinor'],
       [{ invoicedTotalMinor: 'abc' }, 'invoicedTotalMinor'], [{ customer: 7 }, 'customer'], [{ dimension: { key: 'region' } }, 'dimension'],
+      // A few characters that stand for hundreds of millions of digits: writing one out would take the hub's memory.
+      [{ ledgerUsage: '1e900000000' }, 'ledgerUsage'], [{ billedUsage: '-1e900000000' }, 'billedUsage'], [{ invoicedUsage: '1e-900000000' }, 'invoicedUsage'],
+      [{ ledgerUsage: '0x1p900000000' }, 'ledgerUsage'], [{ ledgerUsage: '1e101' }, 'ledgerUsage'], [{ ledgerUsage: '1e-101' }, 'ledgerUsage'],
     ] as [Record<string, unknown>, string][]) {
       const res = await post(withCustomer(patch));
       expect(res.status, JSON.stringify(patch)).toBe(400);
@@ -347,6 +353,10 @@ describe('upload API', () => {
     // What the CLI writes passes as it is, fields the hub does not know are kept, and a quantity may be a fraction or an exponent.
     expect(parseReport(JSON.stringify(good)).customers).toEqual(good.customers);
     expect(parseReport(withCustomer({ ledgerUsage: '1e-7', billedUsage: '0.25', note: { from: 'a newer CLI' } })).customers[0]).toMatchObject({ ledgerUsage: '1e-7', billedUsage: '0.25', note: { from: 'a newer CLI' } });
+    // The engine writes 10^21 and more as an exponent, and any number written out in full within the field's 100 characters is taken.
+    for (const v of ['1.5e+21', '-2.25e-30', '1e100', '1e-100', '9'.repeat(100), `0.${'0'.repeat(97)}1`, '0']) {
+      expect(parseReport(withCustomer({ ledgerUsage: v })).customers[0]!.ledgerUsage).toBe(v);
+    }
   });
 
   it('a token reads only its own project\'s statuses', async () => {

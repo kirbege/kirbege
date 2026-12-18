@@ -5,7 +5,7 @@ import type { TrendRow } from '../queries.js';
 import { money } from '../money.js';
 import type { Overview, RunRow } from '../queries.js';
 import { categoryLabel, DELIVERY_PERCENTILE_MIN, deliverySummary, type Exposure } from '@kirbege/core';
-import { when, period, exposure, amountIn, csrfField, PATHS, until, COVERAGE_MARK, PROVIDER, secs, SOURCE_LABEL } from './parts.js';
+import { countWords, when, otherCurrenciesNote, period, exposure, amountIn, csrfField, PATHS, until, COVERAGE_MARK, PROVIDER, secs, SOURCE_LABEL } from './parts.js';
 
 
 /**
@@ -55,7 +55,7 @@ ${outcomesSection(base, e, m)}
 <details class="defs"><summary>How these numbers are counted</summary>
 <ul>
   <li><b>Confirmed</b> issues are proven by your data: an event no request carried, a total the provider itself reports, an invoice that disagrees with your plan. Only they count as confirmed money.</li>
-  <li><b>Potential</b> issues rest on Kirbege's model of the provider's rules or a heuristic match. They are shown beside the confirmed amount and never added to it. Differences to investigate are shown with their size, in a box of their own, and are part of neither amount.</li>
+  <li><b>Potential</b> issues rest on Kirbege's model of the provider's rules or a heuristic match, or something a confirmed amount needs is not known (the issue's evidence says what). They are shown beside the confirmed amount and never added to it. Differences to investigate are shown with their size, in a box of their own, and are part of neither amount.</li>
   <li>Each issue is counted once, however many reconciliations report it, and each sits on exactly one recovery path. Amounts are priced at the margin, so a customer's issues add up to their difference exactly.</li>
   <li>A deadline comes from the provider's rules: when the invoice closes, and the provider's age and cancellation limits. Past it, the issue moves to billing by hand or a credit.</li>
   <li><b>Outcomes</b> are what people recorded when settling issues. Prevented, billed after and credited are the amounts entered as actually recovered; written off counts the impact of confirmed issues only.</li>
@@ -67,14 +67,15 @@ ${outcomesSection(base, e, m)}
 function outcomesSection(base: string, e: Exposure, m: (minor: number) => string): Raw {
   const o = e.outcomes;
   if (!o) return html``;
-  const settled = o.prevented.count + o.billedAfter.count + o.credited.count + o.writtenOff.count + o.falsePositive + o.ignored;
+  const settled = o.prevented.count + o.overPrevented.count + o.billedAfter.count + o.credited.count + o.writtenOff.count + o.falsePositive + o.ignored;
   if (settled === 0) return html``;
   const n = (k: number) => `${k} ${k === 1 ? 'issue' : 'issues'}`;
   const tile = (resolution: string, label: string, x: { minor: number; count: number }, note: string, cls = '') => html`<a class="path${x.count ? '' : ' empty'}" href="${base}/discrepancies?resolution=${resolution}">
   <span class="label">${label}</span><strong class="${cls}">${m(x.minor)}</strong><small>${n(x.count)} · ${note}</small></a>`;
   return html`<h2>Outcomes</h2>
 <div class="paths">
-  ${tile('usage_corrected', 'Prevented', o.prevented, 'fixed in the provider before the invoice', 'ok-text')}
+  ${tile('usage_corrected', 'Prevented', o.prevented, 'usage not billed, fixed in the provider before the invoice', 'ok-text')}
+  ${o.overPrevented.count ? tile('usage_corrected', 'Over-billing stopped', o.overPrevented, 'fixed in the provider before the invoice; not revenue recovered') : ''}
   ${tile('invoiced', 'Billed after the invoice', o.billedAfter, 'invoice items, one-off charges', 'ok-text')}
   ${tile('credited', 'Credited back', o.credited, 'over-billing returned')}
   ${tile('written_off', 'Written off', o.writtenOff, 'confirmed issues\' impact')}
@@ -112,7 +113,7 @@ function closeTimeline(r: RunRow, now: Date): Raw {
   <li><span class="label">${predicted ? 'Predicted for' : 'Counted by'} ${P}</span><strong>${r.summary.billedUnits ?? '—'}</strong><small>${counted === 'checked' ? 'units billed, from the provider\'s totals' : predicted ? 'units billed, predicted from what was sent: not read from the provider' : 'units billed'}</small></li>
   <li class="${closed ? 'done' : 'urgent'}"><span class="label">Invoice finalized</span><strong>${when(c.closesAt)}</strong><small>${closed ? 'closed: what is still wrong is billed or credited by hand' : `${until(c.closesAt, now)}; grace ${secs(c.graceSeconds)} after the period`}</small></li>
 </ol>
-${!closed && (c.fixable.length || c.notYetSent.events) ? html`<p>${c.fixable.length ? `${c.fixable.length} issue${c.fixable.length === 1 ? '' : 's'} can still be fixed the normal way${c.fixableUnderMinor ? ` (${money(c.fixableUnderMinor, r.minor_unit_digits, r.currency)} not billed, confirmed)` : ''}. ` : ''}${c.notYetSent.events ? `${c.notYetSent.events} event${c.notYetSent.events === 1 ? ' is' : 's are'} not in the send log yet and may still be on ${c.notYetSent.events === 1 ? 'its' : 'their'} way.` : ''}</p>` : ''}
+${!closed && (c.fixable.length || c.notYetSent.events) ? html`<p>${c.fixable.length ? `${c.fixable.length} issue${c.fixable.length === 1 ? '' : 's'} can still be fixed the normal way${fixableMoney(r)}. ` : ''}${c.notYetSent.events ? `${c.notYetSent.events} event${c.notYetSent.events === 1 ? ' is' : 's are'} not in the send log yet and may still be on ${c.notYetSent.events === 1 ? 'its' : 'their'} way.` : ''}</p>` : ''}
 </section>`;
 }
 
@@ -131,6 +132,7 @@ export function reportsPage(base: string, o: Overview, extra: { exposure: Exposu
   <a class="btn ghost" href="${base}/close">Month-end close</a>
   ${extra.auditHref ? html`<a class="btn ghost" href="${extra.auditHref}">Audit log</a>` : ''}
 </div>
+${otherCurrenciesNote(o.others)}
 ${extra.exposure ? riskSection(base, extra.exposure, d, extra.now) : ''}
 ${trendChart(extra.trend, d, c)}
 ${closeTimeline(o.lastRun, extra.now)}
@@ -190,6 +192,13 @@ ${review!.back ? html`<input type="hidden" name="back" value="${review!.back}">`
 <p class="muted">Recorded usage, against each customer's usual: the median of up to six earlier periods${rows[0]?.baseline_periods ? ` (here ${rows[0].baseline_periods})` : ''}. A real change, or usage no longer recorded (or recorded twice): your records and the provider can agree while both are wrong. Mark each one a problem or expected, so the next person knows; the thresholds are in Settings.</p>`;
 }
 
+/** " (50.00 USD not billed and 500.00 USD over-billed, confirmed)": what can still be put right before the close, each way apart. */
+function fixableMoney(r: RunRow): string {
+  const c = r.close!;
+  const parts = [c.fixableUnderMinor ? `${money(c.fixableUnderMinor, r.minor_unit_digits, r.currency)} not billed` : '', c.fixableOverMinor ? `${money(c.fixableOverMinor, r.minor_unit_digits, r.currency)} over-billed` : ''].filter(Boolean);
+  return parts.length ? ` (${parts.join(' and ')}, confirmed)` : '';
+}
+
 /** The reconciliation's close window: when the invoice closes, what could be fixed before it, how fast events arrived. */
 function closeSection(r: RunRow): Raw {
   const c = r.close;
@@ -198,7 +207,7 @@ function closeSection(r: RunRow): Raw {
   const d = r.minor_unit_digits;
   return html`<h2>Invoice close</h2>
 <p>${c.state === 'closed' ? `${P} had closed this period's invoice (${when(c.closesAt)}) when this reconciliation was made: corrections are by hand.` : `${P} closes this period's invoice at ${when(c.closesAt)}.`}
-${c.state !== 'closed' ? (c.fixable.length ? ` ${c.fixable.length} issue${c.fixable.length === 1 ? '' : 's'} could be fixed the normal way before then${c.fixableUnderMinor ? ` (${money(c.fixableUnderMinor, d, r.currency)} not billed, confirmed)` : ''}.` : ' Nothing needed fixing before then.') : ''}
+${c.state !== 'closed' ? (c.fixable.length ? ` ${c.fixable.length} issue${c.fixable.length === 1 ? '' : 's'} could be fixed the normal way before then${fixableMoney(r)}.` : ' Nothing needed fixing before then.') : ''}
 ${c.notYetSent.events ? ` ${c.notYetSent.events} event${c.notYetSent.events === 1 ? ' was' : 's were'} not in the send log yet.` : ''}</p>
 ${c.state !== 'closed' && c.fixable.length ? html`<table><thead><tr><th>By</th><th>Customer</th><th>Do</th><th class="num">Amount</th></tr></thead><tbody>
 ${c.fixable.slice(0, 50).map((f) => html`<tr><td>${when(f.deadline)}</td><td>${f.customer}</td><td>${f.action === 'cancel' ? 'Cancel the duplicate' : 'Send the usage'}${f.confidence === 'potential' ? ' (potential)' : ''}</td><td class="num">${exposure(f.amountMinor, d, r.currency)}</td></tr>`)}
@@ -213,7 +222,7 @@ export function closeBanner(base: string, r: RunRow, now: Date): Raw {
   if (!c || c.state === 'closed' || Date.parse(c.closesAt) <= now.getTime() || c.fixable.length === 0) return html``;
   const P = PROVIDER[c.provider ?? ''] ?? 'The provider';
   return html`<div class="flash banner warn"><span><strong>${P} closes the invoice for ${period(r.period_start, r.period_end)} at ${when(c.closesAt)}.</strong>
-${c.fixable.length} issue${c.fixable.length === 1 ? '' : 's'}${c.fixableUnderMinor ? ` (${money(c.fixableUnderMinor, r.minor_unit_digits, r.currency)} not billed, confirmed)` : ''} can still be fixed the normal way until then, as of the reconciliation at ${when(r.generated_at)}.
+${c.fixable.length} issue${c.fixable.length === 1 ? '' : 's'}${fixableMoney(r)} can still be fixed the normal way until then, as of the reconciliation at ${when(r.generated_at)}.
 <a href="${base}/runs/${r.id}">See what to send</a></span></div>`;
 }
 
@@ -227,11 +236,11 @@ export function runPage(base: string, r: RunRow & { warnings: string[]; not_chec
   <dt>Generated</dt><dd>${when(r.generated_at)}${r.cli_version ? ` · CLI ${r.cli_version}` : ''}</dd>
   <dt>Plan</dt><dd>${r.plan}</dd>
   ${Object.entries(r.sources).map(([k, v]) => html`<dt>${SOURCE_LABEL[k] ?? k}</dt><dd>${v}</dd>`)}
-  <dt>Usage compared</dt><dd>${s.ledgerRecords} records in your usage records, ${s.ledgerUnits} units${s.billedUnits === null ? '' : html`; ${s.billedUnits} units counted by the provider`}</dd>
+  <dt>Usage compared</dt><dd>${s.ledgerRecords} records in your usage records, ${s.ledgerUnits} units${s.billedUnits === null ? '' : html`; ${s.billedUnits} units ${countWords((r as RunRow & { customers?: { billedSource?: string | null }[] }).customers)}`}</dd>
   <dt>Issues</dt><dd>${s.discrepancies}, ${r.new_count} new</dd>
   <dt>Confirmed</dt><dd>${confirmed[0] ? html`${confirmed[0]} not billed` : ''}${confirmed[0] && confirmed[1] ? ' · ' : ''}${confirmed[1] ? html`${confirmed[1]} over-billed` : ''}${!confirmed[0] && !confirmed[1] ? html`<span class="muted">no money</span>` : ''}</dd>
 </dl>
-<p><a href="${base}/discrepancies?period=${encodeURIComponent(`${new Date(r.period_start).toISOString()}/${new Date(r.period_end).toISOString()}`)}">Issues for this period</a></p>
+<p>${r.plan === 'stripe scan' ? html`A scan reads a window of time, and each issue it found keeps its own billing period. <a href="${base}/discrepancies?active=1">See open issues</a>` : html`<a href="${base}/discrepancies?period=${encodeURIComponent(`${new Date(r.period_start).toISOString()}/${new Date(r.period_end).toISOString()}`)}">Issues for this period</a>`}</p>
 ${closeSection(r)}
 ${anomalies.length ? html`<h2>Unusual usage</h2>${anomaliesTable(anomalies, review ? { base, csrf: review.csrf, back: `runs/${r.id}` } : undefined)}` : ''}
 ${r.warnings.length ? html`<h2>Warnings</h2><ul>${r.warnings.map((w) => html`<li>${w}</li>`)}</ul>` : ''}

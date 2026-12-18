@@ -6,8 +6,10 @@ branding:
   color: green
 inputs:
   config:
-    description: Path to the scenario file (YAML or JSON), relative to working-directory.
-    default: billing-tests.yml
+    description: >-
+      Path to the scenario file (YAML or JSON), relative to working-directory. Unset, it is billing-tests.yml, which a
+      workflow with `drill-result` may leave out; a file named here must exist.
+    default: ''
   baseline:
     description: Path to a baseline JSON file. When set, any change in invoice totals or usage beyond the tolerance fails the check.
     default: ''

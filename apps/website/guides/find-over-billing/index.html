@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Find over-billing before the invoice closes · Kirbege</title>
+  <meta name="description" content="How usage-based customers get billed for more than they used, what proves it, and how to fix it before the invoice closes. A worked example with six customers.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Understand the findings</span></nav>
+      <h1>Find over-billing before the invoice closes</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>9 minute read</span></div>
+
+      <p class="lede">A customer billed for more than they used usually tells you after the invoice, with a screenshot. This guide shows how to see it first: the ways it happens, what counts as proof, a worked example to run, and what can still be fixed before the invoice closes. Kirbege reports what your data shows. It does not stop a charge, and what a customer owes stays your decision.</p>
+      <!-- on-this-page -->
+
+      <h2 id="how">How a customer gets billed too much</h2>
+      <p>Each of these produces no error. Your app, the billing provider and the invoice each look right on their own.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>What happened</th><th>Why nothing stopped it</th></tr></thead>
+        <tbody>
+          <tr><td>A retry went out under a new identifier</td><td>The provider deduplicates on the identifier. Two identifiers are two events.</td></tr>
+          <tr><td>A batch or a dead-letter queue ran again later</td><td>The identifiers were the same, but the provider no longer held them. Stripe enforces a meter event’s identifier as unique within a rolling 24 hours.</td></tr>
+          <tr><td>A failed job, internal traffic or a test was sent as usage</td><td>The provider cannot know which of your events you did not mean to bill.</td></tr>
+          <tr><td>An event was sent with a larger quantity than you recorded</td><td>A unit conversion, or a counter sent as a total. The provider counts what it is sent.</td></tr>
+          <tr><td>The price at the provider is above the plan you sell</td><td>An edit in the dashboard, a stale price, a missing allowance.</td></tr>
+          <tr><td>Two invoices cover the same period</td><td>A subscription created twice, or an invoice issued again by hand.</td></tr>
+          <tr><td>Usage reached the provider another way</td><td>A second service, a script or a manual entry that your records do not hold.</td></tr>
+        </tbody>
+      </table></div>
+      <p>The provider’s dashboard shows what it counted. It cannot tell a real event from one it was sent twice. Only a comparison with your own records can, and that is what <code>kirbege assure</code> does.</p>
+
+      <h2 id="example">Run the example</h2>
+      <p>The repository has one month of token usage for six customers at 10 USD per million tokens. Five are billed too much, each in a different way, and one was never billed for part of its usage.</p>
+<pre class="code"><span class="c">$ git clone https://github.com/Kirbege/kirbege &amp;&amp; cd kirbege/examples/over-billing</span>
+<span class="c">$ npx kirbege assure</span>
+8 discrepancies: 6 confirmed, 2 potential, 0 to investigate.
+  Confirmed, over-billed    35.00 USD
+  Confirmed, not billed     3.00 USD
+  Potential, over-billed    18.00 USD (not confirmed: each finding says what it rests on)
+
+Over-billed: 35.00 USD confirmed, and 18.00 USD potential (not confirmed, not added in).
+Not billed: 3.00 USD confirmed.
+
+<span class="f">[high] Confirmed · Counted twice · cus_atlas · over-billed 12.00 USD</span>
+  Event a1 was counted 2 times for 1 ledger event (resent after the
+  provider's duplicate window)
+  - ledger a1: cus_atlas: 1200000 at 2026-03-03T09:00:00Z
+  - submitted recording.jsonl #13: counted AGAIN: identifier "a1" repeats
+    event a1 but arrived after the 24h dedupe window
+  - provider_total provider-usage.csv: the provider counted 5000000 for
+    cus_atlas, 2500000 tokens more than the ledger and the other findings
+    account for, which covers this event
+  → How to recover: Credit 12.00 USD to cus_atlas (a credit note or a
+    balance adjustment).
+
+<span class="f">[medium] Potential · Billed, not in your records · cus_dune · over-billed 15.00 USD</span>
+  The provider counted 1500000 tokens more than the ledger for cus_dune,
+  beyond what the event-by-event findings explain
+  - model assumption: potential, not confirmed: it is an over-charge only
+    if your records hold all of cus_dune's billable usage for the period
+    (no second sender, no rows filtered out, nothing cut at the period's
+    edges)
+  → How to recover: Find the usage Stripe counted that your records lack
+    before crediting anyone: compare the two by day, and by event where
+    you have the identifiers. [...]</pre>
+      <p class="muted">The example’s output, shortened. Customers and amounts are synthetic.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Customer</th><th>What was planted</th><th>Finding</th><th>Amount</th></tr></thead>
+        <tbody>
+          <tr><td>cus_atlas</td><td>A batch job ran again two days later and sent three events under the same identifiers</td><td>Confirmed, counted twice (three findings)</td><td>25.00 USD</td></tr>
+          <tr><td>cus_birch</td><td>A failed job your records mark as not billable was sent and counted</td><td>Confirmed, billed and marked not billable</td><td>4.00 USD</td></tr>
+          <tr><td>cus_cedar</td><td>The invoice charges 12 USD per million tokens; the plan says 10</td><td>Confirmed, wrong price</td><td>6.00 USD</td></tr>
+          <tr><td>cus_dune</td><td>The provider counted 1,500,000 tokens that neither your records nor your send log hold</td><td>Potential, billed and not in your records</td><td>15.00 USD</td></tr>
+          <tr><td>cus_elm</td><td>A retry went out under a new identifier</td><td>Potential, counted twice</td><td>3.00 USD</td></tr>
+          <tr><td>cus_fir</td><td>One event was never sent</td><td>Confirmed, missing usage (not billed)</td><td>3.00 USD</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="proof">What counts as proof</h2>
+      <p>A row in your records is evidence that usage happened. A row your records lack is weak evidence that it did not: an export can be filtered, cut at the edges of the period, or fed by a second sender. Acting on a wrong over-billing finding means crediting a customer money they owed. So Kirbege calls an over-charge <b>confirmed</b> only when your own data proves it without assuming the export is complete.</p>
+      <ul>
+        <li><strong>cus_atlas is confirmed.</strong> Your records hold the event once, the send log shows it sent twice under one identifier, and the provider’s own count is above your records by those tokens. One identifier counted twice cannot be two different events.</li>
+        <li><strong>cus_birch is confirmed.</strong> Your records say the event is not billable, the send log shows it sent, and the provider’s count holds it.</li>
+        <li><strong>cus_cedar is confirmed.</strong> The quantity is right and the price is not the plan’s. Nothing about usage is assumed.</li>
+        <li><strong>cus_dune is potential.</strong> The provider counted more than your records and nothing says which event it was. That is an over-charge if your records are complete, and a gap in your export if they are not. The advice is to find the usage before crediting anyone.</li>
+        <li><strong>cus_elm is potential.</strong> Two sends with the same customer, quantity and time under two identifiers are most likely one event retried. They can also be two real requests.</li>
+      </ul>
+      <p>These invoices come from a file that says nothing was given back on them since. On an invoice read straight from Stripe or another provider, an over-charge is <b>potential</b> and never confirmed: the money may be back already in a way that is not read, such as a balance credit or a dispute the customer won. The finding has the same amount and evidence, and says to look for that before crediting anyone.</p>
+      <p>The provider’s count tests the send log both ways. A send log records what your app sent and what the provider answered; whether an event was counted is still a prediction. When the provider’s count shows no excess for a customer, a repeat the send log reads as counted is withdrawn with a warning, because the provider did not count it or it was cancelled since. The count has to show an excess or a shortfall on its own: a repeat and an event missing from the send log, for the same customer, can cancel out in a count that equals your records, and then neither is confirmed.</p>
+      <p>One more case is reported to investigate, with no amount claimed: when at least three customers, and most of those compared, are billed at one ratio of their records, the two sides are counting different things (a unit, a multiplier, a filter). <a href="/docs/report/#over-billing">What each class rests on, by direction</a>.</p>
+
+      <h2 id="inputs">What each input lets it prove</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>You give it</th><th>What it can say about over-billing</th></tr></thead>
+        <tbody>
+          <tr><td>Your usage export and the provider’s count</td><td>Each customer counted above your records, with both numbers: potential. It adds a lead where the totals hold one, such as a count exactly twice the recorded total, or an excess the size of the usage you mark as not billable.</td></tr>
+          <tr><td>And a send log (<a href="/guides/production-send-log/">two lines in production</a>, or <code>kirbege record</code> in tests)</td><td>Which event: a repeat under the same identifier and a not-billable event that was sent are named, and stay potential until the invoices show what was charged. A retry under a new identifier is named, and stays potential.</td></tr>
+          <tr><td>And the invoices</td><td>A price above the plan, an invoice quantity above the provider’s own count, and the events the send log names: confirmed when the invoices come from a file that states <code>creditNotesMinor</code> on every invoice (0 when nothing was credited); potential when they are read from a provider. A second invoice for the period: potential.</td></tr>
+        </tbody>
+      </table></div>
+      <p>The example folder has <code>totals-only.yml</code>, the same month with no send log. Run <code>npx kirbege assure -c totals-only.yml</code>: every count above your records is potential (47.00 USD across four customers), and only the price on one invoice is still confirmed.</p>
+
+      <h2 id="fix">Fix it before the invoice closes</h2>
+      <p>What a fix costs depends on when you find it. The report says which of these is still open for each finding, with its deadline. Kirbege sends nothing: <code>--corrections corrections/</code> writes the files for you to review and send.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>When</th><th>The fix</th><th>Limits</th></tr></thead>
+        <tbody>
+          <tr><td>Within 24 hours of the send (Stripe)</td><td>Cancel the meter event</td><td>Stripe cancels a meter event only within 24 hours of receiving it. A run once a day misses that window for most events, so run more often where it matters.</td></tr>
+          <tr><td>Before the invoice is finalized</td><td>Send an event with the same quantity and the sign reversed, under a new identifier, dated in the period</td><td>Only on a meter that adds events up, at a provider whose meter accepts a negative quantity. The advice names it only then. It is wrong for a meter that keeps the last or the largest value, and Stripe bills a period whose total is below zero as zero.</td></tr>
+          <tr><td>After the invoice</td><td>A credit note or a balance adjustment</td><td>The customer has already seen the charge.</td></tr>
+        </tbody>
+      </table></div>
+      <p>Stripe finalizes an invoice one hour after the period ends by default, and up to 72 hours if you set it. The report states the time for your provider and how long is left. <a href="/docs/invoice-close/">How the invoice close works</a>.</p>
+
+      <h2 id="schedule">Run it on a schedule</h2>
+<pre class="code"><span class="c"># every hour, on the period whose invoice closes next</span>
+npx kirbege assure --period closing</pre>
+      <p>The command exits with 1 while an open finding is confirmed or potential, so a scheduled job turns red on potential over-billing too. Use <code>--fail-on confirmed</code> to fail only on what is proven (over-billing read from a provider never is, and nothing from a provider whose reader <a href="/guides/other-providers/#know">has not been run for real</a> is), or <code>--fail-on investigate</code> to fail on everything. <a href="/guides/run-it-every-day/">Run it every day</a> has the job for GitHub Actions, GitLab CI and cron.</p>
+      <p>When a customer does ask, <code>--evidence-for cus_atlas --evidence packs/</code> writes one file with what they used by day, every event and every invoice line, with other customers’ IDs masked.</p>
+
+      <h2 id="prevent">Test it before release</h2>
+      <p>Most of the list at the top comes from how a retry or a replay is sent. <code>kirbege record</code> stands in for the provider while your own test suite runs and injects lost responses and timeouts. You assert what each customer should be billed, and a retry counted twice fails the test. <a href="/guides/duplicate-usage-events/">Stop retries billing twice</a> has the cause and the fix; <a href="/guides/drill-your-usage-reporting/"><code>kirbege drill</code></a> runs seven failures around the end of a period and compares what each one bills.</p>
+
+      <h2 id="limits">What it does not do</h2>
+      <ul>
+        <li><strong>It does not stop a charge.</strong> It reads your records and the provider’s data and reports the difference. Cancelling, correcting and crediting are yours to do.</li>
+        <li><strong>It cannot see usage your records lack.</strong> A count above your records is an over-charge only if your records are complete, which the data cannot show. Such findings stay potential.</li>
+        <li><strong>It does not check what the usage should have been.</strong> If your app recorded 1,000 tokens for a request that used 800, your records and the bill agree and nothing is reported.</li>
+        <li><strong>It compares per billing period.</strong> A second sender and usage billed a period late read the same way in the totals; a send log or a comparison by day tells them apart.</li>
+        <li><strong>Discounts, credits, proration and tax</strong> are compared only where you give the terms: <a href="/docs/reconcile/#scope">what it compares, and what it does not</a>.</li>
+      </ul>
+      <p>How often the engine is right is measured on generated months with planted faults, including months built to look like over-billing that is not. <a href="/docs/report/#accuracy">How accurate it is</a>.</p>
+
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/duplicate-usage-events/">Next: Stop retries billing twice →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

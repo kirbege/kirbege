@@ -1,7 +1,8 @@
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import type { Invoice } from '@kirbege/pricing-engine';
 import type { RunResult, ScenarioResult } from './scenario.js';
 import type { BaselineComparison } from './baseline.js';
+import { mdCode, mdText } from './markdown.js';
 
 export interface TextReportOptions {
   color?: boolean;
@@ -119,7 +120,7 @@ export function formatJunit(run: RunResult, suiteName = 'kirbege', baseline?: Ba
   ].join('\n');
 }
 
-const mdCell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+const mdCell = mdText;
 
 export interface MarkdownReportOptions {
   /** Shown in the heading, e.g. the config path. */
@@ -169,7 +170,7 @@ export function formatMarkdown(run: RunResult, cmp?: BaselineComparison, opts: M
     }
   }
   if (cmp && (cmp.added.length || cmp.removed.length)) {
-    const fmt = (x: { scenario: string; customer?: string }) => `\`${x.scenario}${x.customer ? ` › ${x.customer}` : ''}\``;
+    const fmt = (x: { scenario: string; customer?: string }) => mdCode(`${x.scenario}${x.customer ? ` › ${x.customer}` : ''}`);
     if (cmp.added.length) out.push(`**New (not in baseline):** ${cmp.added.map(fmt).join(', ')}`, '');
     if (cmp.removed.length) out.push(`**In baseline but not produced:** ${cmp.removed.map(fmt).join(', ')}`, '');
   }

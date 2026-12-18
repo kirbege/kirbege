@@ -5,6 +5,8 @@ import { METER_PROFILE_NAMES, METER_PROFILES, parseTimestamp, type MeterConfig }
 import { recordingProvider, type RecordedEvent, type RecordingOptions } from './recorded.js';
 // Only used inside validation, so the import cycle (ledger-columns uses ConfigError) never runs at load time.
 import { parseColumnExpr, type LedgerField } from './ledger-columns.js';
+import { PROVIDER_IDS } from './provider-registry.js';
+import { costsConfigSchema } from './cost/config.js';
 
 const decimal = z.union([z.string(), z.number()]);
 /** Harness-controlled timestamps (periods, receivedAt) must be valid; event timestamps are data under test. */
@@ -26,7 +28,7 @@ const usagePrice = z.discriminatedUnion('type', [
 ]);
 
 /** Where `assure` can read provider usage and invoices from, besides files. */
-export const PROVIDER_SOURCES = ['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'] as const;
+export const PROVIDER_SOURCES = PROVIDER_IDS;
 
 const plan = z.strictObject({
   currency: z.string(),
@@ -231,6 +233,8 @@ export const testFileSchema = z.strictObject({
    * invoice line per rate, each event at the rate in force at its timestamp).
    */
   priceChanges: z.array(z.strictObject({ from: z.string().min(1), plan: z.string().min(1) })).min(1).optional(),
+  /** How `kirbege costs` reads AI usage from your export and prices it with your price book (cost/config.ts). */
+  costs: costsConfigSchema.optional(),
   /**
    * How each field is read from your usage export, when its columns have other names or need a little work:
    * `quantity: input_tokens + output_tokens`, `timestamp: ms(event_ts)`, `id: "req_" + request_id`. Fields left
@@ -306,7 +310,7 @@ function expandEventsFiles(raw: unknown, sourceName: string, opts: ParseOptions)
       ? { meter: { ...(typeof rest.meter === 'object' && rest.meter !== null ? rest.meter : {}), profile: provider } }
       : {};
     const inline = Array.isArray(rest.events) ? rest.events : [];
-    return { ...rest, ...meter, events: [...inline, ...recorded.map(({ provider: _provider, ...e }) => e)] };
+    return { ...rest, ...meter, events: [...inline, ...recorded.map(({ provider: _provider, scope: _scope, ...e }) => e)] };
   });
   return { ...(raw as object), scenarios };
 }
@@ -402,6 +406,8 @@ export function meterNames(file: Pick<TestFile, 'meter' | 'dimension'>): string[
 export function resolvePlan(file: TestFile, name: string): PricingModel {
   const p = file.plans[name];
   if (!p) throw new ConfigError(`Unknown plan "${name}". Defined plans: ${Object.keys(file.plans).join(', ')}`);
-  const { stripe: _stripe, metronome: _metronome, ...model } = p;
-  return model as PricingModel;
+  // The price alone: a plan's links to its providers (stripe: { price }, lago: { billableMetric }, ...) are not part of it.
+  const model: Record<string, unknown> = { ...p };
+  for (const id of PROVIDER_IDS) delete model[id];
+  return model as unknown as PricingModel;
 }

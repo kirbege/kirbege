@@ -180,7 +180,7 @@ them is needed to measure this.
 
 **Changes made:** one function, `stripeMinorDigits` (`packages/stripe/src/drift.ts`), gives the scale wherever a Stripe
 amount is read (`import --from stripe`, `drift --from stripe`, the scan and its reports). `import --from stripe` writes `minorUnitDigits`
-whenever it is not 2. `drift --from stripe` and `assure --stripe-invoices` warn when a plan's `minorUnitDigits` is not
+whenever it is not 2. `drift --from stripe` and `assure --invoices-from stripe` warn when a plan's `minorUnitDigits` is not
 Stripe's scale for its currency, since the amounts would be out by 10 or 100 times. The measured rows are re-run by
 `scripts/verify.sh stripe` (the contract test `packages/stripe/test/live/stripe.live.test.ts`).
 
@@ -262,3 +262,131 @@ In Kirbege this is `meter.eventTimeWindow` (`hour` or `day`), set by `import --f
 `drift`. The model keeps the last event to arrive in each UTC hour or day, and an event that arrives after the
 invoice closed, for a window the invoice already counted, replaces that value in the meter and adds nothing to any
 invoice: both now measured.
+
+## Package prices on an invoice, 2026-12-16
+
+_Run in test mode by `scripts/verify.sh stripe-package-price` (`scripts/verify/stripe-package-price.mjs`): one test clock
+with three customers, one meter (sum of `value`), and two metered prices of 5.00 USD per 1,000 units
+(`transform_quantity`), one rounded up and one down. Everything was deleted or deactivated afterwards. 12 of 12 checks._
+
+| Case | Units counted | Invoice line | Charged |
+|---|---|---|---|
+| Rounded up | 2,500 | `quantity` **2500** | 15.00 (3 packages) |
+| Rounded down | 2,500 | `quantity` **2500** | 10.00 (2 packages) |
+| Rounded down, less than a package | 400 | `quantity` **400** | 0.00 |
+
+**The line carries the units, not the packages**, with `unit_amount_decimal` the price of a package. `assure` already read it
+so. `scan` did not compare these lines, on the belief that they count packages: it now does. On the same
+invoices, 600 units that arrived after the first was finalized (3,100, a fourth package) are **confirmed 5.00**, and 300
+that stay inside the second's package are reported with no amount.
+
+**A tiered price comes without its tiers** (`GET /v1/prices/<id>`, read the same day) unless the request says
+`expand[]=tiers`. `scan` now asks for them; without them no difference on such a price had an amount.
+
+## Billing window edges, 2026-12-14
+
+_Run against a Stripe sandbox (test mode) with three test clocks, by `scripts/verify.sh stripe-windows`
+(`scripts/verify/stripe-billing-windows.mjs`): two meters (sum of `value`), prices A at 10¢, B at 20¢, C at 10¢ on the
+second meter, and graduated prices T1 (first 100 at 10¢, then 5¢) and T2 (20¢, then 10¢); subscriptions with
+`collection_method: send_invoice`. Built with the API; Kirbege only read it. Everything was deleted or deactivated
+afterwards._
+
+| Case | What was sent | Stripe billed | Kirbege |
+|---|---|---|---|
+| W1 period end | 10 units at 23:59:59 on 31 January, 20 at 00:00:00 on 1 February, both while January's invoice was a draft | 10 on January's invoice, 20 on February's: **the end is exclusive** | matches the `[start, end)` period; `assure` January: no finding |
+| W2 a period that does not start on a whole minute | Subscription created at 10:00:30. 5 units at 09:00, 3 at 10:00:10, 7 at 10:00:45, 11 on the 20th; at the period end, 13 at 10:00:10 and 17 at 10:00:50 | Line period reported as **10:00:00 to 10:00:00**. First period billed **21** (3 + 7 + 11), the next **30** (13 + 17): usage is billed by **whole minutes, the period's ends floored to the minute** | `scan` reads the line's own (floored) period and compares clean. An `assure` range given to the second (10:00:30) puts the boundary minute's events on the wrong side: give the range on whole minutes |
+| W3 two price changes in one period | A → B on the 10th, B → A on the 20th (`create_prorations`); 100 units on the 5th, 200 on the 14th, 300 on the 25th | Three lines: 100 × A (1–10, proration), 200 × B (10–20, proration), 300 × A (20–1 February): 80.00 USD | `assure` with two `priceChanges`: no finding |
+| W4 graduated tiers across a change | T1 → T2 on the 15th; 150 units before, 150 after | T1: 12.50 (100 × 10¢ + 50 × 5¢); T2: 25.00 (100 × 20¢ + 50 × 10¢): **each part starts at the first tier** | priced per part; `assure`: no finding |
+| W5 a change to a price on another meter | Item moved from A (meter 1) to C (meter 2) on the 10th; 100 on meter 1 before; after: 50 on meter 1, 30 on meter 2 | 100 × A (1–10), 30 × C. Meter 1 counted 150: **the 50 units sent to the old meter after the move are billed nowhere** | `scan`: **50 units to investigate** on meter 1 from 10 January, billed on no line (`meter_not_billed`, not priced; added the same day: `scan` used to see only meters with a line) |
+| W6 cancelled at once (`invoice_now`, `prorate`) on the 15th | 100 units on the 5th before; after it, 40 dated the 12th and 20 dated the 16th | One invoice (`billing_reason: subscription_cycle`, period 1–15 January) for 100 × A; the line ends at **00:01 on the 15th, one minute after the cancellation**. The meter counted 160: the **40 units dated before the cancellation and sent after it are billed nowhere** | `scan`: **confirmed 4.00** (counted 140 in the line's period, billed 100). `assure`: **confirmed 4.00**, and the 20 units counted after the line's end on their own, **to investigate** (`usage_after_billing_ended`, fixed the same day: it used to confirm 6.00) |
+| W6 `cancel_at_period_end` | 100 units on the 5th | One last period invoice for 100 × A, its line ending at **00:01 on 1 February**; the subscription is `canceled`, `ended_at` 1 February 00:00 | `scan`: no finding |
+
+**Fixed from this run:**
+
+`assure` compared an invoice with the meter's count over the whole period, so usage dated
+after a subscription ended was in its confirmed amount: Stripe's own count, but not usage anyone agreed to pay for.
+When a customer's last usage line ends before the period does, `assure` now reads the meter again from that line's end
+(rounded up to the minute): the invoice is compared with the count before it, and what came after is its own finding
+to investigate (`usage_after_billing_ended`). With pricing by dimension or `priceChanges`, it does so for each value's
+meter and each price period. That part is tested with a fake shaped like W6 (`packages/cli/test/billing-ended.test.ts`),
+not yet run in test mode.
+
+`scan` compared each invoice line with its own meter, so usage on a meter that no line bills any more (W5) was not
+seen. For a customer billed on more than one meter, it now also reads each meter over the windows where another
+meter's line bills the customer and none of its own does: usually none, so usually no extra read. What it counted
+there is a finding to investigate, not priced (the customer has no price on that meter for the window). Since 2026-12-16
+this holds only where every subscription that bills the meter was invoiced for that time without a line for it; W5 is one
+subscription, so its finding stays.
+
+**Not checked:** a grace period other than the default hour (an account setting in the Dashboard, not the API);
+cancelling with `prorate: false`; a subscription paused or resumed mid-period.
+
+## Billing credits (credit grants), 2026-12-15 (roadmap V4)
+
+_Run against a Stripe sandbox (test mode, API version 2026-11-18.endive) with four test clocks, by
+`scripts/verify.sh stripe-credit-grants` (`scripts/verify/stripe-credit-grants.mjs`): a meter (sum of `value`),
+prices A at 10¢ and B at 20¢ on it, a 20% coupon, and twelve customers, each with a subscription to A
+(`collection_method: send_invoice`) and 500 units in January 2027 (50.00 USD) unless said otherwise. Built with the
+API; Kirbege only read it. Everything was deleted or deactivated afterwards._
+
+The credit reader (`packages/stripe/src/credits.ts`) was written from Stripe's documentation on 14 December. This
+was its first run against an account. January's invoices were made at 00:00 on 1 February and finalized at 01:00.
+
+| Case | Grant | Stripe did | Kirbege |
+|---|---|---|---|
+| plain | 30.00 | 30.00 of credit, 20.00 due. The invoice carries it in `total_pretax_credit_amounts` (`type: credit_balance_transaction`) and the line in `pretax_credit_amounts`; the ledger has `credits_granted` 3000 and `credits_applied` 3000, naming the invoice and its line | 30.00 available; no finding |
+| two | 20.00 promotional with priority 10, and 20.00 paid, made on 21 January; 300 units | 20.00 from the first and 10.00 from the second: **the higher priority first, and a grant made during the period is used** | 40.00 available before the invoice; no finding |
+| coupon | 20% off; 100.00 | 50.00 − 10.00 − 40.00 = 0: **credit applies after the discount**. `total_pretax_credit_amounts` lists the discount too (`type: discount`) | the lines add up to the total; no finding |
+| scoped-own | 30.00 limited to price A | 30.00 of credit | 30.00 available; no finding |
+| scoped-other | 30.00 limited to price B | none | 30.00 held back: `credit_held_back`, **to investigate**, with the rule |
+| later | 30.00 effective at 00:30 on 1 February | none: **`effective_at` is compared with the invoice's period end, not with its finalization** | 30.00 held back, to investigate |
+| expires-in-draft | 30.00 expiring at 00:30 on 1 February | 30.00 of credit, though the grant had expired when the invoice finalized: **`expires_at` is compared with the period end too** | 30.00 available; no finding |
+| expired | 30.00 expiring on 20 January | none. **The expiry wrote no ledger entry**: eleven days later the ledger held `credits_granted` only | no position (it reads `expires_at`); no finding |
+| expire-now | 30.00, expired through the API on 21 January | none. `expires_at` became that time; the ledger got `credits_expired` 3000 | no position; no finding |
+| voided | 30.00, voided on 21 January | none. `voided_at` set; the ledger got `credits_voided` 3000 | no position; no finding |
+| pending | 30.00 effective on 10 February, and another like it voided on 21 January | none. **A grant has no ledger entry until it takes effect**: both ledgers were empty | 30.00 held back, to investigate; nothing for the voided one (fixed in this run, below) |
+| eur | 30.00 EUR, the subscription in USD | Stripe accepts the grant; none of it is used | held in EUR, named and added to no amount: to investigate, not priced |
+| February, first clock (100 units each) | | plain: nothing left, 10.00 due. two: the 10.00 January left pays the invoice. coupon: 8.00 of credit after the discount | `assure` February: no finding. `assure` January, read again after February's invoices: the same findings as before them |
+
+`assure` for January reported exactly four findings, all `credit_held_back` to investigate: scoped-other, later and
+pending at 30.00 USD each, and the EUR grant, not priced. It said credit was checked for 9 customers against Stripe
+credit grants, and gave up on no reading.
+
+Also seen:
+
+- **A draft already shows the credit.** January's draft, before it finalized, carried the 30.00 in
+  `total_pretax_credit_amounts`; the ledger's `credits_applied` entry is written at finalization. Kirbege does not
+  compare a draft's credit.
+- **Times follow the test clock** on grants and ledger entries (`created`, `effective_at`), as on invoices.
+- **The reading does not depend on the API version.** The same invoices and grants, read through Kirbege's readers
+  with `Stripe-Version` set to 2023-10-16, 2024-06-20, 2024-09-30.acacia, 2025-02-24.acacia, 2025-03-31.basil,
+  2025-09-30.clover and 2026-11-18.endive, gave the same lines, totals, finalization times and credit positions each
+  time. Kirbege sends no `Stripe-Version` for these reads (the account's default applies). Not covered by that
+  comparison: tax and proration lines.
+
+**Fixed from this run:** a grant that takes effect after the invoice is finalized has no ledger entry at Stripe until
+it does. The reader took a grant without a ledger entry as something it could not read and compared nothing for that
+customer ("has no ledger entry up to the invoices' finalization"), their other grants included. It now reads such a
+grant from the grant itself: it held its whole amount, kept from this invoice by its effective date, unless it had
+been voided by then. Before the fix the run passed 33 of 37; after it, 37 of 37.
+
+**Not checked:** a grant limited to some of the prices an invoice bills usage on (Kirbege does not compare such a
+customer); two subscriptions of one customer finalizing in the same period; voiding an invoice that used credit
+(`credits_application_invoice_voided`); a restricted key without access to billing credits; live mode.
+
+## Prices in several currencies, 16 December 2026
+
+_Read in the same test account, with GET requests only. It holds no price sold in more than one currency, so the
+amounts below come from Stripe's documentation; what was measured is how the request behaves._
+
+| `GET /v1/prices/{id}` with `expand[]` | Result |
+|---|---|
+| `currency_options` | The price's own currency is listed, without its tiers |
+| `currency_options.usd.tiers` | The same, with the tiers of that currency |
+| `currency_options.<a currency the price is not sold in>.tiers` | No error: the answer has the currencies there are |
+
+`scan` asks for the tiers of the invoice line's currency in the same request as the price, and prices the difference with
+the amount in that currency. Before, it multiplied by the price's default amount and wrote the result in the line's
+currency. Where the price has no amount in the line's currency, the difference is reported without one.
+
+Not checked: an invoice in a currency other than the price's default.

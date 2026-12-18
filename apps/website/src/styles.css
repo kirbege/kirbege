@@ -163,7 +163,7 @@ a:hover { text-decoration-color: currentColor; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1.125rem; letter-spacing: -0.015em; color: var(--ink); text-decoration: none; }
 .brand-mark rect { fill: var(--carbon-fill); }
 .site-nav { display: flex; align-items: center; gap: 2px; margin-right: auto; }
-.site-nav a, .site-actions > a:not(.btn) { color: var(--ink-2); text-decoration: none; font-size: 0.9375rem; font-weight: 500; padding: 7px 12px; border-radius: 7px; }
+.site-nav a, .site-actions > a:not(.btn) { color: var(--ink-2); text-decoration: none; font-size: 0.9375rem; font-weight: 500; padding: 7px 12px; border-radius: 7px; white-space: nowrap; }
 .site-nav a:hover, .site-actions > a:not(.btn):hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .site-nav a[aria-current] { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .site-actions { display: flex; align-items: center; gap: 8px; }
@@ -653,7 +653,8 @@ kbd { border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-rad
   .try { grid-template-columns: minmax(0, 1fr); }
   .try-report { position: static; }
 }
-@media (max-width: 900px) {
+/* The menu button takes over below 1020px: seven links, GitHub and the button need about 960px side by side. */
+@media (max-width: 1020px) {
   .site-header .wrap { gap: 12px; }
   .nav-toggle { display: inline-flex; margin-left: auto; order: 3; min-height: 38px; padding: 0 12px; background: var(--surface); color: var(--ink); border-color: var(--rule-strong); box-shadow: var(--shadow-1); }
   .nav-toggle:hover { background: var(--surface); }
@@ -664,6 +665,8 @@ kbd { border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-rad
   .site-nav a:last-child { border-bottom: 0; }
   .site-header.nav-open .site-nav { display: flex; }
   .nav-toggle + .site-actions, .site-actions + .nav-toggle { margin-left: 0; }
+}
+@media (max-width: 900px) {
   .trio { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .steps li { padding: 4px 0 32px 58px; }
@@ -772,7 +775,7 @@ kbd { border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-rad
 .gap-note p { color: var(--ink-2); }
 .gap-note b { color: var(--ink); }
 
-/* Two pillars, equal weight. */
+/* Three pillars: the production check and the migration check side by side, the tests across the row below. */
 .pillars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: stretch; }
 .pillar { position: relative; display: flex; flex-direction: column; gap: 18px; padding: 32px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-lg); min-width: 0; scroll-margin-top: calc(var(--header-h) + 24px); }
 .pillar::before { content: ""; position: absolute; left: -1px; right: -1px; top: -1px; height: 3px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
@@ -785,6 +788,12 @@ kbd { border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-rad
 .pillar .ticks b { color: var(--ink); font-weight: 600; }
 .pillar .install { margin-top: auto; }
 .pillar .text-link { align-self: flex-start; }
+.pillar-switch::before { background: var(--pass); }
+.pillar-switch .pillar-tag { background: var(--pass-soft); color: var(--pass); }
+.pillar-links { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
+.pillar-wide { grid-column: 1 / -1; }
+.pillar-wide .ticks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 32px; }
+.pillar-wide .install { align-self: flex-start; margin-top: 4px; }
 
 /* How it works: four stages, and the two bands that read them. */
 .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -868,7 +877,7 @@ kbd { border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-rad
 .prose .founder-name span { color: var(--muted); margin-left: 8px; font-size: var(--step--1); }
 
 /* Content pages that are neither docs nor guides: About, Getting started, Architecture, Roadmap, Changelog. */
-.prose .path-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 24px 0; }
+.prose .path-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 24px 0; }
 .prose .path-grid > div { border: 1px solid var(--rule); border-radius: var(--radius); padding: 20px 22px; background: var(--surface); }
 .prose .path-grid h3 { margin-top: 0; }
 .prose .status-list { list-style: none; padding: 0; }
@@ -879,6 +888,8 @@ kbd { border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-rad
 
 @media (max-width: 1020px) {
   .pillars, .split { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .pillar-wide .ticks { grid-template-columns: minmax(0, 1fr); }
+  .pillar-wide .install { align-self: stretch; }
   .split { gap: 40px; }
   .workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .int-more, .quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }

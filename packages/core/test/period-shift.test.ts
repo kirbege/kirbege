@@ -3,7 +3,8 @@
  * side, instead of one reporting a loss and the other a surplus. And a difference in totals says where it opened.
  */
 import { describe, expect, it } from 'vitest';
-import { formatAssurance, parseLedger, parseTestFile, reconcileRevenue, resolveMeter, submittedFromRecording, type AssuranceInput, type RecordedEvent } from '../src/index.js';
+import { formatAssurance, parseLedger, parseTestFile, resolveMeter, submittedFromRecording, type AssuranceInput, type RecordedEvent } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const jan = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const feb = { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' };

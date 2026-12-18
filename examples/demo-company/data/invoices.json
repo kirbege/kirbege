@@ -23,7 +23,8 @@
         "amountMinor": 6000
       }
     ],
-    "totalMinor": 10900
+    "totalMinor": 10900,
+    "creditNotesMinor": 0
   },
   {
     "id": "in_cus_birch",
@@ -49,7 +50,8 @@
         "amountMinor": 42000
       }
     ],
-    "totalMinor": 46900
+    "totalMinor": 46900,
+    "creditNotesMinor": 0
   },
   {
     "id": "in_cus_cedar",
@@ -75,7 +77,8 @@
         "amountMinor": 14000
       }
     ],
-    "totalMinor": 18900
+    "totalMinor": 18900,
+    "creditNotesMinor": 0
   },
   {
     "id": "in_cus_delta",
@@ -101,6 +104,7 @@
         "amountMinor": 60000
       }
     ],
-    "totalMinor": 64900
+    "totalMinor": 64900,
+    "creditNotesMinor": 0
   }
 ]

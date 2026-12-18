@@ -106,7 +106,7 @@ export function closeWindow(report: AssuranceReport, opts: { rules: RecoveryRule
     }
     const r = d.recovery;
     if (!r || (r.action !== 'resend' && r.action !== 'cancel') || !r.deadline || d.confidence === 'investigate') continue;
-    if ((parseTimestamp(r.deadline) ?? 0) <= now || (r.action === 'resend' && finalized.has(d.customer))) continue;
+    if ((parseTimestamp(r.deadline) ?? 0) <= now || finalized.has(d.customer)) continue;
     fixable.push({ id: d.id, customer: d.customer, action: r.action, deadline: r.deadline, confidence: d.confidence, amountMinor: d.impact.amountMinor, ...(d.cause ? { cause: d.cause } : {}) });
     if (d.confidence === 'confirmed' && d.impact.amountMinor !== null) {
       if (d.impact.amountMinor > 0) under = addMinor(under, d.impact.amountMinor); else over = addMinor(over, -d.impact.amountMinor);
@@ -230,7 +230,8 @@ export function formatCloseMarkdown(r: AssuranceReport, m: (minor: number) => st
   const out: string[] = [];
   if (c.state === 'closed') out.push(`${P} has closed this period's invoice${(parseTimestamp(r.generatedAt) ?? 0) < (parseTimestamp(c.closesAt) ?? 0) ? ' early' : ` (${day(c.closesAt)})`}: corrections now are by hand.`);
   else {
-    out.push(`**${P} closes this period's invoice at ${day(c.closesAt)}.** ${c.fixable.length ? `${c.fixable.length} finding${c.fixable.length === 1 ? '' : 's'} can still be fixed the normal way before then${c.fixableUnderMinor ? ` (${m(c.fixableUnderMinor)} not billed, confirmed)` : ''}.` : 'Nothing found that needs fixing before then.'}`);
+    const money = [c.fixableUnderMinor ? `${m(c.fixableUnderMinor)} not billed` : '', c.fixableOverMinor ? `${m(c.fixableOverMinor)} over-billed` : ''].filter(Boolean).join(', ');
+    out.push(`**${P} closes this period's invoice at ${day(c.closesAt)}.** ${c.fixable.length ? `${c.fixable.length} finding${c.fixable.length === 1 ? '' : 's'} can still be fixed the normal way before then${money ? ` (${money}, confirmed)` : ''}.` : 'Nothing found that needs fixing before then.'}`);
   }
   if (c.notYetSent.events) out.push('', `${c.notYetSent.events} event${c.notYetSent.events === 1 ? ' is' : 's are'} not in the send log yet (newer than its last event).`);
   if (c.delivery) out.push('', `Delivery to ${P}: ${c.delivery.events} event${c.delivery.events === 1 ? '' : 's'}, ${deliverySummary(c.delivery, (x) => duration(x * 1000), ', ')}.`);

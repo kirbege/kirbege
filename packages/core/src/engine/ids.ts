@@ -23,5 +23,5 @@ export function discrepancyId(category: DiscrepancyCategory, customer: string, p
 /** Report order within a customer. */
 export const CATEGORY_ORDER: DiscrepancyCategory[] = [
   'missing_usage', 'delayed_usage', 'quantity_mismatch', 'customer_attribution', 'duplicate_usage',
-  'identifier_mismatch', 'unmapped_customer', 'not_in_ledger', 'non_billable_usage', 'unexplained_difference', 'missing_invoice', 'duplicate_invoice', 'invoice_quantity', 'unbilled_overage', 'pricing', 'unexpected_charge',
+  'identifier_mismatch', 'unmapped_customer', 'unpriced_usage', 'not_in_ledger', 'non_billable_usage', 'unexplained_difference', 'missing_invoice', 'duplicate_invoice', 'invoice_quantity', 'unbilled_overage', 'pricing', 'unexpected_charge',
 ];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyPreviousReport, formatAssurance, formatAssuranceMarkdown, parseLedger, reconcileRevenue, type AssuranceReport } from '../src/index.js';
+import { applyPreviousReport, formatAssurance, formatAssuranceMarkdown, parseLedger, type AssuranceReport } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 // A finding marked fixed by correcting the usage is reopened only when the provider's own count still disagrees:
 // a resend made outside the send log never shows in the recording, so the event layer alone can't judge it.
@@ -24,9 +25,21 @@ describe('reopening fixes that did not take', () => {
     expect(d.resolution).toBeUndefined();
     expect(d.reopened).toEqual({ resolution: 'usage_corrected', reason: 'Marked resolved (usage corrected), but the provider still counts 600 tokens against 1000 in your records: the correction has not reached the bill.' });
     expect(after.reopened).toEqual([d.id]);
-    expect(formatAssurance(after)).toMatch(/Marked fixed, but still not billed \(1\):\n {2}acme · 40\.00 USD · Marked resolved/);
+    expect(formatAssurance(after)).toMatch(/Marked fixed, but the bill is still wrong \(1\):\n {2}acme · 40\.00 USD not billed · Marked resolved/);
     expect(formatAssurance(after)).toContain('· REOPENED');
-    expect(formatAssuranceMarkdown(after)).toContain('**1 marked fixed is still not billed:**');
+    expect(formatAssuranceMarkdown(after)).toMatch(/\*\*1 marked fixed, but the bill is still wrong:\*\*\n\n- acme \(40\.00 USD not billed\): Marked resolved/);
+  });
+
+  it('a customer billed too much is said to be over-billed, never "not billed"', () => {
+    const before = run({ acme: '1400' });
+    const after = applyPreviousReport(run({ acme: '1400' }), markedFixed(before));
+    expect(after.reopened).toHaveLength(1);
+    const text = formatAssurance(after);
+    expect(text).toMatch(/Marked fixed, but the bill is still wrong \(1\):\n {2}acme · 40\.00 USD over-billed, potential · Marked resolved/);
+    expect(text).not.toContain('still not billed');
+    const md = formatAssuranceMarkdown(after);
+    expect(md).toMatch(/- acme \(40\.00 USD over-billed, potential\): Marked resolved/);
+    expect(md).not.toContain('still not billed');
   });
 
   it('keeps it resolved once the provider\'s count matches, and other resolutions are never reopened', () => {

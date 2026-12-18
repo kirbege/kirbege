@@ -1,4 +1,4 @@
-import { Decimal } from 'decimal.js';
+import { Decimal } from '@kirbege/core';
 /**
  * Stripe side of reconciliation: what a Stripe meter counted per customer over a period, from its event
  * summaries (GET only; test mode, as every Kirbege Stripe command).
@@ -22,6 +22,19 @@ export async function meterForPlan(client: StripeClient, file: TestFile, plan?: 
   return price.recurring.meter;
 }
 
+/**
+ * The meter one plan's usage is counted by, or undefined where no Stripe meter counts it: the plan has no `stripe` link,
+ * or its price is billed from no meter (a flat fee). For a caller that asks about every plan in the file, not only the
+ * one a run is for. A price Stripe does not have is still an error: where that plan is counted is not known.
+ */
+export async function meterOfPlan(client: StripeClient, file: TestFile, plan: string): Promise<string | undefined> {
+  const link = file.plans[plan]?.stripe;
+  if (!link) return undefined;
+  const price = await fetchPrice(client, link);
+  if (typeof price === 'string') throw new StripeReconcileError(price);
+  return price.recurring?.meter ?? undefined;
+}
+
 const toUnix = (iso: string, flag: string): number => {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms) || !/(Z|[+-]\d{2}:\d{2})$/i.test(iso)) throw new StripeReconcileError(`${flag} must be ISO-8601 with a timezone (got "${iso}")`);
@@ -30,6 +43,16 @@ const toUnix = (iso: string, flag: string): number => {
 };
 
 /** Total counted by the meter for each customer in [start, end). */
+/** How a meter makes one number of its events ("sum", "count" or "last"). Undefined where Stripe does not show the meter. */
+export async function fetchStripeMeterFormula(client: StripeClient, meterId: string): Promise<string | undefined> {
+  try {
+    return (await client.request<{ default_aggregation?: { formula?: string } }>('GET', `/v1/billing/meters/${encodeURIComponent(meterId)}`)).default_aggregation?.formula;
+  } catch (err) {
+    if (err instanceof StripeApiError && err.status >= 400 && err.status < 500) return undefined;
+    throw err;
+  }
+}
+
 /**
  * What the meter counted per customer over [start, end). A customer Stripe doesn't know (a wrong ID in the send log:
  * Stripe answers 400 resource_missing "No such customer") counted nothing: it gets "0" and is listed in `notFound`, instead of failing

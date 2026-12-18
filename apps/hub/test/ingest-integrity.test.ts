@@ -64,7 +64,7 @@ describe('report ingestion integrity', () => {
   it('retires a Stripe-scan finding the next scan of its window no longer finds', async () => {
     const s = await org('e@scan.test');
     const f = { confidence: 'confirmed' as const, customer: 'cus_1', invoice: 'in_1', invoiceUrl: '', meter: 'mtr_1', period, counted: '10', invoiced: '5', amountMinor: 50, currency: 'usd', why: 'x' };
-    const scan = (from: string, to: string, findings: typeof f[], at: string) => scanToReports({ scannedFrom: from, scannedTo: to, invoices: 1, lines: 1, compared: 1, notCompared: 0, findings, totals: {}, skipped: [], requests: 1, mode: 'test' }, at)[0]!;
+    const scan = (from: string, to: string, findings: typeof f[], at: string) => scanToReports({ scannedFrom: from, scannedTo: to, invoices: 1, lines: 1, compared: 1, notCompared: 0, findings, currencies: ['usd'], totals: {}, skipped: [], requests: 1, mode: 'test' }, at)[0]!;
     expect((await upload(s.token, JSON.stringify(scan('2025-11-01T00:00:00Z', '2026-02-04T00:00:00Z', [f], '2026-02-04T00:00:00Z')))).status).toBe(201);
     const [{ id }] = await hub.db.system((tx) => tx.query<{ id: string }>('select id from discrepancies where org_id = $1', [s.orgId]));
     // A finding of another kind (an assure run) in the same window is not the scan's to retire.

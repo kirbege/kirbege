@@ -6,6 +6,7 @@
 import { createHmac, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BASE, startHub } from './helpers.js';
+import { createLoginToken, redeemLoginToken, sessionUser } from '../src/auth.js';
 import { SoftPasskey } from './webauthn-authenticator.js';
 import { clearJwksCache, MSA_CONSUMER_TENANT, type OidcFetch } from '../src/oidc.js';
 import type { WorkosFetch } from '../src/enterprise.js';
@@ -88,11 +89,18 @@ class Client {
     const { res, text } = await this.post('/auth/passkey/verify', { purpose, response, ...extra });
     return { status: res.status, body: JSON.parse(text) as { redirect?: string; error?: string } };
   }
-  async addPasskey(name = 'Laptop') {
+  /** Adds a passkey; with `vouch`, an existing passkey is used in the same step to carry its approvals over. */
+  async addPasskey(name = 'Laptop', vouch?: SoftPasskey) {
     const pk = new SoftPasskey('hub.test', BASE);
+    let extra: Record<string, string> = {};
+    if (vouch) {
+      const vo = await this.passkeyOptions('confirm');
+      expect(vo.status).toBe(200);
+      extra = { vouch: vouch.assert(vo.body) };
+    }
     const o = await this.passkeyOptions('register');
     expect(o.status).toBe(200);
-    const v = await this.passkeyVerify('register', pk.register(o.body), { name });
+    const v = await this.passkeyVerify('register', pk.register(o.body), { name, ...extra });
     expect(v.body).toEqual({ redirect: '/account?done=added' });
     return pk;
   }
@@ -224,17 +232,93 @@ describe('confirming it is you before sensitive actions', () => {
     expect(login).toMatch(/data-passkey="signin"[^>]*>\s*<input type="hidden" name="csrf"/);
   }, 60_000);
 
-  it('a confirmation link opened in another browser signs that browser in instead, and confirms nothing here', async () => {
+  it('a confirmation link opened in another browser signs nobody in, confirms nothing, and still works where it was asked for', async () => {
     let t = Date.now();
     const hub = await startHub({ now: () => new Date(t) });
     const c = await new Client(hub).signIn('two@confirm.test');
     const orgId = await c.setUp('Two Co');
     t += 11 * 60_000;
     await c.post('/confirm/email', {});
+    const token = c.lastLink('two@confirm.test').searchParams.get('token')!;
+    // A browser with no session, and a browser signed in as someone else: neither gets a session of this person.
     const other = new Client(hub, WIN);
-    await other.post('/auth/verify', { token: c.lastLink('two@confirm.test').searchParams.get('token')! });
-    expect(other.jar.has('kb_session')).toBe(true);
+    const refused = await other.post('/auth/verify', { token });
+    expect(refused.res.status).toBe(400);
+    expect(refused.text).toContain('That link confirms a session in the browser it was asked for from.');
+    expect(other.jar.has('kb_session')).toBe(false);
+    const stranger = await new Client(hub, WIN).signIn('stranger@confirm.test');
+    const theirs = stranger.jar.get('kb_session');
+    expect((await stranger.post('/auth/verify', { token })).res.status).toBe(400);
+    expect(stranger.jar.get('kb_session')).toBe(theirs);
+    expect((await stranger.get('/account')).text).toContain('stranger@confirm.test');
     expect((await c.post(`/o/${orgId}/settings/retention`, { days: '90' })).res.headers.get('location')).toMatch(/^\/confirm/);
+    // Not used up by either: in its own browser it confirms, once.
+    const mine = c.jar.get('kb_session');
+    expect((await c.post('/auth/verify', { token })).res.status).toBe(303);
+    expect(c.jar.get('kb_session')).toBe(mine);
+    expect((await c.post(`/o/${orgId}/settings/retention`, { days: '90' })).res.headers.get('location')).toBe(`/o/${orgId}/settings/data`);
+    t += 11 * 60_000;
+    const again = await c.post('/auth/verify', { token });
+    expect(again.res.status).toBe(400);
+    expect(again.text).toContain('That link has expired or was already used');
+    expect((await c.post(`/o/${orgId}/settings/retention`, { days: '90' })).res.headers.get('location')).toMatch(/^\/confirm/);
+  }, 60_000);
+
+  it('a confirmation link is used once however many requests arrive together, and not at all once it or its session has ended', async () => {
+    let t = Date.now();
+    const hub = await startHub({ now: () => new Date(t) });
+    const c = await new Client(hub).signIn('once@confirm.test');
+    await c.setUp('Once Co');
+    const link = async () => { await c.post('/confirm/email', {}); return c.lastLink('once@confirm.test').searchParams.get('token')!; };
+    // Five requests at once with one link: one confirms, four are told it was used.
+    const token = await link();
+    const session = c.jar.get('kb_session')!;
+    const results = await Promise.all(Array.from({ length: 5 }, () => redeemLoginToken(hub.db, token, new Date(t), { currentSession: session })));
+    expect(results.filter((r) => r?.kind === 'confirmed')).toHaveLength(1);
+    expect(results.filter((r) => r === null)).toHaveLength(4);
+    // Past its 15 minutes: nothing, in its own browser too.
+    const late = await link();
+    t += 16 * 60_000;
+    expect(await redeemLoginToken(hub.db, late, new Date(t), { currentSession: session })).toBeNull();
+    // After signing out, the link for that session confirms nothing and opens nothing, here or anywhere.
+    const orphan = await link();
+    await c.post('/logout', {});
+    expect(await redeemLoginToken(hub.db, orphan, new Date(t), { currentSession: session })).toBeNull();
+    expect(await redeemLoginToken(hub.db, orphan, new Date(t))).toBeNull();
+    expect((await hub.db.system((tx) => tx.query('select 1 from sessions s join users u on u.id = s.user_id where u.email = $1', ['once@confirm.test']))).length).toBe(0);
+  }, 60_000);
+
+  it('sign-in links others ask for the address do not use up the links to confirm it is you', async () => {
+    let t = Date.now();
+    const hub = await startHub({ now: () => new Date(t), trustProxy: true });
+    const c = await new Client(hub).signIn('mine@confirm.test');
+    await c.setUp('Mine Co');
+    t += 11 * 60_000;
+    // Sign-in requests for this address, each from a different network, until its sign-in links are used up.
+    for (let i = 0; i < 6; i++) {
+      await hub.app.request(`${BASE}/login`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: BASE, 'X-Forwarded-For': `203.0.113.${i + 1}` }, body: 'email=mine%40confirm.test' });
+    }
+    const before = hub.mailer.sent.length;
+    const asked = await c.post('/confirm/email', {});
+    expect(asked.text).not.toContain('Too many links asked for');
+    expect(hub.mailer.sent.slice(before).map((m) => [m.to, m.subject])).toEqual([['mine@confirm.test', 'Confirm it is you on Kirbege']]);
+  }, 60_000);
+
+  it('a sign-in link is not a confirmation: it opens a new session and ends the one the browser had', async () => {
+    let t = Date.now();
+    const hub = await startHub({ now: () => new Date(t) });
+    const c = await new Client(hub).signIn('swap@confirm.test');
+    const orgId = await c.setUp('Swap Co');
+    t += 11 * 60_000;
+    const before = c.jar.get('kb_session')!;
+    // An ordinary sign-in link, used in the signed-in browser: a new session (so a session id never outlives a new
+    // proof of identity), and the old one no longer works.
+    const signIn = await createLoginToken(hub.db, 'swap@confirm.test', new Date(t));
+    expect((await c.post('/auth/verify', { token: signIn })).res.status).toBe(303);
+    const after = c.jar.get('kb_session')!;
+    expect(after).not.toBe(before);
+    expect(await sessionUser(hub.db, before, new Date(t))).toBeNull();
+    expect((await c.post(`/o/${orgId}/settings/retention`, { days: '90' })).res.headers.get('location')).toBe(`/o/${orgId}/settings/data`);
   }, 60_000);
 });
 
@@ -426,6 +510,10 @@ describe('organization sign-in rules', () => {
     const memberKey = await member.addPasskey();
     expect((await member.get(`/o/${orgId}/settings`)).res.status).toBe(403);
     await member.usePasskey(memberKey, `/o/${orgId}`);
+    const unapproved = await member.get(`/o/${orgId}/settings`);
+    expect(unapproved.res.status).toBe(403);
+    expect(unapproved.text).toContain('Rules Co has not approved the passkey you used');
+    expect((await member.post(`/o/${orgId}/passkey-request`, {})).res.status).toBe(303);
     const waiting = await member.get(`/o/${orgId}/settings`);
     expect(waiting.res.status).toBe(403);
     expect(waiting.text).toContain('waiting for an admin of Rules Co to approve it');
@@ -436,17 +524,19 @@ describe('organization sign-in rules', () => {
     const pending = /security\/passkeys\/([0-9a-f-]{36})\/approve/.exec(settings)![1]!;
     expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${pending}/approve`, {})).res.status).toBe(303);
     expect((await owner.get(`/o/${orgId}/settings`)).text).not.toContain('mem@rules.test</td>');
+    expect(await hub.db.system((tx) => tx.query('select 1 from passkey_requests'))).toEqual([]); // answered
     expect((await member.get(`/o/${orgId}/settings`)).res.status).toBe(200);
     // An email-link session of the owner's is held to the rule too.
     const ownerByEmail = await new Client(hub, WIN).signIn('own@rules.test');
     expect((await ownerByEmail.get(`/o/${orgId}/audit`)).res.status).toBe(403);
     const log = (await owner.get(`/o/${orgId}/audit`)).text;
     expect(log).toContain('organization.sign_in_policy_changed');
+    expect(log).toContain('organization.passkey_approval_requested');
     expect(log).toContain('organization.passkey_approved');
     expect(log).toContain('member.signed_in');
   }, 60_000);
 
-  it('a passkey added right after using an approved one is approved by the same organizations; one added after only an email confirmation is not', async () => {
+  it('a passkey added with an approved one used in the same step is approved by the same organizations; one added after only a confirmed session is not', async () => {
     const hub = await startHub();
     const c = await new Client(hub).signIn('chain@rules.test');
     const orgId = await c.setUp('Chain Co');
@@ -455,16 +545,30 @@ describe('organization sign-in rules', () => {
     await c.usePasskey(first);
     expect((await c.post(`/o/${orgId}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
     expect((await c.get('/account')).text).toContain('approved by 1 organization');
+    // Using the approved passkey earlier in the session is not enough: a stolen session cookie would be.
     await c.usePasskey(first);
-    await c.addPasskey('Phone');
+    await c.addPasskey('Tablet');
+    expect((await c.get('/account')).text.match(/approved by 1 organization/g)).toHaveLength(1);
+    // Used in the same step as the addition, it carries its approvals over; the form offers that.
+    expect((await c.get('/account')).text).toContain('name="vouch"');
+    await c.addPasskey('Phone', first);
     expect((await c.get('/account')).text.match(/approved by 1 organization/g)).toHaveLength(2);
+    // Another passkey of someone else's, or a vouch answer used twice, carries nothing and adds nothing.
+    const vo = await c.passkeyOptions('confirm');
+    const once = first.assert(vo.body);
+    const r1 = await c.passkeyOptions('register');
+    expect((await c.passkeyVerify('register', new SoftPasskey('hub.test', BASE).register(r1.body), { name: 'Again', vouch: once })).status).toBe(200);
+    const r2 = await c.passkeyOptions('register');
+    const replay = await c.passkeyVerify('register', new SoftPasskey('hub.test', BASE).register(r2.body), { name: 'Replay', vouch: once });
+    expect(replay.status).toBe(400);
+    expect((await c.get('/account')).text).not.toContain('Replay');
     // Another browser holding only the mailbox: its passkey is added, but no organization accepts it.
     const other = await new Client(hub, WIN).signIn('chain@rules.test');
     await other.addPasskey('Unknown');
     expect((await other.get('/account')).text).toContain('<td>none yet</td>');
     // The person hears of each passkey added, with what to do if it was not them.
     const mails = hub.mailer.sent.filter((m) => m.to === 'chain@rules.test' && m.subject === 'A passkey was added to your Kirbege account');
-    expect(mails).toHaveLength(3);
+    expect(mails).toHaveLength(5);
     expect(mails.at(-1)!.text).toContain('"Unknown"');
     expect(mails.at(-1)!.text).toContain('sign out everywhere');
     // The email is sent after the change: a mail provider that is down does not turn a passkey that was added, or
@@ -481,6 +585,97 @@ describe('organization sign-in rules', () => {
     } finally {
       hub.mailer.send = send;
     }
+  }, 60_000);
+
+  it('someone added without agreeing to it: nothing about their passkeys is shown until they ask, and removing them withdraws it', async () => {
+    const hub = await startHub();
+    const owner = await new Client(hub).signIn('own@nosy.test');
+    const orgId = await owner.setUp('Nosy Co');
+    await owner.usePasskey(await owner.addPasskey());
+    expect((await owner.post(`/o/${orgId}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
+    // Someone with an account and a passkey here, in no organization, is added by an address anyone could type.
+    const person = await new Client(hub).signIn('dana@elsewhere.test');
+    const key = await person.addPasskey('Dana\'s work laptop');
+    const add = async (email: string) => expect((await owner.post(`/o/${orgId}/settings/members`, { email, role: 'member' })).res.status).toBe(303);
+    const security = async () => { const t = (await owner.get(`/o/${orgId}/settings`)).text; return t.slice(t.indexOf('Passkeys waiting for approval'), t.indexOf('id="smax"')); };
+    const before = await security();
+    expect(before).toContain('<p>None.</p>');
+    await add('dana@elsewhere.test');
+    expect(await security()).toBe(before); // before the fix: the passkey's name and the day it was added
+    await add('nobody@elsewhere.test');
+    expect(await security()).toBe(before); // the same for an address with no account
+    // Signing in opens a person's oldest organization by itself: being sent there is not asking.
+    await person.usePasskey(key);
+    const front = (await person.get('/')).res.headers.get('location')!;
+    expect(front).toContain(orgId);
+    const refused = await person.get(front);
+    expect(refused.res.status).toBe(403);
+    expect(refused.text).toContain('Ask for this passkey to be approved');
+    expect(refused.text).toContain('If you do not know Nosy Co, do nothing');
+    expect(await security()).toBe(before);
+    const [{ id }] = await hub.db.system((tx) => tx.query<{ id: string }>("select p.id from passkeys p join users u on u.id = p.user_id where u.email = 'dana@elsewhere.test'"));
+    expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(404);
+    // A session that has used no passkey has none to ask for.
+    const byEmail = await new Client(hub, WIN).signIn('dana@elsewhere.test');
+    expect((await byEmail.post(`/o/${orgId}/passkey-request`, {})).res.status).toBe(403);
+    expect(await security()).toBe(before);
+    // Asked: shown, once however often.
+    for (const _ of [1, 2]) expect((await person.post(`/o/${orgId}/passkey-request`, {})).res.status).toBe(303);
+    expect((await security()).match(/work laptop/g)).toHaveLength(1);
+    // Another organization they were added to sees nothing of it.
+    const other = await new Client(hub).signIn('own@nosy-too.test');
+    const otherOrg = await other.setUp('Nosy Too');
+    await other.usePasskey(await other.addPasskey());
+    expect((await other.post(`/o/${otherOrg}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
+    expect((await other.post(`/o/${otherOrg}/settings/members`, { email: 'dana@elsewhere.test', role: 'member' })).res.status).toBe(303);
+    expect((await other.get(`/o/${otherOrg}/settings`)).text).not.toContain('work laptop');
+    // Removed and added again: they have asked for nothing.
+    const [{ user_id }] = await hub.db.system((tx) => tx.query<{ user_id: string }>('select user_id from passkeys where id = $1', [id]));
+    expect((await owner.post(`/o/${orgId}/settings/members/${user_id}`, { remove: '1' })).res.status).toBe(303);
+    await add('dana@elsewhere.test');
+    expect(await security()).toBe(before);
+  }, 60_000);
+
+  it('an approval ends with the membership: someone removed and added again is asked for a new one; a member who stayed keeps theirs', async () => {
+    const hub = await startHub();
+    const owner = await new Client(hub).signIn('own@back.test');
+    const orgId = await owner.setUp('Back Co');
+    await owner.usePasskey(await owner.addPasskey());
+    expect((await owner.post(`/o/${orgId}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
+    const join = async (email: string) => expect((await owner.post(`/o/${orgId}/settings/members`, { email, role: 'member' })).res.status).toBe(303);
+    const person = async (email: string) => {
+      await join(email);
+      const client = await new Client(hub).signIn(email);
+      const key = await client.addPasskey();
+      await client.usePasskey(key);
+      expect((await client.post(`/o/${orgId}/passkey-request`, {})).res.status).toBe(303);
+      const [{ id, user_id }] = await hub.db.system((tx) => tx.query<{ id: string; user_id: string }>('select p.id, p.user_id from passkeys p join users u on u.id = p.user_id where u.email = $1', [email]));
+      expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(303);
+      expect((await client.get(`/o/${orgId}`)).res.status).not.toBe(403);
+      return { client, key, id, userId: user_id };
+    };
+    const leaver = await person('leaver@back.test');
+    const stayer = await person('stayer@back.test');
+    const approvals = () => hub.db.system((tx) => tx.query<{ passkey_id: string }>('select passkey_id from passkey_approvals where org_id = $1', [orgId])).then((rows) => rows.map((r) => r.passkey_id));
+    expect(await approvals()).toEqual(expect.arrayContaining([leaver.id, stayer.id]));
+
+    expect((await owner.post(`/o/${orgId}/settings/members/${leaver.userId}`, { remove: '1' })).res.status).toBe(303);
+    expect(await approvals()).not.toContain(leaver.id);
+    await join('leaver@back.test');
+    // Before: the old approval still stood, so the session (and a new one with the same passkey) was let straight in.
+    expect((await leaver.client.get(`/o/${orgId}`)).res.status).toBe(403);
+    const again = await new Client(hub).signIn('leaver@back.test');
+    await again.usePasskey(leaver.key);
+    expect((await again.get(`/o/${orgId}`)).text).toContain('Ask for this passkey to be approved');
+    // Nor does a passkey added on the old one's word carry an approval that ended.
+    await again.addPasskey('Second laptop', leaver.key);
+    expect(await approvals()).toHaveLength(2); // the owner's and the stayer's
+    expect((await stayer.client.get(`/o/${orgId}`)).res.status).not.toBe(403);
+    expect(await approvals()).toContain(stayer.id);
+    // Approved anew, it counts again.
+    expect((await again.post(`/o/${orgId}/passkey-request`, {})).res.status).toBe(303);
+    expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${leaver.id}/approve`, {})).res.status).toBe(303);
+    expect((await again.get(`/o/${orgId}`)).res.status).not.toBe(403);
   }, 60_000);
 
   it('approving: only by an admin, only while a rule is on, only a member\'s passkey; removing an approved passkey stops it counting', async () => {
@@ -507,6 +702,9 @@ describe('organization sign-in rules', () => {
     await member.usePasskey(memberKey);
     expect((await member.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(403);
     expect(await hub.db.system((tx) => tx.query('select org_id from passkey_approvals where passkey_id = $1', [id]))).toEqual([]);
+    // Nor an admin, before the member asks for it.
+    expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(404);
+    expect((await member.post(`/o/${orgId}/passkey-request`, {})).res.status).toBe(303);
     expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(303);
     expect((await member.get(`/o/${orgId}/settings`)).res.status).toBe(200);
     expect((await member.get('/account')).text).toContain('An organization approved a passkey');
@@ -679,6 +877,52 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     expect((await owner.get(`/o/${orgId}/audit`)).text).toContain('member.deprovision_skipped');
   }, 60_000);
 
+  it('a directory adds only addresses at the organization\'s verified domains, and signs out everywhere only people at them', async () => {
+    const { w, hub, owner, orgId } = await ssoHub();
+    const send = (event: string, data: Record<string, unknown>, id: string) => {
+      const body = JSON.stringify({ id, event, data, created_at: new Date().toISOString() });
+      return hub.app.request(`${BASE}/api/webhooks/workos`, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'WorkOS-Signature': signed(body) } });
+    };
+    const base = { directory_id: 'directory_1', organization_id: 'org_ACME', state: 'active' };
+    const members = async () => (await owner.get(`/o/${orgId}/settings/members`)).text;
+
+    // A directory is the customer's own list, and a list can name anyone: another company's address is not added.
+    const outside = await send('dsync.user.created', { ...base, id: 'du_out', email: 'ceo@rival.test' }, 'event_out');
+    expect(await outside.json()).toEqual({ ok: true, ignored: true });
+    expect(await members()).not.toContain('ceo@rival.test');
+    expect(await hub.db.system((tx) => tx.query("select 1 from users where email = 'ceo@rival.test'"))).toEqual([]);
+    // Nor an address at the organization's own domain while WorkOS has not verified it.
+    w.state.domains = [{ domain: 'acme.test', state: 'pending' }];
+    await send('dsync.user.created', { ...base, id: 'du_pending', email: 'early@acme.test' }, 'event_pending');
+    expect(await members()).not.toContain('early@acme.test');
+    w.state.domains = [{ domain: 'acme.test', state: 'verified' }];
+    await send('dsync.user.created', { ...base, id: 'du_in', email: 'inside@acme.test' }, 'event_in');
+    expect(await members()).toContain('inside@acme.test');
+    // WorkOS cannot be asked: nobody is added, and the delivery is not taken as done (WorkOS sends it again).
+    w.state.failing['GET /organizations/:id'] = 500;
+    expect((await send('dsync.user.created', { ...base, id: 'du_later', email: 'later@acme.test' }, 'event_later')).status).toBe(500);
+    delete w.state.failing['GET /organizations/:id'];
+    expect((await send('dsync.user.created', { ...base, id: 'du_later', email: 'later@acme.test' }, 'event_later')).status).toBe(200);
+    expect(await members()).toContain('later@acme.test');
+
+    // A contractor with an address of their own, invited by hand, who also belongs to another organization.
+    await owner.post(`/o/${orgId}/settings/members`, { email: 'pat@contractor.test', role: 'member' });
+    const pat = await new Client(hub).signIn('pat@contractor.test');
+    const own = await pat.setUp('Pat Consulting');
+    // The directory lists them and then drops them: the membership here goes, their account and other work stay.
+    await send('dsync.user.deleted', { ...base, id: 'du_pat', email: 'pat@contractor.test' }, 'event_pat');
+    expect(await members()).not.toContain('pat@contractor.test');
+    expect((await pat.get(`/o/${own}/settings`)).res.status).toBe(200); // still signed in
+    expect((await pat.get(`/o/${orgId}/settings`)).res.status).toBe(404);
+    const events = await hub.db.system((tx) => tx.query<{ action: string }>("select e.action from security_events e join users u on u.id = e.user_id where u.email = 'pat@contractor.test'"));
+    expect(events.map((e) => e.action)).not.toContain('signed_out_everywhere');
+    // Someone at the organization's own domain is signed out everywhere, as before.
+    const inside = await new Client(hub).signIn('inside@acme.test');
+    expect((await inside.get(`/o/${orgId}/settings`)).res.status).toBe(200);
+    await send('dsync.user.deleted', { ...base, id: 'du_in', email: 'inside@acme.test' }, 'event_in_gone');
+    expect((await inside.get('/account')).res.status).toBe(303);
+  }, 60_000);
+
   it('a member an admin removed is not added back by signing in with single sign-on again', async () => {
     const { w, hub, owner, orgId } = await ssoHub();
     w.state.profile = { id: 'prof_bob', email: 'bob@acme.test', organization_id: 'org_ACME' };
@@ -748,6 +992,8 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     expect((await bOwner.post(`/o/${orgB}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
     expect((await cy.get(`/o/${orgB}/settings`)).res.status).toBe(403);
     await cy.usePasskey(pk, `/o/${orgB}`);
+    expect((await cy.get(`/o/${orgB}/settings`)).text).toContain('B Co has not approved the passkey you used');
+    expect((await cy.post(`/o/${orgB}/passkey-request`, {})).res.status).toBe(303);
     expect((await cy.get(`/o/${orgB}/settings`)).text).toContain('waiting for an admin of B Co');
     // Acme's single sign-on vouched for it, so it is approved for Acme, and B approves it for itself.
     expect((await cy.get('/account')).text).toContain('approved by 1 organization');

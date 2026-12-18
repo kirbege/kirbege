@@ -36,6 +36,25 @@ function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
+/** The request's body as text, or null once it passes `max` bytes (the rest is not read). */
+async function readUpTo(request: Request, max: number): Promise<string | null> {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { await reader.cancel(); return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
+
 export async function earlyAccess(request: Request, env: Env, fetchImpl: typeof fetch = fetch): Promise<Response> {
   if (request.method === 'GET' || request.method === 'HEAD') return json(200, { open: Boolean(env.RESEND_API_KEY) });
   if (request.method !== 'POST') return json(405, { error: 'Use POST.' });
@@ -44,8 +63,11 @@ export async function earlyAccess(request: Request, env: Env, fetchImpl: typeof 
   if (request.headers.get('Origin') !== new URL(request.url).origin) return json(403, { error: 'Send this from the pricing page.' });
   if (!env.RESEND_API_KEY) return json(503, { error: 'The form is not connected yet. Email support@kirbege.com instead.' });
 
-  const text = await request.text();
-  if (text.length > MAX_BODY) return json(413, { error: 'That request is too large.' });
+  // Refused by its stated size before any of it is read, and read no further than the limit when the size is not
+  // stated or not true: the whole body was read into memory first, however large, and only then measured.
+  if (Number(request.headers.get('Content-Length') ?? 0) > MAX_BODY) return json(413, { error: 'That request is too large.' });
+  const text = await readUpTo(request, MAX_BODY);
+  if (text === null) return json(413, { error: 'That request is too large.' });
   let body: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(text);
@@ -60,7 +82,8 @@ export async function earlyAccess(request: Request, env: Env, fetchImpl: typeof 
 
   const email = typeof body.email === 'string' ? body.email.trim() : '';
   if (email.length > 254 || !EMAIL.test(email)) return json(400, { error: 'Enter an email address like you@company.com.' });
-  const interest = typeof body.interest === 'string' && body.interest in INTERESTS ? body.interest : 'hosted';
+  // Its own keys only: `in` is also true of "constructor" and "toString", whose values are not text.
+  const interest = typeof body.interest === 'string' && Object.hasOwn(INTERESTS, body.interest) ? body.interest : 'hosted';
   const source = typeof body.source === 'string' ? body.source.replace(/[^A-Za-z0-9/_#-]/g, '').slice(0, 80) : '';
 
   // One shared count, not one per visitor: the limit caps how much mail the form can send, whoever is sending.

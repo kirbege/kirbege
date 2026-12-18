@@ -1,0 +1,128 @@
+[
+  {
+    "id": "in_cus_atlas",
+    "customer": "cus_atlas",
+    "period": {
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-04-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "Tokens",
+        "quantity": "5000000",
+        "amountMinor": 5000
+      }
+    ],
+    "totalMinor": 5000,
+    "creditNotesMinor": 0
+  },
+  {
+    "id": "in_cus_birch",
+    "customer": "cus_birch",
+    "period": {
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-04-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "Tokens",
+        "quantity": "1900000",
+        "amountMinor": 1900
+      }
+    ],
+    "totalMinor": 1900,
+    "creditNotesMinor": 0
+  },
+  {
+    "id": "in_cus_cedar",
+    "customer": "cus_cedar",
+    "period": {
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-04-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "Tokens",
+        "quantity": "3000000",
+        "amountMinor": 3600
+      }
+    ],
+    "totalMinor": 3600,
+    "creditNotesMinor": 0
+  },
+  {
+    "id": "in_cus_dune",
+    "customer": "cus_dune",
+    "period": {
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-04-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "Tokens",
+        "quantity": "5500000",
+        "amountMinor": 5500
+      }
+    ],
+    "totalMinor": 5500,
+    "creditNotesMinor": 0
+  },
+  {
+    "id": "in_cus_elm",
+    "customer": "cus_elm",
+    "period": {
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-04-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "Tokens",
+        "quantity": "1300000",
+        "amountMinor": 1300
+      }
+    ],
+    "totalMinor": 1300,
+    "creditNotesMinor": 0
+  },
+  {
+    "id": "in_cus_fir",
+    "customer": "cus_fir",
+    "period": {
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-04-01T00:00:00Z"
+    },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      {
+        "id": "il_usage",
+        "kind": "usage",
+        "description": "Tokens",
+        "quantity": "1000000",
+        "amountMinor": 1000
+      }
+    ],
+    "totalMinor": 1000,
+    "creditNotesMinor": 0
+  }
+]

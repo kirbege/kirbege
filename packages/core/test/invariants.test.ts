@@ -6,7 +6,8 @@
  * states what the report must then say. A seeded generator keeps every run reproducible: a failure prints its seed.
  */
 import { describe, expect, it } from 'vitest';
-import { exposureFromReport, reconcileRevenue, type AppUsageRecord, type AssuranceInput, type AssuranceReport, type NormalizedInvoice, type SubmittedEvent } from '../src/index.js';
+import { exposureFromReport, type AppUsageRecord, type AssuranceInput, type AssuranceReport, type NormalizedInvoice, type SubmittedEvent } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 /** mulberry32: small, fast, deterministic. */
 function rng(seed: number) {
@@ -196,6 +197,8 @@ describe('invariants over generated worlds', () => {
       const cust = Object.keys(w.invoiced)[0]!;
       if (r() < 0.5) w.invoiced[cust] = Math.max(0, w.invoiced[cust]! - 3);
       const report = run({ ...w, sent: w.sent.slice(0, Math.max(1, w.sent.length - Math.floor(r() * 3))) });
+      // The hub refuses a report that holds one ID twice, and a status set on one finding would be set on both.
+      expect(new Set(report.discrepancies.map((d) => d.id)).size, `seed ${seed}`).toBe(report.discrepancies.length);
       const sum = (conf: string, sign: 1 | -1) => report.discrepancies.filter((d) => d.confidence === conf && Math.sign(d.impact.amountMinor ?? 0) === sign).reduce((s, d) => s + Math.abs(d.impact.amountMinor ?? 0), 0);
       expect(report.summary.confirmedUnderBilledMinor, `seed ${seed}`).toBe(sum('confirmed', 1));
       expect(report.summary.confirmedOverBilledMinor, `seed ${seed}`).toBe(sum('confirmed', -1));

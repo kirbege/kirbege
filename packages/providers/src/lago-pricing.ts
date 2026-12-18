@@ -11,11 +11,13 @@
  *   - standard: properties.amount per unit; amounts are decimal strings in major units; amount_cents (the
  *     subscription fee) in minor units.
  * Not modelled: percentage, volume with flat fees per range beyond Kirbege's tiers, dynamic and custom charges,
- * charge filters and per-group prices, minimums per charge, and plan overrides on a subscription.
+ * charge filters and per-group prices, and plan overrides on a subscription. A minimum is: the plan's minimum commitment
+ * is on the fee and the usage together, as minimumCharge is here (Commitments::Minimum::CalculateTrueUpFeeService,
+ * v1.57.0, read 2026-12-16), and a charge's own (`min_amount_cents`) is the same thing only where no fee is beside it.
  */
 import { compareUsage, minorToMajor, type DriftResult, type PlanDrift, type TestFile } from '@kirbege/core';
 import type { PricingModel, Tier, UsagePrice } from '@kirbege/pricing-engine';
-import { currencyDigits, type ReadOnlyClient } from './http.js';
+import { lagoDigits, type ReadOnlyClient } from './http.js';
 
 interface Range { from_value: number; to_value: number | null; per_unit_amount: string; flat_amount: string }
 export interface LagoCharge {
@@ -25,7 +27,7 @@ export interface LagoCharge {
   filters?: unknown[];
   min_amount_cents?: number;
 }
-export interface LagoPlan { code: string; name?: string; amount_cents: number; amount_currency: string; interval?: string; charges: LagoCharge[] }
+export interface LagoPlan { code: string; name?: string; amount_cents: number; amount_currency: string; interval?: string; charges: LagoCharge[]; minimum_commitment?: { amount_cents: number } | null }
 
 const nonZero = (v: string | undefined) => v !== undefined && Number(v) !== 0;
 
@@ -51,6 +53,14 @@ export function lagoUsagePrice(charge: LagoCharge): { usage: UsagePrice; include
     default:
       return `the ${charge.charge_model} charge cannot be compared (Kirbege reads standard, graduated, volume and package charges)`;
   }
+}
+
+/** The least a Lago plan charges with this charge on it, in major units ('0' for no minimum), or why that cannot be a plan's minimum here. */
+function lagoMinimum(plan: LagoPlan, charge: LagoCharge): { minimum: string } | string {
+  const major = (cents: number | undefined) => minorToMajor(String(cents ?? 0), lagoDigits(plan.amount_currency));
+  if (!charge.min_amount_cents) return { minimum: major(plan.minimum_commitment?.amount_cents) };
+  if (plan.amount_cents || plan.minimum_commitment?.amount_cents) return `the ${charge.billable_metric_code} charge has a minimum of its own (${major(charge.min_amount_cents)}), beside ${plan.amount_cents ? 'a fee' : 'a commitment'} that does not count towards it: a plan's minimumCharge here is on the fee and the usage together, so it cannot be compared`;
+  return { minimum: major(charge.min_amount_cents) };
 }
 
 export async function fetchLagoPlan(client: ReadOnlyClient, code: string): Promise<LagoPlan | null> {
@@ -79,14 +89,15 @@ export async function checkLagoDrift(client: ReadOnlyClient, file: TestFile, opt
     if (!lp) { r.findings.push({ level: 'error', message: `Lago has no plan ${link.plan}` }); continue; }
     const currency = lp.amount_currency.toLowerCase();
     if (currency !== plan.currency.toLowerCase()) { r.findings.push({ level: 'error', message: `currency: file says ${plan.currency.toUpperCase()}, Lago plan ${link.plan} is in ${lp.amount_currency}` }); continue; }
-    const digits = currencyDigits(currency);
+    const digits = lagoDigits(currency);
     const fee = minorToMajor(String(lp.amount_cents), digits);
     if (Number(fee) !== Number(plan.baseFee ?? 0)) r.findings.push({ level: 'error', message: `base fee: file says ${String(plan.baseFee ?? '0')} ${currency.toUpperCase()}, Lago plan ${link.plan} charges ${fee}` });
     const charges = lp.charges.filter((c) => c.billable_metric_code === link.billableMetric);
     if (charges.length === 0) { r.findings.push({ level: 'error', message: `Lago plan ${link.plan} has no charge for ${link.billableMetric}: usage is counted and billed nothing` }); continue; }
     if (charges.length > 1) r.findings.push({ level: 'warning', message: `Lago plan ${link.plan} has ${charges.length} charges for ${link.billableMetric}; only the first is compared, and usage is billed by all of them` });
-    if (charges[0]!.min_amount_cents) r.findings.push({ level: 'note', message: `the charge has a minimum (${minorToMajor(String(charges[0]!.min_amount_cents), digits)}); not compared` });
-    if (plan.minimumCharge !== undefined) r.findings.push({ level: 'note', message: 'minimumCharge is not compared with Lago' });
+    const least = lagoMinimum(lp, charges[0]!);
+    if (typeof least === 'string') r.findings.push({ level: 'error', message: least });
+    else if (Number(least.minimum) !== Number(plan.minimumCharge ?? 0)) r.findings.push({ level: 'error', message: `minimum charge: file says ${String(plan.minimumCharge ?? '0')} ${currency.toUpperCase()}, Lago plan ${link.plan} charges at least ${least.minimum}` });
     const usage = lagoUsagePrice(charges[0]!);
     if (typeof usage === 'string') { r.findings.push({ level: 'error', message: usage }); continue; }
     compareUsage(r, plan, { currency, minorUnitDigits: digits, ...usage });
@@ -103,11 +114,14 @@ export async function importLagoPlan(client: ReadOnlyClient, code: string, billa
   if (charges.length !== 1) throw new Error(billableMetric ? `Lago plan ${code} has ${charges.length} charges for ${billableMetric}` : `Lago plan ${code} has ${charges.length} charges: name the billable metric (plan=${code}:<metric>)`);
   const usage = lagoUsagePrice(charges[0]!);
   if (typeof usage === 'string') throw new Error(usage);
+  const least = lagoMinimum(lp, charges[0]!);
+  if (typeof least === 'string') throw new Error(least);
   const currency = lp.amount_currency.toLowerCase();
-  const fee = minorToMajor(String(lp.amount_cents), currencyDigits(currency));
+  const fee = minorToMajor(String(lp.amount_cents), lagoDigits(currency));
   return {
     currency,
     ...(Number(fee) !== 0 ? { baseFee: fee } : {}),
+    ...(Number(least.minimum) !== 0 ? { minimumCharge: least.minimum } : {}),
     ...(usage.includedUnits ? { includedUnits: Number(usage.includedUnits) } : {}),
     usage: usage.usage,
     lago: { plan: code, billableMetric: charges[0]!.billable_metric_code },

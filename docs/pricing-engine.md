@@ -91,8 +91,15 @@ one table now shared by the engine, core's reconciliation and migration code, an
 | IQD, LYD | 2 | ISO gives 3 digits, but they are not among Stripe's three-decimal currencies |
 | everything else, custom units included | 2 | |
 
-`minorUnitDigits` set on a plan always wins, from 0 to 6. Set it for a custom unit that needs more precision, or for a
-provider that counts ISK, UGX, IQD or LYD the way ISO 4217 does.
+`minorUnitDigits` set on a plan always wins, from 0 to 6. Set it for a custom unit that needs more precision.
+
+**Other providers write some currencies with other decimals**, and their invoices are converted to the plan's before
+anything is compared (`assure`, `migrate compare` and the evidence packs). Orb, OpenMeter and 3scale send decimal
+amounts, which are read the ISO 4217 way (no decimals for ISK and UGX, three for IQD and LYD). Lago does the same, and
+gives HUF none. Chargebee gives every currency two decimals except the ones it lists as zero-decimal, so its KWD
+amounts have two where Stripe's have three. An amount that does not fit the plan's decimals stops the run, and the
+message says which `minorUnitDigits` to set. A file given with `--invoices` is taken to be in the plan's decimals
+unless an invoice says otherwise (`"minorUnitDigits": 0`).
 
 **Not modelled:** Stripe rounds UGX invoice amounts to a whole shilling, a multiple of 100 in its two-decimal form, and
 puts the difference on the customer's balance. A plan priced to fractions of a UGX can therefore differ from Stripe by
@@ -159,8 +166,9 @@ bug in the engine, never a property of the input, and a wrong amount must not re
 
 - **Graduated flat fee at zero usage.** A graduated tier's flat fee is charged only when units fall in that tier, so
   zero usage charges no flat fee. Whether Stripe charges tier 1's flat fee at a quantity of zero has not been verified.
-- **Minimum charge.** The minimum applies to the subtotal including the base fee. Providers that apply a minimum to
-  usage only need the plan written accordingly.
+- **Minimum charge.** The minimum applies to the subtotal including the base fee. Where a provider's invoice shows that
+  its minimum is on the usage alone (a Lago charge's, an Orb usage price's, an OpenMeter feature's), `assure` compares it
+  that way.
 
 ## How it is tested
 

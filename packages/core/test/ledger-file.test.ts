@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseLedger, parseLedgerFile } from '../src/index.js';
+import { checkLedger, formatLedgerCheck, parseLedger, parseLedgerFile } from '../src/index.js';
 
 describe('parseLedgerFile (read in 1 MB chunks)', () => {
   it('gives exactly the rows parseLedger gives, across chunk boundaries, CRLF, a BOM, blank lines and multi-byte text', () => {
@@ -21,6 +21,96 @@ describe('parseLedgerFile (read in 1 MB chunks)', () => {
     expect(() => parseLedgerFile(join(dir, 'missing.csv'), 'missing.csv')).toThrow('Cannot read');
     writeFileSync(join(dir, 'empty.csv'), '\n\n');
     expect(() => parseLedgerFile(join(dir, 'empty.csv'), 'empty.csv')).toThrow('empty.csv is empty');
+  });
+});
+
+describe('a tab-separated row with an empty first or last cell', () => {
+  // psql -A -F with a tab writes an empty value as nothing at all, so the row begins or ends with a tab.
+  const tsv = 'note\tcustomer_id\tquantity\ttimestamp\tevent_id\tregion\r\n\tacme\t5\t2026-11-03T00:00:00Z\te1\t\r\nfirst\tbolt\t7\t2026-11-03T00:00:01Z\te2\teu\r\n\t\t\t\t\t\r\n';
+  const want = [
+    { id: 'e1', customer: 'acme', quantity: '5', timestamp: '2026-11-03T00:00:00Z' },
+    { id: 'e2', customer: 'bolt', quantity: '7', timestamp: '2026-11-03T00:00:01Z', fields: { note: 'first', region: 'eu' } },
+  ];
+
+  it('keeps every cell in its column, from a text and from a file', () => {
+    expect(parseLedger(tsv, 'u.tsv', { keepFields: ['note', 'region'] })).toMatchObject(want);
+    expect(parseLedger(tsv, 'u.tsv')).toHaveLength(2);
+    const dir = mkdtempSync(join(tmpdir(), 'kirbege-ledger-tsv-'));
+    writeFileSync(join(dir, 'u.tsv'), `\uFEFF${tsv}`);
+    expect(parseLedgerFile(join(dir, 'u.tsv'), 'u.tsv', { keepFields: ['note', 'region'] })).toEqual(parseLedger(tsv, 'u.tsv', { keepFields: ['note', 'region'] }));
+  });
+
+  it('is checked the same way it is read', () => {
+    expect(checkLedger(tsv, 'u.tsv')).toMatchObject({ format: 'tsv', ok: true, rows: 2, customers: 2 });
+  });
+
+  it('spaces at the ends of a line, and a comma-separated file, are read as before', () => {
+    expect(parseLedger('  customer\tquantity\ttimestamp  \n  acme\t5\t2026-11-03T00:00:00Z  \n', 'u.tsv')).toMatchObject([{ customer: 'acme', quantity: '5' }]);
+    expect(parseLedger('\tcustomer,quantity,timestamp\t\n\tacme,5,2026-11-03T00:00:00Z\t\n', 'u.csv')).toMatchObject([{ customer: 'acme', quantity: '5', timestamp: '2026-11-03T00:00:00Z' }]);
+    expect(parseLedger('\t{"customer":"acme","quantity":5,"timestamp":"2026-11-03T00:00:00Z"}\t\n', 'u.jsonl')).toMatchObject([{ customer: 'acme', quantity: '5' }]);
+  });
+});
+
+describe('a row that does not line up with the header', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kirbege-uneven-'));
+  const HEAD = 'id,customer,quantity,timestamp\n1,acme,100,2026-11-05T00:00:00Z\n';
+  const T = '2026-11-06T00:00:00Z';
+  // What is refused, and why: from a text, from a file, and by the check, always the same reason.
+  it.each([
+    ['a comma with no quotes', `2,Acme, Inc,5,${T}\n`, '5 cells where the header has 4: a value with a comma in it needs quotes ("Acme, Inc")'],
+    ['a last row cut off', '2,acme,5', '3 cells where the header has 4: the row is cut short (an export that was interrupted?)'],
+    ['one cell', '(2 rows)\n', '1 cell where the header has 4: the row is cut short (an export that was interrupted?)'],
+    ['a line break in quotes', `2,"two\nlines",5,${T}\n`, '2 cells where the header has 4, and a quote with no pair: a line break inside a value is not supported, so export the value without it'],
+  ])('%s', (_name, row, why) => {
+    const text = HEAD + row;
+    expect(() => parseLedger(text, 'u.csv')).toThrow(`u.csv: row 2: ${why}`);
+    writeFileSync(join(dir, 'u.csv'), text);
+    expect(() => parseLedgerFile(join(dir, 'u.csv'), 'u.csv')).toThrow(`u.csv: row 2: ${why}`);
+    // Totals only (assure without a send log) reads the same way.
+    expect(() => parseLedger(text, 'u.csv', { compact: { period: { start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' } } })).toThrow(why);
+    const check = checkLedger(text, 'u.csv');
+    expect(check.ok).toBe(false);
+    expect(check.problems[0]).toEqual({ level: 'error', message: expect.stringMatching(/rows? do(es)? not line up with the header/), examples: expect.arrayContaining([`row 3: ${why}`]) });
+    // The rows that cannot be read are counted, and nothing else is said about what is in them.
+    expect(check.problems).toHaveLength(1);
+    expect(check.quantity.total).toBe('100');
+    expect(check.rows).toBeGreaterThan(1);
+  });
+
+  it('a tab-separated row: a tab inside a value, and a row cut short', () => {
+    const head = 'id\tcustomer\tquantity\n1\tacme\t100\n';
+    expect(() => parseLedger(`${head}2\tac\tme\t5\n`, 'u.tsv')).toThrow('u.tsv: row 2: 4 cells where the header has 3: a tab inside a value must be written \\t');
+    expect(() => parseLedger(`${head}2\tacme`, 'u.tsv')).toThrow('u.tsv: row 2: 2 cells where the header has 3: the row is cut short');
+  });
+
+  it('commas at the end of a line change nothing: empty cells past the header, and a last column with no name', () => {
+    const want = parseLedger(`${HEAD}2,"Acme, Inc",5,${T}\n`, 'u.csv').map((r) => [r.id, r.customer, r.quantity, r.timestamp]);
+    expect(want[1]).toEqual(['2', 'Acme, Inc', '5', T]);
+    for (const text of [`${HEAD}2,"Acme, Inc",5,${T},,\n`, `${HEAD.replace('timestamp\n', 'timestamp,\n')}2,"Acme, Inc",5,${T}\n`]) {
+      expect(parseLedger(text, 'u.csv').map((r) => [r.id, r.customer, r.quantity, r.timestamp])).toEqual(want);
+      expect(checkLedger(text, 'u.csv').ok).toBe(true);
+    }
+    // A named last column with no cell is a row cut short, even when the cell before it is there.
+    expect(() => parseLedger('customer,quantity,timestamp\nacme,5\n', 'u.csv')).toThrow('row 1: 2 cells where the header has 3');
+  });
+
+  it('JSON Lines have no header: a row without a field is read as before', () => {
+    expect(parseLedger('{"customer":"acme","quantity":5}\n{"customer":"bolt","quantity":1,"note":"x"}\n', 'u.jsonl')).toHaveLength(2);
+  });
+});
+
+describe('an export with a header and no rows', () => {
+  it.each(['customer,quantity\n', 'customer,quantity', 'customer\tquantity\n\n'])('the check does not call it ready (%j)', (text) => {
+    const r = checkLedger(text, 'u.csv');
+    expect(r.ok).toBe(false);
+    expect(r.problems.filter((p) => p.level === 'error')).toEqual([{ level: 'error', message: "u.csv has a header and no rows. Its columns are found, but there is no usage to reconcile: if this is your export, it returned nothing, so check the query's dates and conditions" }]);
+    expect(formatLedgerCheck(r, 'u.csv')).not.toContain('Ready');
+  });
+
+  it('a header alone is still how to ask for a mapping: the suggestion comes, and no word about rows', () => {
+    const r = checkLedger('event_uuid,account_ref,units_used,occurred_at\n', 'h.csv');
+    expect(r.suggestion?.columns).toMatchObject({ customer: 'account_ref', quantity: 'units_used' });
+    expect(r.problems.map((p) => p.message).join()).not.toContain('no rows');
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseLedger, parseTestFile, reconcileRevenue, submittedFromRecording, type NormalizedInvoice, type RecordedEvent } from '../src/index.js';
+import { parseLedger, parseTestFile, submittedFromRecording, type NormalizedInvoice, type RecordedEvent } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 // One period, two events for cus_a: e1 on time, e2 sent two hours after the invoice closed (grace 1 hour).
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
@@ -11,12 +12,12 @@ const sent = [rec('e1', '1100', T, T), rec('e2', '700', '2026-01-20T12:00:00Z', 
 const plan = { name: 'std', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
 const invoice = (qty: number): NormalizedInvoice => ({ id: 'in_1', customer: 'cus_a', status: 'open', period, currency: 'usd', totalMinor: qty * 10, source: 'invoices.json', lines: [{ id: 'l1', kind: 'usage', quantity: String(qty), amountMinor: qty * 10 }] });
 
-function run(profile: 'stripe' | 'polar' | 'lago', over: { providerTotals?: Record<string, string>; invoices?: NormalizedInvoice[] } = {}) {
+function run(profile: 'stripe' | 'polar' | 'lago', over: { providerTotals?: Record<string, string>; invoices?: NormalizedInvoice[]; events?: RecordedEvent[] } = {}) {
   const file = parseTestFile({ version: 1, meter: { eventName: 'api', profile, lateArrivalGraceSeconds: 3600 }, plans: { std: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '0.10' } } } });
   const lateEvents = profile === 'stripe' ? 'counted_not_billed' : profile === 'polar' ? 'billed_next_period' : 'not_counted';
   return reconcileRevenue({
     period, plan, aggregation: 'sum', usage, detectedAt: '2026-02-03T00:00:00Z',
-    submitted: submittedFromRecording(file, sent, period, 'sent.jsonl'), submittedSource: 'sent.jsonl',
+    submitted: submittedFromRecording(file, over.events ?? sent, period, 'sent.jsonl'), submittedSource: 'sent.jsonl',
     rules: { provider: profile, maxEventAgeDays: 35, cancelWindowHours: null, lateArrivalGraceSeconds: 3600, lateEvents },
     ...(over.providerTotals ? { providerTotals: over.providerTotals, providerSource: 'meter' } : {}),
     ...(over.invoices ? { invoices: over.invoices, invoicesSource: 'invoices.json' } : {}),
@@ -39,9 +40,19 @@ describe('late events, counted but not billed (Stripe, OpenMeter)', () => {
     expect(summary(r)).toEqual([['delayed_usage', 'confirmed', 'late_not_invoiced', 7000], ['invoice_quantity', 'confirmed', 'invoice_quantity', 1000]]);
   });
 
-  it('the invoice short by less than the late events: not confirmed, and the invoice finding stands', () => {
+  it('the invoice short by less than the late events: it bills some of them, and what it lacks is said once', () => {
     const r = run('stripe', { providerTotals: { cus_a: '1800' }, invoices: [invoice(1500)] });
-    expect(summary(r)).toEqual([['delayed_usage', 'potential', 'late_not_invoiced', 7000], ['invoice_quantity', 'confirmed', 'invoice_quantity', 3000]]);
+    // Before: 70.00 potential beside the 30.00, for units that are partly the same and partly billed.
+    expect(summary(r)).toEqual([['invoice_quantity', 'confirmed', 'invoice_quantity', 3000]]);
+    expect(r.discrepancies[0]!.evidence.map((e) => e.detail).join('\n')).toContain('1 event (700 units) arrived after the invoice was closed, by the send log: that may be why it is short');
+  });
+
+  it('the invoice bills everything that was counted, the late events with it: nothing is unbilled (before: 70.00 potential)', () => {
+    for (const status of ['open', 'draft']) {
+      const r = run('stripe', { providerTotals: { cus_a: '1800' }, invoices: [{ ...invoice(1800), status }] });
+      expect(summary(r)).toEqual([]);
+      expect(r.warnings.join('\n')).toContain('arrived after the invoice was closed, and the invoice bills it, in part or in full (events by customer: cus_a: 1)');
+    }
   });
 
   it('the cause group counts the late events, not the customers they belong to', () => {
@@ -62,6 +73,20 @@ describe('late events, counted but not billed (Stripe, OpenMeter)', () => {
   it('without invoices it stays potential, and the meter total including it is no unexplained difference', () => {
     expect(summary(run('stripe', { providerTotals: { cus_a: '1800' } }))).toEqual([['delayed_usage', 'potential', 'late_not_invoiced', 7000]]);
   });
+});
+
+describe('a late event that was sent more than once (2026-12-16 review)', () => {
+  // The first answer was lost, or an error: the sender tried again, and one attempt was taken after the invoice closed.
+  const twice = { resent: [...sent, rec('e2', '700', '2026-01-20T12:00:00Z', '2026-02-01T02:01:00Z')], 'a 503 first': [sent[0]!, { ...sent[1]!, receivedAt: '2026-02-01T01:59:00Z', answer: { status: 503 } } as RecordedEvent, sent[1]!] };
+  for (const [name, events] of Object.entries(twice)) {
+    it(`${name}: still one event, not billed once`, () => {
+      expect(summary(run('stripe', { providerTotals: { cus_a: '1800' }, invoices: [invoice(1100)], events }))).toEqual([['delayed_usage', 'confirmed', 'late_not_invoiced', 7000]]);
+      expect(summary(run('stripe', { providerTotals: { cus_a: '1800' }, invoices: [invoice(1800)], events }))).toEqual([]);
+      const next = run('polar', { providerTotals: { cus_a: '1800' }, events });
+      expect(summary(next)).toEqual([]);
+      expect(next.notChecked.join(' ')).toContain('1 event reached Polar after this period\'s invoice');
+    });
+  }
 });
 
 describe('late events billed on the next invoice (Polar)', () => {

@@ -71,6 +71,11 @@ export interface RecordedEvent {
   timeAssumed?: true;
   receivedAt?: string;
   idempotencyKey?: string;
+  /**
+   * What the provider deduplicates the identifier within (Lago: the subscription; OpenMeter: the source), when the
+   * key is the two together. Your records hold the identifier alone, so that is what a send is matched under.
+   */
+  scope?: string;
   batch?: string;
   cancels?: string;
   /** The provider whose request this event came from (absent for Kirbege-format lines). Its rules judge it. */
@@ -291,7 +296,7 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
           ? new Date(Math.round(Number(e.timestamp) * 1000)).toISOString().replace('.000Z', 'Z') : `not unix seconds: ${str(e.timestamp)}`;
         out.push({
           id: tx,
-          ...(sub ? { idempotencyKey: `${tx}|${sub}` } : {}),
+          ...(sub ? { idempotencyKey: `${tx}|${sub}`, scope: sub } : {}),
           customer: str(e?.external_customer_id ?? e?.external_subscription_id) || '(missing customer)',
           eventName: str(e?.code) || '(missing code)',
           quantity: quantityOf(props, str(e?.code)),
@@ -337,6 +342,7 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
         out.push({
           id,
           idempotencyKey: `${str(e?.source)}|${id}`,
+          scope: str(e?.source),
           customer: str(e?.subject) || '(missing subject)',
           eventName: str(e?.type) || '(missing type)',
           quantity: prop ? str(data[prop]) : '1',

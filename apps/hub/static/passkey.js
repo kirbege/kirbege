@@ -48,6 +48,15 @@
       for (const [k, v] of new FormData(form)) if (typeof v === 'string') fields[k] = v;
       fields.purpose = form.getAttribute('data-passkey');
       try {
+        // Carrying approvals over: an existing passkey is used first, and its answer goes with the new one.
+        if (fields.purpose === 'register' && fields.vouch) {
+          const v = await post('/auth/passkey/options', { ...fields, purpose: 'confirm' });
+          v.challenge = b64urlToBuf(v.challenge);
+          for (const c of v.allowCredentials || []) c.id = b64urlToBuf(c.id);
+          const used = await navigator.credentials.get({ publicKey: v });
+          if (!used) throw new Error('No passkey was chosen.');
+          fields.vouch = serialize(used);
+        }
         const o = await post('/auth/passkey/options', fields);
         o.challenge = b64urlToBuf(o.challenge);
         let cred;

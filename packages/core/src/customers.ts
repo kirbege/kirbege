@@ -5,6 +5,7 @@
  * a metadata key on the Stripe customer (see packages/stripe).
  */
 import { ConfigError } from './config.js';
+import { parseCustomerCsv } from './customer-csv.js';
 
 export interface CustomerMap {
   /** application ID → provider customer ID */
@@ -33,8 +34,7 @@ export function customerMapFrom(pairs: [string, string][], source: string): Cust
 }
 
 export function parseCustomerMap(text: string, source: string): CustomerMap {
-  const rows = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const header = (rows.shift() ?? '').split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
+  const { header, rows } = parseCustomerCsv(text, source);
   const ai = header.findIndex((h) => APP_KEYS.includes(h));
   const pi = header.findIndex((h) => PROVIDER_KEYS.includes(h));
   if (ai < 0 || pi < 0) {
@@ -42,8 +42,7 @@ export function parseCustomerMap(text: string, source: string): CustomerMap {
   }
   const ni = header.findIndex((h) => ['name', 'customer_name', 'account_name'].includes(h));
   const names = new Map<string, string>();
-  const pairs: [string, string][] = rows.map((r, i) => {
-    const cells = r.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+  const pairs: [string, string][] = rows.map((cells, i) => {
     if (!cells[ai] || !cells[pi]) throw new ConfigError(`${source}: row ${i + 1} has no ${header[ai]} or ${header[pi]}`);
     if (ni >= 0 && cells[ni]) names.set(cells[ai]!, cells[ni]!);
     return [cells[ai]!, cells[pi]!];

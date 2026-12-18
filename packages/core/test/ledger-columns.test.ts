@@ -165,8 +165,34 @@ where u.occurred_at >= timestamptz '2026-01-01T00:00:00Z'
     const r = ledgerSql({ dialect: 'postgres', table: 't', period, columns: { customer: 'user', quantity: '`API Calls`', timestamp: 'ms(TS)' } });
     expect(r.sql).toContain('u."user"');
     expect(r.sql).toContain('u."API Calls"');
-    expect(r.sql).toContain('u.TS >= 1767225600000\n  and u.TS < 1769904000000');
+    expect(r.sql).toContain('u."TS" >= 1767225600000\n  and u."TS" < 1769904000000');
     expect(ledgerSql({ dialect: 'mysql', table: 't', period, columns: { customer: 'c', quantity: 'q', timestamp: 'seconds(ts)' } }).sql).toContain('u.ts >= 1767225600');
+  });
+
+  it('on Postgres, quotes a column or table written with a capital letter: the exact name an ORM created', () => {
+    // LiteLLM's spend log, as Prisma creates it: a mixed-case table with a "startTime" column. Unquoted, Postgres
+    // reads both in lower case and finds neither.
+    const columns = { id: 'request_id', customer: 'end_user', quantity: 'prompt_tokens + completion_tokens', timestamp: 'startTime' };
+    const pg = ledgerSql({ dialect: 'postgres', table: 'public.LiteLLM_SpendLogs', period, columns, extra: ['model'] });
+    expect(pg.select).toBe([
+      'select',
+      '  u.request_id,',
+      '  u.end_user,',
+      '  u.prompt_tokens,',
+      '  u.completion_tokens,',
+      `  to_char(u."startTime" at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startTime",`,
+      '  u.model',
+      'from public."LiteLLM_SpendLogs" as u',
+      `where u."startTime" >= timestamptz '2026-01-01T00:00:00Z'`,
+      `  and u."startTime" < timestamptz '2026-02-01T00:00:00Z'`,
+    ].join('\n'));
+    // Summed in the database, the quantity must be one column: LiteLLM keeps the sum in total_tokens.
+    const totals = ledgerSql({ dialect: 'postgres', table: 'LiteLLM_SpendLogs', period, columns: { ...columns, quantity: 'total_tokens' }, extra: ['model'], totals: true });
+    expect(totals.select).toContain('from "LiteLLM_SpendLogs" as u');
+    expect(totals.select).toContain('max(r.c_time) as "startTime"');
+    // A lower-case name is left to the database, as before; so is every name in the other dialects.
+    expect(ledgerSql({ dialect: 'postgres', table: 'billing.usage_events', period, columns: { customer: 'tenant', quantity: 'q', timestamp: 'occurred_at' } }).select).toContain('from billing.usage_events as u\nwhere u.occurred_at >=');
+    expect(ledgerSql({ dialect: 'snowflake', table: 'DB.PUBLIC.USAGE', period, columns: { customer: 'TENANT', quantity: 'Q', timestamp: 'startTime' } }).select).toContain('from DB.PUBLIC.USAGE as u\nwhere u.startTime >=');
   });
 
   it('needs the customer, quantity and a time column it can filter on', () => {

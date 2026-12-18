@@ -17,24 +17,21 @@ export interface RotationReport {
   rotated: number;
   /** Already under the current key. */
   current: number;
-  /** Under the current key but in the old format without associated data (v1): rewritten as v2, bound to its row. */
-  upgraded: number;
   /** No key decrypts them: listed by table, row and column, never by content. */
   failed: string[];
 }
 
 export async function rotateStoredSecrets(db: Db, key: Keyring): Promise<RotationReport> {
-  const report: RotationReport = { checked: 0, rotated: 0, current: 0, upgraded: 0, failed: [] };
+  const report: RotationReport = { checked: 0, rotated: 0, current: 0, failed: [] };
   await db.system(async (tx) => {
     const perOrg = new Map<string, number>();
-    const one = async (where: string, orgId: string, stored: string, aad: string | undefined, write: (c: string) => Promise<unknown>) => {
+    const one = async (where: string, orgId: string, stored: string, aad: string, write: (c: string) => Promise<unknown>) => {
       report.checked++;
       let r;
       try { r = decryptWithIndex(key, stored, aad); } catch { report.failed.push(where); return; }
-      const legacy = aad !== undefined && stored.startsWith('v1:');
-      if (r.keyIndex === 0 && !legacy) { report.current++; return; }
+      if (r.keyIndex === 0) { report.current++; return; }
       await write(encrypt(key, r.plaintext, aad));
-      if (r.keyIndex === 0) report.upgraded++; else report.rotated++;
+      report.rotated++;
       perOrg.set(orgId, (perOrg.get(orgId) ?? 0) + 1);
     };
     const channels = await tx.query<{ id: string; org_id: string; target_encrypted: string }>('select id, org_id, target_encrypted from notification_channels where target_encrypted is not null for update');

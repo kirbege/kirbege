@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { explainFinding, explainInputOf, parseLedger, reconcileRevenue } from '@kirbege/core';
+import { explainFinding, explainInputOf, parseLedger } from '@kirbege/core';
 import { createServer, hubAddress, hubSource, reportSource, type FindingSource, type HubFetch } from '../src/index.js';
+import { reconcileRevenue } from '../../core/test/known.js';
 
 const plan = { name: 'std', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
 const report = reconcileRevenue({
@@ -40,7 +41,7 @@ describe('the MCP server over a report file', () => {
     const tools = (await client.listTools()).tools;
     expect(tools.map((t) => t.name).sort()).toEqual(['explain_finding', 'findings_summary', 'get_finding', 'list_findings']);
     for (const t of tools) expect(t.annotations, t.name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
-    expect(client.getInstructions()).toContain('Potential: it rests on Kirbege\'s model of the provider and is not a confirmed loss');
+    expect(client.getInstructions()).toContain('Potential: it rests on Kirbege\'s model of the provider or on a match, or something a confirmed amount needs is not known');
   });
 
   it('summarizes: open findings by confidence, and the report\'s own revenue at risk', async () => {
@@ -116,6 +117,23 @@ describe('the MCP server over the hub', () => {
     expect(new Set(hub.requests.map((r) => r.method))).toEqual(new Set(['GET']));
     expect(hub.requests.every((r) => r.auth === `Bearer ${token}` && r.url.startsWith('https://hub.example.com/api/v1/'))).toBe(true);
     expect(hub.requests.find((r) => r.url.includes('confidence='))!.url).toContain('customer=cus_a');
+  });
+
+  it('writes each amount in its own currency\'s digits, and names no one currency for findings in several', async () => {
+    const mixed = [['usd', 2], ['jpy', 0], ['kwd', 3]].map(([currency, minorUnitDigits], i) => ({ ...api, id: `disc_00000000000000a${i}`, currency, minorUnitDigits, impactMinor: 12_345 }));
+    const serve = (data: unknown[]): HubFetch => async (url) => {
+      const path = new URL(url).pathname;
+      const one = mixed.find((x) => path.endsWith(x.id));
+      return { status: 200, text: async () => JSON.stringify(path === '/api/v1/exposure' ? { data: {} } : one ? { data: one, minorUnitDigits: 2 } : { data, minorUnitDigits: 2 }) };
+    };
+    const { call } = await connect(hubSource('https://hub.example.com', token, serve(mixed)));
+    const listed = (await call('list_findings')).json!.findings as { amount: string }[];
+    expect(listed.map((f) => f.amount)).toEqual(['123.45 USD', '12,345 JPY', '12.345 KWD']);
+    expect((await call('findings_summary')).json).toMatchObject({ currency: null, findings: { total: 3 } });
+    expect((await call('explain_finding', { id: mixed[1]!.id })).text).toContain('12,345 JPY');
+    expect((await call('explain_finding', { id: mixed[1]!.id })).text).not.toContain('123.45');
+    const yen = await connect(hubSource('https://hub.example.com', token, serve([mixed[1]!])));
+    expect((await yen.call('findings_summary')).json).toMatchObject({ currency: 'jpy' });
   });
 
   it('never shows the token, and requires https except on localhost', async () => {
@@ -227,5 +245,29 @@ describe('the tools for usage reporting code, over a folder', () => {
     }
     expect((await call('drill_result', { dir: '..' })).error).toBe(true);
     expect((await call('check_send_log', { file: 'missing.jsonl' })).text).toContain('No file missing.jsonl');
+  });
+
+  it('a config in its folder cannot name a recording outside it, whether that file exists or not', async () => {
+    const { call } = await server();
+    const cfg = (eventsFile: string) => `version: 1
+meter: { eventName: units }
+plans: { p: { currency: usd, usage: { type: per_unit, unitPrice: "1" } } }
+scenarios:
+  - name: s
+    plan: p
+    period: { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    eventsFile: ${JSON.stringify(eventsFile)}
+    expect: { usage: 0 }
+`;
+    const outsideName = outside.split('/').pop()!;
+    for (const [i, path] of [join(outside, 'secret.jsonl'), `../${outsideName}/secret.jsonl`, 'link.jsonl', `../${outsideName}/no-such.jsonl`, '/no/such/file.jsonl'].entries()) {
+      writeFileSync(join(root, `out-${i}.yml`), cfg(path));
+      const r = await call('check_send_log', { file: 'usage.jsonl', config: `out-${i}.yml` });
+      expect(r.error, path).toBe(true);
+      expect(r.text, path).toContain('is outside the folder this reader may read');
+    }
+    // A recording inside the folder is read as before.
+    writeFileSync(join(root, 'in.yml'), cfg('usage.jsonl'));
+    expect((await call('check_send_log', { file: 'usage.jsonl', config: 'in.yml' })).error).toBe(false);
   });
 });

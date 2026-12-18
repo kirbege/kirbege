@@ -38,7 +38,7 @@ export function OverviewTab() {
           <PageModule title="What it means">
             <Box css={{ stack: 'y', gap: 'small' }}>
               <Inline>{coverage ?? scanAdvice(r)}</Inline>
-              {over ? <Banner type="caution" title={`Billed more than the meter now counts: ${over}`} description="Check before crediting: an event cancelled after the invoice was finalized can explain it." /> : null}
+              {over.map((o) => <Banner key={o.title} type="caution" title={o.title} description={o.description} />)}
             </Box>
           </PageModule>
         </>

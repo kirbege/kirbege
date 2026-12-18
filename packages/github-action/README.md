@@ -65,7 +65,7 @@ with `drill-result`: `drill-differing`, `drill-not-run`.
 
 ## A drill of your usage reporting
 
-[`kirbege drill`](../../docs/drill.md) runs your reporting code through eight failures around the end of a
+[`kirbege drill`](../../docs/drill.md) runs your reporting code through seven failures around the end of a
 billing period. Run it in a step of its own, with `--fail-on never` so this action does the reporting:
 
 ```yaml
@@ -77,8 +77,9 @@ billing period. Run it in a step of its own, with `--fail-on never` so this acti
 ```
 
 The scorecard has one row a scenario, with units added up over customers and no customer ID. Each scenario that
-differs is an error annotation that says what the reporting must do to pass. With `drill-result` set and no
-scenario file in the repository, the action reports the drill alone. The drill has a comment of its own, apart from
+differs is an error annotation that says what the reporting must do to pass. With `drill-result` set, `config` left
+unset and no `billing-tests.yml` in the repository, the action reports the drill alone. A `config` that names a file
+that is not there fails the check, drill or not. The drill has a comment of its own, apart from
 the billing tests' comment.
 
 ## Behavior notes

@@ -13,8 +13,8 @@
  * needs a second one), its own customers, meter events for them, and one meter event adjustment that cancels one of
  * those events. No subscription, price or invoice is created, so nothing it sends is ever billed.
  */
-import { Decimal } from 'decimal.js';
-import { METER_PROFILES, processEvents, type MeterConfig, type UsageEvent } from '@kirbege/core';
+import { Decimal } from '@kirbege/core';
+import { METER_PROFILES, maxOf, minOf, processEvents, type MeterConfig, type UsageEvent } from '@kirbege/core';
 import { StripeApiError, type StripeClient } from './client.js';
 import { isoFromUnix } from '@kirbege/core';
 
@@ -231,8 +231,8 @@ export async function runStripeProbe(client: StripeClient, opts: ProbeOptions = 
         });
       }
       const window = {
-        start: floorMin(Math.min(...events.map((e) => Date.parse(e.timestamp) / 1000))),
-        end: ceilMin(Math.max(...events.map((e) => Date.parse(e.timestamp) / 1000)) + 60),
+        start: floorMin(minOf(events.map((e) => Date.parse(e.timestamp) / 1000))),
+        end: ceilMin(maxOf(events.map((e) => Date.parse(e.timestamp) / 1000)) + 60),
       };
       windows.set(c.name, window);
       // Each meter is predicted by itself, with the other meter's events in view: they take identifiers too.

@@ -8,23 +8,23 @@ const live = token ? describe : describe.skip;
 live('Metronome (sandbox) still answers as Kirbege reads it', () => {
   const client = () => new MetronomeClient(token, { allowLiveRead: true });
   it('customers: id, ingest_aliases[], next_page; invoices: UPPER-CASE statuses, line periods, credit_type names', async () => {
-    const r = await client().request<{ data: { id: string; ingest_aliases: string[] }[]; next_page: string | null }>('GET', '/v1/customers', { query: { limit: 5 } });
+    const r = await client().get<{ data: { id: string; ingest_aliases: string[] }[]; next_page: string | null }>('/v1/customers', { limit: 5 });
     expect(Array.isArray(r.data)).toBe(true);
     expect('next_page' in r).toBe(true);
     const c = r.data[0];
     if (!c) return;
     expect(Array.isArray(c.ingest_aliases)).toBe(true);
-    const inv = await client().request<{ data: { status: string; credit_type: { name: string }; line_items: { starting_at?: string; ending_before?: string; quantity?: number }[] }[] }>('GET', `/v1/customers/${c.id}/invoices`, { query: { limit: 5 } });
+    const inv = await client().get<{ data: { status: string; credit_type: { name: string }; line_items: { starting_at?: string; ending_before?: string; quantity?: number }[] }[] }>(`/v1/customers/${c.id}/invoices`, { limit: 5 });
     for (const i of inv.data) {
       expect(i.status).toMatch(/^[A-Z_]+$/);
       expect(typeof i.credit_type.name).toBe('string');
     }
   });
   it('contracts (POST /v2/contracts/list, a read): id, starting_at, rate_card_id, overrides, commits and credits with ledgers', async () => {
-    const r = await client().request<{ data: { id: string; ingest_aliases: string[] }[] }>('GET', '/v1/customers', { query: { ingest_alias: 'mt-acme', limit: 2 } });
+    const r = await client().get<{ data: { id: string; ingest_aliases: string[] }[] }>('/v1/customers', { ingest_alias: 'mt-acme', limit: 2 });
     const c = r.data[0];
     if (!c) return;
-    const list = await client().request<{ data: { id: string; starting_at: string; rate_card_id?: string; overrides?: { type: string; starting_at: string }[]; commits?: { access_schedule?: { schedule_items: unknown[] }; ledger?: { type: string }[] }[]; credits?: unknown[] }[] }>('POST', '/v2/contracts/list', { body: { customer_id: c.id, include_ledgers: true } });
+    const list = await client().postQuery<{ data: { id: string; starting_at: string; rate_card_id?: string; overrides?: { type: string; starting_at: string }[]; commits?: { access_schedule?: { schedule_items: unknown[] }; ledger?: { type: string }[] }[]; credits?: unknown[] }[] }>('/v2/contracts/list', { customer_id: c.id, include_ledgers: true });
     expect(list.data.length).toBeGreaterThan(0);
     for (const k of list.data) {
       expect(typeof k.id).toBe('string');
@@ -37,7 +37,7 @@ live('Metronome (sandbox) still answers as Kirbege reads it', () => {
     }
   });
   it('billable metrics: aggregation_type, aggregation_key, event_type_filter', async () => {
-    const r = await client().request<{ data: { id: string; aggregation_type: string; aggregation_key?: string | null; event_type_filter?: { in_values: string[] } }[] }>('GET', '/v1/billable-metrics', { query: { limit: 5 } });
+    const r = await client().get<{ data: { id: string; aggregation_type: string; aggregation_key?: string | null; event_type_filter?: { in_values: string[] } }[] }>('/v1/billable-metrics', { limit: 5 });
     for (const m of r.data) {
       expect(typeof m.aggregation_type).toBe('string');
       if (m.event_type_filter) expect(Array.isArray(m.event_type_filter.in_values)).toBe(true);

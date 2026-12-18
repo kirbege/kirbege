@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkLedger, customerMapFrom, formatLedgerCheck, parseCustomerMap, reconcileRevenue, parseLedger, resolvePeriod } from '../src/index.js';
+import { checkLedger, customerMapFrom, formatLedgerCheck, parseCustomerMap, parseLedger, resolvePeriod } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 describe('resolvePeriod', () => {
   const now = new Date('2026-03-10T15:30:00Z');

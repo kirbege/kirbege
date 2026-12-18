@@ -44,6 +44,6 @@ assure: { ledger: "logs/ledger-{month}.jsonl", recording: "logs/usage-{month}.js
     expect(err).toBe('');
     expect(code).toBe(0);
     const report = JSON.parse(out) as { discrepancies: { confidence: string; cause: string; impact: { amountMinor: number } }[] };
-    expect(report.discrepancies).toEqual([expect.objectContaining({ confidence: 'confirmed', cause: 'never_sent', impact: expect.objectContaining({ amountMinor: 100 }) })]);
+    expect(report.discrepancies).toEqual([expect.objectContaining({ confidence: 'potential', notKnown: ['subscribed', 'discount', 'credit'], cause: 'never_sent', impact: expect.objectContaining({ amountMinor: 100 }) })]);
   });
 });

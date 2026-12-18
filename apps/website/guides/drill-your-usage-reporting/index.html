@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Drill your usage reporting through failures · Kirbege</title>
+  <meta name="description" content="Run your usage reporting through seven failures around the end of a billing period, and see what each would bill, with no provider account.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Test</span></nav>
+      <h1>Drill your usage reporting</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
+
+      <p class="lede"><code>kirbege drill</code> runs your usage reporting through seven failures around the end of a billing period: outages, answers that never arrive, rate limits, your own job being down. It compares what each one bills with a run where nothing failed. The recorder stands in for the provider on your machine, so nothing is sent anywhere and no provider account is needed.</p>
+      <!-- on-this-page -->
+
+      <h2 id="rule">What it checks</h2>
+      <p>One rule, which needs no ledger: <b>for the same usage, every scenario must bill each customer the same units in the same period as the baseline.</b> Units in neither period were not billed, extra units were billed twice, and units that left the period for the next one moved.</p>
+      <p>What a scenario bills is the provider’s rules as Kirbege models them, applied to what your application sent. A drill result is a test result. It is never a measured loss.</p>
+
+      <h2 id="try">Try it on the example</h2>
+      <p>The repository has a small reporter to drill in a few seconds, with no account anywhere: two customers use one unit a minute, and a job reports their usage once an hour (<a href="https://github.com/Kirbege/kirbege/tree/main/examples/drill">examples/drill</a>). In the <code>hourly</code> pattern each finished hour is one event, dated at the hour, under an identifier made from the hour, and a failed send is sent again until Stripe has it.</p>
+<pre class="code"><span class="c">$ cd examples/drill
+$ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T00:00:00Z \
+    --out out/hourly -- node reporter.mjs hourly</span>
+✓ baseline: Nothing fails
+  142 requests; 8520 units billed across the period and the next, for 2 customers.
+  ✓ Matches your own record of usage (out/hourly/baseline/ledger.csv) in both periods.
+
+✓ request-faults: Single requests fail: a lost answer, a 503, a timeout, two rate limits and a two-hour delay (requests 2 to 8)
+  Billed the same as the baseline (147 requests).
+
+✗ outage-across-period-end: The provider is down from 2026-01-31T23:00:00Z to 2026-02-01T01:00:00Z, across the end of the period
+  240 units not billed (arrived after the invoice closed), for 2 customers.
+  To pass: Usage from before the period ended is still sent, dated when it happened, before the invoice closes.
+  · check: 4 events dated in a billing period reached Stripe more than 1 h after it ended: 240 units are not on that period's invoice
+…
+3 of 7 scenarios differ from the baseline. Each run's recording is beside the result: `kirbege check &lt;scenario&gt;.jsonl` says what in the sending explains it.</pre>
+      <p>This reporter loses nothing, yet after an outage across the end of the period its usage reaches Stripe after the invoice has closed. Stripe closes it an hour after the period ends by default. The example’s README has a table of what each of its four patterns costs in every scenario, on Stripe and on Metronome.</p>
+
+      <h2 id="scenarios">The eight scenarios</h2>
+      <p>A baseline where nothing fails, and seven failures. <code>--list</code> prints them with their exact times for your period; these are for January 2026 with an hourly job.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Scenario</th><th>What happens</th><th>Passes when</th></tr></thead>
+        <tbody>
+          <tr><td><code>baseline</code></td><td>Nothing fails</td><td>It is what every other run is compared with. With your own record of usage, it is compared with that</td></tr>
+          <tr><td><code>request-faults</code></td><td>Requests 2 to 8 fail one by one: a lost answer, a 503, a timeout, two rate limits and a two-hour delay</td><td>Each failed request is sent again under the same identifier, and a request whose answer was lost is not counted twice</td></tr>
+          <tr><td><code>outage-across-period-end</code></td><td>The provider is down from 23:00 on the last day to 01:00 after the end</td><td>Usage from before the period ended is still sent, dated when it happened, before the invoice closes</td></tr>
+          <tr><td><code>long-outage-across-period-end</code></td><td>Down from 21:00 to 03:00</td><td>Nothing is dropped when the outage outlasts the retries</td></tr>
+          <tr><td><code>unanswered-run</code></td><td>For one run, a day before the end, the provider accepts every request and no answer arrives</td><td>The next run sends the same events under the same identifiers, so the provider drops them as repeats</td></tr>
+          <tr><td><code>unanswered-at-period-end</code></td><td>The same for the last run of the period</td><td>As above, and the usage stays in the period it happened in</td></tr>
+          <tr><td><code>rate-limited-at-period-end</code></td><td>Every request in the last run of the period is answered 429</td><td>Rate-limited requests are retried later, not dropped, and are dated when the usage happened</td></tr>
+          <tr><td><code>job-down-across-period-end</code></td><td>Your own job does not run from five hours before the end to six after</td><td>When the job starts again it sends what it missed, dated when it happened</td></tr>
+        </tbody>
+      </table></div>
+      <p><code>--every</code> says how often your job runs (default <code>1h</code>); the windows are sized to hold at least one run. <code>--scenario &lt;name&gt;</code> runs only that one beside the baseline.</p>
+
+      <h2 id="command">Your command</h2>
+      <p>The drill runs your command once per scenario, after <code>--</code>. The command must:</p>
+      <ol>
+        <li><strong>Send usage to the recorder.</strong> Point your billing SDK’s base URL at <code>KIRBEGE_RECORDER_URL</code>, as in <a href="/guides/test-your-integration/#record">Test your integration</a>.</li>
+        <li><strong>Simulate the days around the end of the period</strong>, the same way every time: feed the same usage, run your reporting job on its schedule, and keep the recorder’s clock in step with yours (<code>PUT $KIRBEGE_RECORDER_URL/__kirbege/clock</code> with <code>{"now": "&lt;ISO time&gt;"}</code> before each run of the job). Two days before <code>KIRBEGE_DRILL_PERIOD_END</code> to one day after is enough for an hourly job.</li>
+        <li><strong>Leave the job idle</strong> between <code>KIRBEGE_DRILL_DOWN_FROM</code> and <code>KIRBEGE_DRILL_DOWN_TO</code> when they are not empty, while usage goes on. Only <code>job-down-across-period-end</code> sets them.</li>
+        <li><strong>Exit 0.</strong> A command that fails is a scenario that was not run.</li>
+      </ol>
+      <p>It also gets <code>KIRBEGE_DRILL_SCENARIO</code>, <code>KIRBEGE_DRILL_PERIOD_START</code> and <code>KIRBEGE_DRILL_DIR</code>. If it writes its own record of the usage it fed to <code>$KIRBEGE_DRILL_DIR/ledger.csv</code> (<code>customer</code>, <code>quantity</code>, <code>timestamp</code>), the baseline is compared with that too. That is where usage sent after the period ended, with nothing failing, shows up.</p>
+      <p>The example’s <a href="https://github.com/Kirbege/kirbege/blob/main/examples/drill/reporter.mjs">reporter.mjs</a> is a complete command in about 80 lines of JavaScript.</p>
+
+      <h2 id="config">Your meter’s settings</h2>
+      <p>With <code>-c kirbege.yml</code> the meter’s own settings apply: its aggregation, a time window, and above all <code>lateArrivalGraceSeconds</code>, the time your account leaves between the end of a period and its invoice. Stripe’s default is one hour; it can be set up to 72 hours in Billing settings. Set the config to match your account.</p>
+      <p>On the example, a config with <code>lateArrivalGraceSeconds: 259200</code> (72 hours) turns all three failing scenarios of the <code>hourly</code> pattern to ✓: the usage still reaches Stripe before the invoice closes.</p>
+
+      <h2 id="result">Read the result</h2>
+      <ul>
+        <li><strong>The exit code</strong> is 1 when a scenario differs from the baseline, the baseline differs from your record of usage, or a scenario could not be run. <code>--fail-on never</code> turns that off.</li>
+        <li><strong><code>--out</code></strong> (default <code>drill/</code>) holds <code>drill.json</code>, <code>drill.txt</code>, and one recording per scenario. Each recording holds everything the application tried, failed requests included. The results are rewritten after every scenario, so a drill you stop keeps what it found.</li>
+        <li><strong>The <code>· check:</code> lines</strong> are what <code>kirbege check</code> found in that scenario’s recording: usually the reason for the difference.</li>
+        <li><strong><code>-f markdown -o scorecard.md</code></strong> writes the scorecard as a table: one row a scenario, units added up over customers, no customer ID.</li>
+      </ul>
+
+      <h2 id="ci">In your pipeline</h2>
+      <p>Run the drill where you test the reporting code. On GitHub, the Kirbege action puts the scorecard in the job summary and in one pull request comment, and fails the check when a scenario differs:</p>
+<pre class="code"><span class="k">- run:</span> npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T00:00:00Z
+       --out drill --fail-on never -- npm run test:billing-drill
+<span class="k">- uses:</span> Kirbege/action@v1
+  <span class="k">with:</span>
+    <span class="k">drill-result:</span> drill</pre>
+      <p>Anywhere else, the drill’s own exit code gates the job; keep <code>drill/</code> as an artifact. <code>--upload</code> also keeps each drill’s scorecard in the hub: verdicts and totals only, no customer ID, event or recording.</p>
+      <p>A billing SDK that retries by itself waits in real time between tries, which would make the outage scenarios slow. Inside the drill’s outage windows the recorder tells Stripe’s SDKs not to retry, so each failed call returns at once; your own job’s retrying, which is what the drill tests, is untouched. <code>--sdk-retries</code> turns that off.</p>
+
+      <h2 id="switch">Before you switch providers</h2>
+      <p>A drill needs no account at the provider, so the reporting you have written for a new provider can be drilled before it sends a real event. Drill the old and the new over the same period, then compare the two:</p>
+<pre class="code"><span class="c">$ npx kirbege migrate drill --from drill-stripe --to drill-metronome --map migration-map.csv</span></pre>
+      <p>It exits 1 unless every scenario bills the same or better on the new side. Once both providers are running, <code>migrate compare</code> with <code>--drill-from</code> and <code>--drill-to</code> carries this comparison in its sign-off report: <a href="/guides/switch-billing-providers/">Switch billing providers safely</a>.</p>
+
+      <h2 id="limits">What it does not show</h2>
+      <ul>
+        <li><strong>Whether your usage is counted correctly to begin with.</strong> The baseline is trusted unless your command writes a ledger.</li>
+        <li><strong>The provider itself.</strong> Its rules are Kirbege’s model of them; the <a href="/providers/">provider matrix</a> says what is measured and what is taken from documentation. After a drill, <code>kirbege assure</code> on real data is the check.</li>
+        <li><strong>Other periods.</strong> An application that works out billing periods itself should also be drilled on a period that follows a short month, with a subscription anchored on the 29th to the 31st.</li>
+        <li><strong>Failures inside your own system</strong>, such as a database write that fails after the provider accepted the usage. <code>unanswered-run</code> reaches the same state from outside for most reporters.</li>
+      </ul>
+      <p>The full reference, with how running totals and time windows fail, is <a href="https://github.com/Kirbege/kirbege/blob/main/docs/drill.md">docs/drill.md</a>.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/test-your-integration/">Next: Test your integration →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

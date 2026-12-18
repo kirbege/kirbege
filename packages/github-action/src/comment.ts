@@ -17,19 +17,41 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 const MAX_BODY = 65_000; // GitHub limit is 65,536 characters
 const MAX_PAGES = 10;
 
+interface Listed { id: number; body?: string | null; user?: { id: number; type?: string } | null }
+
+/**
+ * The comment this action wrote earlier, to update. The marker alone does not make a comment ours: anyone who can
+ * comment can post it first, and would then own, and could rewrite, the comment the report lands in. So its author
+ * must be a bot (the workflow's own token and GitHub Apps comment as one; a person cannot) or, for a personal access
+ * token, the account the token belongs to.
+ */
 export async function findComment(t: CommentTarget, fetchFn: FetchLike): Promise<number | null> {
+  let self: number | null | undefined; // asked for once, and only when a person's comment starts with the marker
   for (let page = 1; page <= MAX_PAGES; page++) {
     const res = await fetchFn(`${t.apiUrl}/repos/${t.repository}/issues/${t.issueNumber}/comments?per_page=100&page=${page}`, {
       method: 'GET',
       headers: headers(t.token),
     });
     if (!res.ok) throw new Error(`listing comments failed: HTTP ${res.status} ${await res.text()}`);
-    const items = (await res.json()) as { id: number; body?: string }[];
-    const hit = items.find((c) => c.body?.includes(t.marker));
-    if (hit) return hit.id;
+    const items = (await res.json()) as Listed[];
+    for (const c of items) {
+      if (!c.body?.startsWith(t.marker) || !c.user) continue;
+      if (c.user.type === 'Bot') return c.id;
+      if (self === undefined) self = await tokenOwner(t, fetchFn);
+      if (self !== null && c.user.id === self) return c.id;
+    }
     if (items.length < 100) return null;
   }
   return null;
+}
+
+/** The account a personal access token belongs to; null for a workflow's or an app's token, which GitHub refuses here. */
+async function tokenOwner(t: CommentTarget, fetchFn: FetchLike): Promise<number | null> {
+  const res = await fetchFn(`${t.apiUrl}/user`, { method: 'GET', headers: headers(t.token) });
+  if (res.status === 401 || res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`reading the token's account failed: HTTP ${res.status}`);
+  const { id } = (await res.json()) as { id?: unknown };
+  return typeof id === 'number' ? id : null;
 }
 
 export async function upsertComment(

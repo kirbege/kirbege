@@ -36,7 +36,9 @@ export interface StripePrice {
   tiers?: StripeTier[] | null;
   unit_amount_decimal?: string | null;
   transform_quantity?: { divide_by: number; round: 'up' | 'down' } | null;
-  recurring?: { interval: string; usage_type: 'metered' | 'licensed'; meter?: string | null } | null;
+  recurring?: { interval: string; interval_count?: number; usage_type: 'metered' | 'licensed'; meter?: string | null } | null;
+  /** The price's amounts in each currency it is sold in, its own included. Left out unless asked for, and so are the tiers in them. */
+  currency_options?: Record<string, { unit_amount_decimal?: string | null; tiers?: StripeTier[] | null }> | null;
 }
 export interface StripeMeter {
   id: string;
@@ -80,6 +82,18 @@ export function stripeScaleWarnings(plans: Record<string, { currency: string; mi
 }
 
 const money = (v: string, currency: string) => `${v} ${currency.toUpperCase()}`;
+
+/**
+ * A price as an invoice in `currency` charges it. A price has one default currency and can hold amounts of its own in
+ * others (currency_options), which are no conversion of the default ones: 20 cents can be 30 yen. Null when it has none
+ * for the currency: what it charges there is then not known from the price.
+ */
+export function priceInCurrency(price: StripePrice, currency: string): StripePrice | null {
+  const wanted = currency.toLowerCase();
+  if (price.currency.toLowerCase() === wanted) return price;
+  const option = price.currency_options?.[wanted];
+  return option ? { ...price, currency: wanted, unit_amount_decimal: option.unit_amount_decimal ?? null, tiers: option.tiers ?? null } : null;
+}
 
 /** Translates a Stripe metered price into Kirbege's usage pricing, or explains why it cannot. */
 export function stripeUsagePrice(price: StripePrice): UsagePrice | string {

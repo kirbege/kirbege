@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -69,6 +70,8 @@ plans:
       <p>If your price depends on a property (per model, per tier), add a <code>dimension</code>: see <a href="/guides/config-reference/#dimension">Config reference</a>.</p>
 
       <h2 id="export">3. Check your usage export</h2>
+      <p><strong>No export yet?</strong> For a first run, one total per customer is enough. Name your usage table’s columns in <code>kirbege.yml</code> (<code>ledgerColumns: { customer: account_id, quantity: tokens, timestamp: created_at, id: event_id }</code>) and <code>npx kirbege ledger export --table usage_events --totals</code> sums the month in Postgres, BigQuery or Snowflake, read-only, and writes the file: one line per customer, and the rows stay in your database. <a href="/guides/export-your-usage/#export">Export your usage</a> has the details.</p>
+      <p>With an export of rows, check it:</p>
 <pre class="code"><span class="c">$ npx kirbege ledger check</span></pre>
       <p>Fix anything marked <b>✗</b>: <a href="/guides/troubleshooting/#ledger">Troubleshooting</a>.</p>
 
@@ -79,7 +82,7 @@ Reading Metronome data, read-only (Kirbege cannot tell a sandbox token from a pr
 Revenue assurance · 2026-01-01 to 2026-02-01 · plan standard
 ...</pre>
       <p>Metronome answers usage questions for whole UTC days, so periods must start and end at midnight UTC; <code>last-month</code> and <code>2026-01</code> always do.</p>
-      <p>Amounts are read from invoices whose credit type is a currency in cents (for example "USD (cents)"); invoices in custom credit types are listed as not compared.</p>
+      <p>Amounts are read from invoices whose credit type is a currency in cents (for example "USD (cents)"); an invoice in a custom credit type is listed as not compared. When an invoice in money charges some usage in a custom unit, the quantity of that usage is still compared, and its amounts are not.</p>
 
       <h2 id="next">5. Next</h2>
       <ul>
@@ -101,8 +104,9 @@ Revenue assurance · 2026-01-01 to 2026-02-01 · plan standard
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

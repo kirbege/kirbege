@@ -88,6 +88,48 @@ describe('migration parity', () => {
     expect(p.warnings).toContain('No customer had invoices on both sides, so nothing was compared: the gate does not pass.');
   });
 
+  describe('a side whose usage lines cannot be told apart (no config names what bills usage)', () => {
+    const other = (amountMinor: number) => ({ id: 'x', kind: 'other' as const, amountMinor });
+    const oldI = [inv('o1', 'acme', [base(1000), usage(1000, '100')]), inv('o2', 'bolt', [base(1000), usage(1000, '100')])];
+    const newI = [inv('n1', 'acme', [other(1000), other(1000)]), inv('n2', 'bolt', [other(1000), other(1200)])];
+
+    it('does not say that usage differs: it says what was not compared, and compares the charges as one amount', () => {
+      const p = compareMigration(oldI, newI, { ...opts, to: 'Lago', usageLink: { to: 'lago: { billableMetric: <code> }' } });
+      expect(p.customers.map((c) => [c.customer, c.status, c.notes])).toEqual([
+        ['acme', 'match', expect.any(Array)],
+        ['bolt', 'mismatch', ['usage quantity not compared: no line on Lago is read as usage (Stripe bills 100)', 'usage, base fee and other lines together 20.00 → 22.00 (+2.00)']],
+      ]);
+      expect(formatMigrationText(p)).not.toContain('counted different usage');
+      expect(p.warnings).toEqual(['No line on any Lago invoice is read as usage, so quantities are not compared, and usage, base fees and other lines are compared as one amount. If Lago does bill usage there, name it in a plan of the config (lago: { billableMetric: <code> }) and run again to see them apart.']);
+      // The other way round, with no link to name; and the amounts still decide the gate.
+      const back = compareMigration(newI, oldI, { ...opts, from: 'invoices.json' });
+      expect(back.customers[1]!.notes).toEqual(['usage quantity not compared: no line on invoices.json is read as usage (Metronome bills 100)', 'usage, base fee and other lines together 22.00 → 20.00 (-2.00)']);
+      expect(back.warnings[0]).toContain('If invoices.json does bill usage there, mark those lines as usage to see them apart.');
+      expect([p.summary.pass, back.summary.pass]).toEqual([false, false]);
+    });
+
+    it('still names discounts, credits and tax apart', () => {
+      const p = compareMigration([inv('o', 'a', [usage(1000, '1'), { id: 'd', kind: 'discount', amountMinor: -100 }])], [inv('n', 'a', [other(1000), tax(50)])], opts);
+      expect(p.customers[0]!.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^discounts -1\.00 → 0\.00/)]));
+      expect(p.customers[0]!.notes.join()).not.toContain('together'); // 10.00 on both sides
+    });
+
+    it('a usage line with no quantity is not a quantity of 0, and the CSV leaves both cells empty', () => {
+      const noQty = { id: 'u', kind: 'usage' as const, amountMinor: 900 };
+      const p = compareMigration([inv('o', 'a', [usage(1000, '100')])], [inv('n', 'a', [noQty])], { ...opts, to: 'Polar' });
+      expect(p.customers[0]!.notes).toEqual(['usage quantity not compared: a usage line on Polar gives no quantity (Stripe bills 100)', 'usage charges 10.00 → 9.00 (-1.00)']);
+      expect(p.warnings).toEqual([]);
+      const cells = formatMigrationCsv(p).split('\n').map((l) => l.split(','));
+      expect(cells[1]!.slice(cells[0]!.indexOf('old_usage_quantity'), cells[0]!.indexOf('new_usage_quantity') + 1)).toEqual(['100', '']);
+    });
+
+    it('one customer billed for no usage, beside others that are, is a difference to look at', () => {
+      const p = compareMigration(oldI, [newI[0]!, inv('n2', 'bolt', [base(1000), usage(1000, '100')])], opts);
+      expect(p.warnings).toEqual([]);
+      expect(p.customers[0]!.notes.join()).toContain('usage charges 10.00 → 0.00');
+    });
+  });
+
   it('fingerprints inputs independent of order', () => {
     const a = [inv('o1', 'a', [base(1)]), inv('o2', 'b', [base(2)])];
     const p1 = compareMigration(a, a, opts), p2 = compareMigration([...a].reverse(), a, opts);

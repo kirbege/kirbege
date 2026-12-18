@@ -5,7 +5,7 @@ import {
   type BaselineComparison, type DrillResult,
 } from '@kirbege/core';
 import { upsertComment, type FetchLike } from './comment.js';
-import { annotation, appendSummary, getBooleanInput, getInput, setOutput, type Env } from './workflow.js';
+import { annotation, appendSummary, getBooleanInput, getInput, inert, setOutput, type Env } from './workflow.js';
 
 export interface ActionDeps {
   env: Env;
@@ -19,7 +19,10 @@ export interface ActionDeps {
 export async function runAction({ env, fetch, log, cwd }: ActionDeps): Promise<number> {
   try {
     const root = resolve(env.GITHUB_WORKSPACE ?? cwd, getInput(env, 'working-directory') || '.');
-    const configInput = getInput(env, 'config') || 'billing-tests.yml';
+    // Left unset, the scenario file is billing-tests.yml, and a workflow that only drills may have none. One that is named
+    // must be there: a name typed wrong beside a passing drill would otherwise pass the check with no scenario run.
+    const configNamed = getInput(env, 'config');
+    const configInput = configNamed || 'billing-tests.yml';
     const configPath = resolve(root, configInput);
     const configRel = relative(env.GITHUB_WORKSPACE ?? cwd, configPath) || configInput;
     const baselineInput = getInput(env, 'baseline');
@@ -57,7 +60,7 @@ export async function runAction({ env, fetch, log, cwd }: ActionDeps): Promise<n
       if (wantComment) await comment(env, fetch, log, `<!-- kirbege-drill:${drillRel} -->`, drillMarkdown, bad);
       drillCode = bad && drillFailOn === 'differs' ? 1 : 0;
       // A workflow that only drills has no scenario file: nothing more to do.
-      if (!existsSync(configPath)) return drillCode;
+      if (!configNamed && !existsSync(configPath)) return drillCode;
     }
 
     const config = loadTestFile(configPath);
@@ -74,8 +77,8 @@ export async function runAction({ env, fetch, log, cwd }: ActionDeps): Promise<n
       cmp = compareBaseline(loadBaseline(baselinePath), run, { tolerancePercent: tolerance, configScenarios: config.scenarios.map((s) => s.name) });
     }
 
-    // Job log
-    log(formatText(run, { color: true }));
+    // Job log. The results hold names and values from the scenario file: printed with the runner's commands off.
+    log(inert(formatText(run, { color: true })));
     if (cmp?.changes.length) {
       for (const c of cmp.changes) {
         const msg = `${c.scenario} › ${c.customer} ${c.field}: ${c.previous} → ${c.current}${c.difference ? ` (${c.difference}${c.percent ? `, ${c.percent}%` : ''})` : ''}`;

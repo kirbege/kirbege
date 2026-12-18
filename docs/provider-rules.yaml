@@ -524,7 +524,7 @@ rules:
   - rule: lago.reads
     provider: lago
     behavior: What Kirbege reads (read-only)
-    statement: Customer usage (past_usage is built from invoiced fees, and the report says so), invoices, and plans (for drift and import); GET only, live needs --allow-live-read
+    statement: Customer usage (past_usage is built from invoiced fees, and the report says so; a period that has ended and has no invoice yet is in neither past_usage nor current_usage, so it is reported as not read, never as 0), invoices, and plans (for drift and import); GET only, live needs --allow-live-read
     value: null
     model_field: null
     verified: experiment

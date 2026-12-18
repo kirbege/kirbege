@@ -80,7 +80,7 @@ export function checkRecordedEvents(file: TestFile, events: RecordedEvent[], opt
     period,
     meter: { ...overrides, ...(provider !== undefined ? { profile: provider } : {}), ...(eventName !== file.meter.eventName ? { eventName } : {}) },
     ...(opts.credits !== undefined ? { credits: opts.credits } : {}),
-    events: events.map(({ provider: _provider, timeAssumed: _timeAssumed, ...e }) => ({ ...e })),
+    events: events.map(({ provider: _provider, timeAssumed: _timeAssumed, scope: _scope, ...e }) => ({ ...e })),
     expect: opts.expect ?? { events: {} },
   };
   const parsed = parseTestFile({ version: 1, meter: file.meter, plans: file.plans, ...(file.dimension ? { dimension: file.dimension } : {}), scenarios: [scenario] }, 'expectation');

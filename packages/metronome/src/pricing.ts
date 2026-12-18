@@ -61,13 +61,13 @@ export function metronomeUsagePrice(rate: MetronomeRate): { currency: string; mi
 }
 
 export async function fetchMetronomeRate(client: MetronomeClient, rateCard: string, product: string, at: string): Promise<RateRow | null> {
-  const res = await client.request<{ data: RateRow[] }>('POST', '/v1/contract-pricing/rate-cards/getRates', { body: { rate_card_id: rateCard, at, selectors: [{ product_id: product }] } });
+  const res = await client.postQuery<{ data: RateRow[] }>('/v1/contract-pricing/rate-cards/getRates', { rate_card_id: rateCard, at, selectors: [{ product_id: product }] });
   return res.data.find((r) => r.product_id === product) ?? null;
 }
 
 /** A product's tags as they are now (POST /v1/contract-pricing/products/get, `current.tags`; a read). */
 export async function fetchMetronomeProductTags(client: MetronomeClient, product: string): Promise<string[]> {
-  const p = await client.request<{ data: { current?: { tags?: string[] | null } } }>('POST', '/v1/contract-pricing/products/get', { body: { id: product } });
+  const p = await client.postQuery<{ data: { current?: { tags?: string[] | null } } }>('/v1/contract-pricing/products/get', { id: product });
   return p.data.current?.tags ?? [];
 }
 
@@ -84,7 +84,7 @@ export async function checkMetronomeDrift(client: MetronomeClient, file: TestFil
       r.findings.push({ level: 'note', message: 'not linked to a Metronome rate card and product (add metronome: { rateCard: <id>, product: <id> } to check it)' });
       continue;
     }
-    const product = await client.request<{ data: { type?: string; archived_at?: string | null; current?: { name?: string; billable_metric_id?: string } } }>('POST', '/v1/contract-pricing/products/get', { body: { id: link.product } });
+    const product = await client.postQuery<{ data: { type?: string; archived_at?: string | null; current?: { name?: string; billable_metric_id?: string } } }>('/v1/contract-pricing/products/get', { id: link.product });
     if (product.data.archived_at) r.findings.push({ level: 'warning', message: `product ${link.product} is archived` });
     const metric = product.data.current?.billable_metric_id;
     if (link.billableMetric && metric && metric !== link.billableMetric) r.findings.push({ level: 'error', message: `product ${link.product} bills billable metric ${metric}; the config says ${link.billableMetric}` });
@@ -110,7 +110,7 @@ export async function importMetronomePlan(client: MetronomeClient, rateCard: str
   if (!row) throw new Error(`rate card ${rateCard} has no rate for product ${product} at ${at}`);
   const usage = metronomeUsagePrice(row.rate);
   if (typeof usage === 'string') throw new Error(usage);
-  const p = await client.request<{ data: { current?: { billable_metric_id?: string } } }>('POST', '/v1/contract-pricing/products/get', { body: { id: product } });
+  const p = await client.postQuery<{ data: { current?: { billable_metric_id?: string } } }>('/v1/contract-pricing/products/get', { id: product });
   const metric = p.data.current?.billable_metric_id;
   return { currency: usage.currency, usage: usage.usage, metronome: { ...(metric ? { billableMetric: metric } : {}), product, rateCard } };
 }

@@ -21,8 +21,9 @@ const noInvoices = async (url: string, init: { method: string }) => {
   return { status: 200, text: async () => JSON.stringify(path.includes('/api/v2/') ? { list: [] } : { data: [], pagination_metadata: { has_more: false, next_cursor: null } }) };
 };
 
+const FEB = { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' };
 /** A February period still open on Feb 10: evt_2 was never sent, evt_1 was (the provider counted 600, confirming it). */
-function openPeriod(profile: string, extraMeter = '') {
+function openPeriod(profile: string, extraMeter = '', invoiced = false) {
   const dir = mkdtempSync(join(tmpdir(), 'kirbege-corrections-'));
   writeFileSync(join(dir, 'ledger.csv'), 'id,customer,quantity,timestamp\nevt_1,acme,600,2026-02-03T10:00:00Z\nevt_2,acme,500,2026-02-04T10:00:00Z\n');
   writeFileSync(join(dir, 'recording.jsonl'), `${JSON.stringify({ id: 'evt_1', customer: 'acme', eventName: 'api_requests', quantity: '600', timestamp: '2026-02-03T10:00:00Z', receivedAt: '2026-02-03T10:00:01Z' })}\n`);
@@ -31,8 +32,10 @@ function openPeriod(profile: string, extraMeter = '') {
 meter: { eventName: api_requests, profile: ${profile}${extraMeter} }
 plans:
   growth: { currency: usd, usage: { type: per_unit, unitPrice: "0.10" } }
-assure: { ledger: ledger.csv, period: 2026-02, recording: recording.jsonl, usage: { file: provider-usage.csv }, corrections: out, failOn: never }
+assure: { ledger: ledger.csv, period: 2026-02, recording: recording.jsonl, usage: { file: provider-usage.csv }${invoiced ? ', invoices: { file: invoices.json }' : ''}, corrections: out, failOn: never }
 `);
+  // What was counted, billed: it shows that they were billed for February, and that no credit paid for it.
+  if (invoiced) writeFileSync(join(dir, 'invoices.json'), JSON.stringify([{ id: 'in_1', customer: 'acme', period: FEB, currency: 'usd', status: 'paid', lines: [{ id: 'u', kind: 'usage', quantity: '600', amountMinor: 6000 }], totalMinor: 6000 }]));
   return dir;
 }
 
@@ -51,20 +54,26 @@ describe('assure --corrections', () => {
     expect(parseRecording(readFileSync(join(dir, 'out/resend.jsonl'), 'utf8'), 'resend')).toEqual([expect.objectContaining({ id: 'evt_2', customer: 'acme', quantity: '500' })]);
     const md = readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8');
     expect(md).toContain('sent nothing');
-    expect(md).toContain('## Send again: 1 event (1 finding, 50.00 USD)');
+    expect(md).toContain('## Send again: 1 event (1 finding, 50.00 USD potential)');
     expect(md).toContain('**Send before 2026-03-01 01:00 UTC**');
     expect(md).toContain("Checked against stripe's rules as if sent now: all 1 would be billed for this period.");
   });
 
   it('past the provider\'s age limit, bills the event by hand instead of resending it', async () => {
     // With a 20-day age limit, evt_2 (Feb 4) can no longer be sent on Feb 26, though the period is still open.
-    const dir = openPeriod('stripe', ', maxEventAgeDays: 20, lateArrivalGraceSeconds: 864000');
+    const dir = openPeriod('stripe', ', maxEventAgeDays: 20, lateArrivalGraceSeconds: 864000', true);
     await cli(['assure', '-c', join(dir, 'kirbege.yml')], '2026-02-26T09:00:00Z');
     const md = readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8');
     // Past the age limit, recovery already says to bill by hand: nothing is put in the resend file.
     expect(readFileSync(join(dir, 'out/resend.jsonl'), 'utf8')).toBe('');
     expect(readFileSync(join(dir, 'out/charges.csv'), 'utf8')).toContain(',acme,acme,,charge,50.00,USD,Event evt_2 was never sent to the provider');
     expect(md).toContain('## Bill or credit by hand: 1');
+    // With no invoice read, nobody is charged by hand before somebody has looked: an event sent again needs no more than
+    // the count to be wrong, and a charge needs the loss to be one.
+    const open = openPeriod('stripe', ', maxEventAgeDays: 20, lateArrivalGraceSeconds: 864000');
+    await cli(['assure', '-c', join(open, 'kirbege.yml')], '2026-02-26T09:00:00Z');
+    expect(readFileSync(join(open, 'out/charges.csv'), 'utf8')).not.toContain('evt_2');
+    expect(readFileSync(join(open, 'out/CORRECTIONS.md'), 'utf8')).toContain('## Confirm first: 1');
   });
 
   it('writes each provider\'s own ingest shape, and leaves Lago to do by hand', async () => {
@@ -111,14 +120,14 @@ describe('assure --corrections', () => {
     });
     expect(readFileSync(join(dir, 'out/amend.jsonl'), 'utf8')).toBe('');
     const md = readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8');
-    expect(md).toContain('## Backfill in Orb: 1 event in 1 backfill (1 finding, 50.00 USD)');
+    expect(md).toContain('## Backfill in Orb: 1 event in 1 backfill (1 finding, 50.00 USD potential)');
     // Orb issues the invoice 12 hours after the period ends: the backfill has to be closed by then.
     expect(md).toContain('**Close each before 2026-03-01 12:00 UTC**');
     expect(md).toContain("## Orb's own tools");
     expect(md).not.toContain('Checked against');
     // On the day itself the event is inside the grace period and is sent the normal way.
     const fresh = openPeriod('orb');
-    await cli(['assure', '-c', join(fresh, 'kirbege.yml')], '2026-02-04T18:00:00Z');
+    await cli(['assure', '-c', join(fresh, 'kirbege.yml'), '--quantity-property', 'requests'], '2026-02-04T18:00:00Z');
     expect(readFileSync(join(fresh, 'out/backfill.jsonl'), 'utf8')).toBe('');
     expect(JSON.parse(readFileSync(join(fresh, 'out/resend.jsonl'), 'utf8'))).toMatchObject({ provider: 'orb', body: { events: [{ idempotency_key: 'evt_2' }] } });
   });
@@ -136,27 +145,112 @@ describe('assure --corrections', () => {
     expect(recovery.text).toMatch(/^Send it in an Orb backfill, closed by 2026-03-01 12:00 UTC/);
     expect(recovery.deadline).toBe('2026-03-01T12:00:00Z');
     // Once Orb has issued the invoice, a backfill no longer reaches it: by hand.
-    const late = openPeriod('orb', ', maxEventAgeDays: 0.5');
+    const late = openPeriod('orb', ', maxEventAgeDays: 0.5', true);
     await cli(['assure', '-c', join(late, 'kirbege.yml')], '2026-03-02T09:00:00Z');
     expect(readFileSync(join(late, 'out/backfill.jsonl'), 'utf8')).toBe('');
     expect(readFileSync(join(late, 'out/charges.csv'), 'utf8')).toContain('evt_2');
   });
 
   it('without a meter profile, shapes corrections for the provider the run reads from, not Stripe', async () => {
-    // Orb: profile removed, invoices read from Orb. The event is written in Orb's ingest shape, into a backfill.
-    const orb = openPeriod('orb');
-    writeFileSync(join(orb, 'kirbege.yml'), readFileSync(join(orb, 'kirbege.yml'), 'utf8').replace(', profile: orb', ''));
-    const r = await cli(['assure', '-c', join(orb, 'kirbege.yml'), '--invoices-from', 'orb', '--allow-live-read'], '2026-02-10T09:00:00Z', { env: { ORB_API_KEY: 'orb_key' }, providerFetch: noInvoices });
-    expect(r.err).toContain('Reading Orb data');
-    expect(JSON.parse(readFileSync(join(orb, 'out/backfill.jsonl'), 'utf8'))).toMatchObject({ provider: 'orb', ingest: [{ events: [{ idempotency_key: 'evt_2', external_customer_id: 'acme' }] }] });
-    expect(readFileSync(join(orb, 'out/CORRECTIONS.md'), 'utf8')).toContain('## Backfill in Orb: 1 event in 1 backfill');
+    const lago = openPeriod('lago');
+    writeFileSync(join(lago, 'kirbege.yml'), readFileSync(join(lago, 'kirbege.yml'), 'utf8').replace(', profile: lago', ''));
+    const r = await cli(['assure', '-c', join(lago, 'kirbege.yml'), '--invoices-from', 'lago', '--allow-live-read'], '2026-02-10T09:00:00Z', { env: { LAGO_API_KEY: 'lago_key' }, providerFetch: noInvoices });
+    expect(r.err).toContain('Reading Lago data');
+    expect(readFileSync(join(lago, 'out/resend.jsonl'), 'utf8')).toBe('');
+    expect(readFileSync(join(lago, 'out/CORRECTIONS.md'), 'utf8')).toMatch(/## By hand: 1[\s\S]*Lago needs the subscription/);
+  });
 
-    // Chargebee and 3scale have no profile at all, and take usage per subscription or application: by hand.
-    const cb = openPeriod('stripe');
-    writeFileSync(join(cb, 'kirbege.yml'), readFileSync(join(cb, 'kirbege.yml'), 'utf8').replace(', profile: stripe', ''));
-    await cli(['assure', '-c', join(cb, 'kirbege.yml'), '--invoices-from', 'chargebee'], '2026-02-10T09:00:00Z', { env: { CHARGEBEE_API_KEY: 'cb_key', CHARGEBEE_SITE: 'acme-test' }, providerFetch: noInvoices });
-    expect(readFileSync(join(cb, 'out/resend.jsonl'), 'utf8')).toBe('');
-    expect(readFileSync(join(cb, 'out/CORRECTIONS.md'), 'utf8')).toMatch(/## By hand: 1[\s\S]*Chargebee records usage on a subscription/);
+  it('read by a reader that never ran against a real account, nothing is written to send: it is to be confirmed first', async () => {
+    for (const [provider, env] of [['orb', { ORB_API_KEY: 'orb_key' }], ['chargebee', { CHARGEBEE_API_KEY: 'cb_key', CHARGEBEE_SITE: 'acme-test' }]] as const) {
+      const dir = openPeriod(provider === 'orb' ? 'orb' : 'stripe');
+      if (provider === 'chargebee') writeFileSync(join(dir, 'kirbege.yml'), readFileSync(join(dir, 'kirbege.yml'), 'utf8').replace(', profile: stripe', ''));
+      const r = await cli(['assure', '-c', join(dir, 'kirbege.yml'), '--invoices-from', provider, '--allow-live-read', '--quantity-property', 'requests'], '2026-02-10T09:00:00Z', { env, providerFetch: noInvoices });
+      expect(r.err, provider).toContain('0 corrections, 0 by hand, 1 to confirm first; nothing was sent');
+      expect(['resend.jsonl', 'backfill.jsonl'].filter((f) => existsSync(join(dir, 'out', f)) && readFileSync(join(dir, 'out', f), 'utf8') !== ''), provider).toEqual([]);
+    }
+  });
+
+  it('an event whose quantity goes in a property nobody named is not written without it: it would bill nothing (2026-12-16 review)', async () => {
+    for (const profile of ['metronome', 'orb', 'polar', 'openmeter']) {
+      const dir = openPeriod(profile);
+      await cli(['assure', '-c', join(dir, 'kirbege.yml')], '2026-02-10T09:00:00Z');
+      expect(readFileSync(join(dir, 'out/resend.jsonl'), 'utf8') + (profile === 'orb' ? readFileSync(join(dir, 'out/backfill.jsonl'), 'utf8') : ''), profile).toBe('');
+      expect(readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8'), profile).toMatch(/## By hand: 1[\s\S]*set --quantity-property to the one your meter for api_requests adds up/);
+      // A meter that counts events needs none.
+      const counted = openPeriod(profile, ', aggregation: count');
+      await cli(['assure', '-c', join(counted, 'kirbege.yml')], '2026-02-04T18:00:00Z');
+      expect(readFileSync(join(counted, 'out/CORRECTIONS.md'), 'utf8'), profile).not.toContain('--quantity-property');
+    }
+  });
+
+  // 2026-12-16 review: 100 images at 1.00 were written as 100 API calls at 0.01, and their identifier with them.
+  it.each([['event_name', 'images', 'api_requests'], ['model', 'large', 'small']])('usage priced by %s is written with the value its price depends on', async (key, dear, cheap) => {
+    const dir = mkdtempSync(join(tmpdir(), 'kirbege-corrections-'));
+    writeFileSync(join(dir, 'ledger.csv'), `id,customer,quantity,timestamp,${key}\nevt_1,acme,600,2026-02-03T10:00:00Z,${cheap}\nevt_2,acme,100,2026-02-04T10:00:00Z,${dear}\nevt_3,acme,100,2026-02-05T10:00:00Z,${dear}\n`);
+    const name = (v: string) => (key === 'event_name' ? v : 'api_requests');
+    const sent = (id: string, v: string, q: string, at: string) => JSON.stringify({ provider: 'stripe', sentAt: at, body: { event_name: name(v), identifier: id, timestamp: String(Date.parse(at) / 1000), payload: { stripe_customer_id: 'acme', value: q, ...(key === 'event_name' ? {} : { [key]: v }) } } });
+    writeFileSync(join(dir, 'recording.jsonl'), `${sent('evt_1', cheap, '600', '2026-02-03T10:00:00Z')}\n${sent('evt_3', dear, '100', '2026-02-05T10:00:00Z')}\n`);
+    writeFileSync(join(dir, 'kirbege.yml'), `version: 1
+meter: { eventName: api_requests, profile: stripe }
+plans:
+  cheap: { currency: usd, usage: { type: per_unit, unitPrice: "0.01" } }
+  dear: { currency: usd, usage: { type: per_unit, unitPrice: "1.00" } }
+dimension: { key: ${key}, plans: { ${cheap}: cheap, ${dear}: dear } }
+assure: { ledger: ledger.csv, period: 2026-02, recording: recording.jsonl, corrections: out, failOn: never }
+`);
+    const r = await cli(['assure', '-c', join(dir, 'kirbege.yml')], '2026-02-10T09:00:00Z');
+    expect(r.code, r.err).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, 'out/resend.jsonl'), 'utf8')).body).toEqual({
+      event_name: name(dear), identifier: 'evt_2', timestamp: '1770199200', payload: { stripe_customer_id: 'acme', value: '100', ...(key === 'event_name' ? {} : { model: 'large' }) },
+    });
+    const md = readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8');
+    expect(md).toContain('## Send again: 1 event (1 finding, 100.00 USD potential)');
+    expect(md).toContain('all 1 would be billed for this period');
+  });
+
+  it('the check before sending reads an event of another meter by that meter\'s name: one the meter would refuse is named', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kirbege-corrections-'));
+    writeFileSync(join(dir, 'ledger.csv'), 'id,customer,quantity,timestamp,event_name\nevt_1,acme,600,2026-02-03T10:00:00Z,api_requests\nevt_2,acme,100.5,2026-02-04T10:00:00Z,images\nevt_3,acme,600,2026-02-05T10:00:00Z,images\n');
+    const sent = (id: string, at: string, eventName: string) => JSON.stringify({ id, customer: 'acme', eventName, quantity: '600', timestamp: at, receivedAt: at.replace(':00Z', ':01Z') });
+    writeFileSync(join(dir, 'recording.jsonl'), `${sent('evt_1', '2026-02-03T10:00:00Z', 'api_requests')}\n${sent('evt_3', '2026-02-05T10:00:00Z', 'images')}\n`);
+    writeFileSync(join(dir, 'kirbege.yml'), `version: 1
+meter: { eventName: api_requests, profile: stripe, integerOnly: true }
+plans:
+  cheap: { currency: usd, usage: { type: per_unit, unitPrice: "0.01" } }
+  dear: { currency: usd, usage: { type: per_unit, unitPrice: "1.00" } }
+dimension: { key: event_name, plans: { api_requests: cheap, images: dear } }
+assure: { ledger: ledger.csv, period: 2026-02, recording: recording.jsonl, corrections: out, failOn: never }
+`);
+    const r = await cli(['assure', '-c', join(dir, 'kirbege.yml')], '2026-02-10T09:00:00Z');
+    expect(r.code, r.err).toBe(0);
+    expect(readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8')).toContain("Checked against stripe's rules as if sent now: 1 of 1 would NOT be billed for this period:\n- evt_2:");
+  });
+
+  it('a charge someone already decided in the hub, and a second person has yet to approve, is listed by hand (2026-12-16 review)', async () => {
+    const dir = openPeriod('stripe', '', true);
+    const config = join(dir, 'kirbege.yml');
+    const report = join(dir, 'report.json');
+    const LATE = '2026-03-02T09:00:00Z'; // the period is closed: by hand
+    const rows = () => readFileSync(join(dir, 'out/charges.csv'), 'utf8').trim().split('\n').slice(1);
+    await cli(['assure', '-c', config, '-o', report], LATE);
+    expect(rows()).toHaveLength(1);
+    const { id } = (JSON.parse(readFileSync(report, 'utf8')) as { discrepancies: { id: string }[] }).discrepancies[0]!;
+    const hub = (hold?: string) => ({ env: { KIRBEGE_HUB_URL: 'https://hub.test', KIRBEGE_HUB_TOKEN: `kbk_${'a'.repeat(43)}` }, hubFetch: async (url: string) => ({ status: 200, text: async () => JSON.stringify(url.includes('/statuses') ? { version: 1, discrepancies: [{ id, status: 'open', detectedAt: LATE, ...(hold ? { hold } : {}) }] } : { runId: 'r', url: 'u', duplicate: false, new: 0, newConfirmed: 0 }) }) });
+    const open = await cli(['assure', '-c', config, '--upload'], LATE, hub());
+    expect([open.code, rows().length], open.err).toEqual([0, 1]);
+    const held = await cli(['assure', '-c', config, '--upload', '-o', report], LATE, hub('a decision on it is waiting for a second approval in the hub'));
+    expect([held.code, rows().length], held.err).toEqual([0, 0]);
+    expect(readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8')).toMatch(/## By hand: 1[\s\S]*waiting for a second approval in the hub/);
+    expect(readFileSync(report, 'utf8')).not.toContain('waiting for a second approval');
+  });
+
+  it('several plans in the config: the files are written (before: the run stopped and asked for a plan)', async () => {
+    const dir = openPeriod('stripe');
+    const config = join(dir, 'kirbege.yml');
+    writeFileSync(config, readFileSync(config, 'utf8').replace('assure: {', '  other: { currency: usd, usage: { type: per_unit, unitPrice: "0.20" } }\nassure: { plan: growth,'));
+    const r = await cli(['assure', '-c', config], '2026-02-10T09:00:00Z');
+    expect(r.code, r.err).toBe(0);
+    expect(readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8')).toContain('all 1 would be billed for this period');
   });
 
   it('on the example: confirmed findings become charges and credits, the predicted duplicate waits for confirmation', async () => {

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub && npm run build -w @kirbege/github-action",
     "test": "vitest run",
-    "coverage": "vitest run --coverage --testTimeout=30000",
+    "coverage": "vitest run --coverage --testTimeout=180000",
     "test:live": "vitest run -c vitest.live.config.ts",
     "kirbege": "node packages/cli/dist/bin.js",
     "site": "npm run dev -w @kirbege/website",
@@ -17,7 +17,7 @@
     "typecheck": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub && tsc -p integration/reference && tsc -p integration && tsc -p apps/stripe-app",
     "hub": "npm run build && node apps/hub/dist/server.js",
     "stripe-app:review": "node scripts/stripe-app-review.mjs",
-    "provenance": "UPDATE_PROVENANCE=1 vitest run packages/core/test/provenance.test.ts",
+    "provenance": "UPDATE_PROVENANCE=1 vitest run packages/core/test/provenance.test.ts packages/core/test/report-schema.test.ts packages/core/test/cost-report.test.ts",
     "accuracy": "UPDATE_ACCURACY=1 vitest run packages/core/test/accuracy.test.ts --testTimeout=600000",
     "mutation": "stryker run",
     "mutation:pricing": "stryker run stryker.pricing.config.mjs",

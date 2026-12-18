@@ -355,7 +355,7 @@ Stripe test fixture (meter $(state_get STRIPE_METER), clock $(state_get STRIPE_C
   $CLI drift --from stripe kirbege.yml             # plan vs Stripe price and meter
   $CLI stripe probe                           # Stripe's ingest rules vs Kirbege's model
   $CLI assure -c kirbege.yml --ledger ledger.csv --recording sent.jsonl --customer-map customers.csv \\
-      --stripe-usage --stripe-invoices --start $(state_get STRIPE_PERIOD_START) --end $(state_get STRIPE_PERIOD_END)$errors
+      --usage-from stripe --invoices-from stripe --start $(state_get STRIPE_PERIOD_START) --end $(state_get STRIPE_PERIOD_END)$errors
 EOF
 }
 

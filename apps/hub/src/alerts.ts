@@ -3,7 +3,7 @@ import { PROVIDER_NAMES as PROVIDER } from '@kirbege/core';
 import type { Db } from './db.js';
 import { uuid } from './crypto.js';
 import { money } from './money.js';
-import type { AlertConfidence, AlertWeight, Notifier } from './notify.js';
+import type { AlertConfidence, AlertSink, AlertWeight, Notifier } from './notify.js';
 import { audit } from './orgs.js';
 import { redactSecrets } from './log.js';
 import type { IngestResult } from './reports.js';
@@ -19,7 +19,7 @@ function weightOf(items: { amountMinor: number | null; confidence: string }[], d
 
 /** New confirmed discrepancies in an upload. */
 export async function alertNewConfirmed(
-  notifier: Notifier,
+  notifier: AlertSink,
   ctx: { orgId: string; projectName: string; url: string; currency: string; digits: number; projectBase?: string },
   result: IngestResult,
 ): Promise<boolean> {
@@ -53,7 +53,7 @@ export async function alertNewConfirmed(
 
 /** Fixes that did not take: findings marked resolved (usage corrected) that the provider still bills wrongly. */
 export async function alertReopened(
-  notifier: Notifier,
+  notifier: AlertSink,
   ctx: { orgId: string; projectName: string; url: string; currency: string; digits: number },
   result: IngestResult,
 ): Promise<boolean> {
@@ -62,13 +62,13 @@ export async function alertReopened(
   await notifier.send(ctx.orgId, {
     subject: `${plural(n, 'billing fix', 'billing fixes')} did not take in ${ctx.projectName}`,
     text: [
-      `${plural(n, 'issue was', 'issues were')} marked resolved by correcting the usage, but the provider still bills the old amount. ${n === 1 ? 'It is' : 'They are'} open again.`,
+      `${plural(n, 'issue was', 'issues were')} marked resolved by correcting the usage, but the provider still counts another amount than the records hold. ${n === 1 ? 'It is' : 'They are'} open again.`,
       '',
-      ...result.reopened.slice(0, 20).map((d) => `- ${d.customer}${d.impactMinor === null ? '' : ` (${money(Math.abs(d.impactMinor), ctx.digits, ctx.currency)})`}: ${d.reason}`),
+      ...result.reopened.slice(0, 20).map((d) => `- ${d.customer}${d.impactMinor === null ? '' : ` (${money(Math.abs(d.impactMinor), ctx.digits, ctx.currency)}${d.impactMinor === 0 ? '' : d.impactMinor > 0 ? ' not billed' : ' over-billed'}${d.confidence === 'confirmed' ? '' : d.confidence === 'potential' ? ', potential' : ', to investigate'})`}: ${d.reason}`),
       ...(n > 20 ? [`...and ${n - 20} more.`] : []),
     ].join('\n'),
     url: ctx.url,
-    weight: weightOf(result.reopened.map((d) => ({ amountMinor: d.impactMinor, confidence: 'confirmed' })), ctx.digits),
+    weight: weightOf(result.reopened.map((d) => ({ amountMinor: d.impactMinor, confidence: d.confidence })), ctx.digits),
   });
   return true;
 }
@@ -77,7 +77,7 @@ const utc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
 /** Findings that can still be fixed the normal way, before the provider closes the period's invoice. */
 export async function alertClosing(
-  notifier: Notifier,
+  notifier: AlertSink,
   ctx: { orgId: string; projectName: string; url: string; currency: string; digits: number },
   result: IngestResult,
 ): Promise<boolean> {
@@ -86,12 +86,14 @@ export async function alertClosing(
   const n = c.fixable.length;
   const P = PROVIDER[c.provider ?? ''] ?? 'the provider';
   const under = c.fixable.reduce((s, f) => s + BigInt(f.confidence === 'confirmed' && f.amountMinor !== null && f.amountMinor > 0 ? f.amountMinor : 0), 0n);
+  const over = c.fixable.reduce((s, f) => s + BigInt(f.confidence === 'confirmed' && f.amountMinor !== null && f.amountMinor < 0 ? -f.amountMinor : 0), 0n);
+  const worth = [under > 0n ? `${money(under, ctx.digits, ctx.currency)} not billed` : '', over > 0n ? `${money(over, ctx.digits, ctx.currency)} over-billed` : ''].filter(Boolean).join(' and ');
   await notifier.send(ctx.orgId, {
     subject: `Fix before ${utc(c.closesAt)}: ${plural(n, 'billing issue', 'billing issues')} in ${ctx.projectName}`,
     text: [
-      `${P} closes this period's invoice at ${utc(c.closesAt)}. Until then, ${n === 1 ? 'this issue' : `these ${n} issues`} can be fixed the normal way${under > 0n ? ` (${money(under, ctx.digits, ctx.currency)} not billed, confirmed)` : ''}; after it, only by hand.`,
+      `${P} closes this period's invoice at ${utc(c.closesAt)}. Until then, ${n === 1 ? 'this issue' : `these ${n} issues`} can be fixed the normal way${worth ? ` (${worth}, confirmed)` : ''}; after it, only by hand.`,
       '',
-      ...c.fixable.slice(0, 20).map((f) => `- by ${utc(f.deadline)}: ${f.customer}, ${f.action === 'cancel' ? 'cancel the duplicate' : 'send the usage'}${f.amountMinor === null ? '' : ` (${f.amountMinor > 0 ? '' : '-'}${money(Math.abs(f.amountMinor), ctx.digits, ctx.currency)}${f.confidence === 'potential' ? ', potential' : ''})`}`),
+      ...c.fixable.slice(0, 20).map((f) => `- by ${utc(f.deadline)}: ${f.customer}, ${f.action === 'cancel' ? 'cancel the duplicate' : 'send the usage'}${!f.amountMinor ? '' : ` (${f.amountMinor > 0 ? '' : '-'}${money(Math.abs(f.amountMinor), ctx.digits, ctx.currency)}${f.confidence === 'potential' ? ', potential' : ''})`}`),
       ...(n > 20 ? [`...and ${n - 20} more.`] : []),
       '',
       'The CLI\'s --corrections <dir> writes these as files to send. Kirbege sends nothing itself.',
@@ -103,7 +105,7 @@ export async function alertClosing(
 }
 
 /** Customers whose recorded usage changed sharply from the previous period. */
-export async function alertAnomalies(notifier: Notifier, ctx: { orgId: string; projectName: string; url: string; period: { start: string; end: string } }, anomalies: { customer: string; kind: string; previous: string; current: string; changePct: number | null }[]): Promise<boolean> {
+export async function alertAnomalies(notifier: AlertSink, ctx: { orgId: string; projectName: string; url: string; period: { start: string; end: string } }, anomalies: { customer: string; kind: string; previous: string; current: string; changePct: number | null }[]): Promise<boolean> {
   if (anomalies.length === 0) return false;
   const what = { stopped: 'stopped', dropped: 'fell', spiked: 'jumped' } as Record<string, string>;
   const recorded = anomalies.filter((a) => !a.kind.startsWith('submitted_'));
@@ -206,9 +208,12 @@ export async function checkMissedRuns(db: Db, notifier: Notifier, baseUrl: strin
   return due.length;
 }
 
-/** Every alert a new report can raise (an upload, or a hosted scan): new confirmed, reopened, closing, unusual usage. */
+/**
+ * Every alert a new report can raise (an upload, or a hosted scan): new confirmed, reopened, closing, unusual usage.
+ * Given the alerts of the ingest's own transaction (`Notifier.within`), so they are stored with the run.
+ */
 export async function alertAfterIngest(
-  notifier: Notifier, baseUrl: string, orgId: string,
+  notifier: AlertSink, baseUrl: string, orgId: string,
   project: { name: string; slug: string; currency: string; minor_unit_digits: number },
   result: IngestResult, period: { start: string; end: string },
 ): Promise<boolean> {

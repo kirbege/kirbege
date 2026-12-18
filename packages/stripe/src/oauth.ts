@@ -11,6 +11,7 @@
  *     for *_read permissions only, so Stripe itself refuses writes.
  * Not documented (do not rely on it): what happens to tokens on uninstall, and whether a webhook says so.
  */
+import { KIRBEGE_VERSION } from '@kirbege/core';
 import { redact, type FetchLike } from './client.js';
 
 export const STRIPE_AUTHORIZE_URL = 'https://marketplace.stripe.com/oauth/v2/authorize';
@@ -60,7 +61,7 @@ export async function exchangeStripeOAuth(
     // A hung exchange must not hold a scan (or a database connection) forever.
     res = await fetch(`${baseUrl}/v1/oauth/token`, {
       method: 'POST', signal: AbortSignal.timeout(timeoutMs),
-      headers: { Authorization: `Bearer ${appKey}`, 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'kirbege-hub/0.1' },
+      headers: { Authorization: `Bearer ${appKey}`, 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': `kirbege-hub/${KIRBEGE_VERSION}` },
       body,
     });
   } catch (err) {

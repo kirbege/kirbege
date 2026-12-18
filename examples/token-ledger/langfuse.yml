@@ -1,0 +1,27 @@
+# The same month as kirbege.yml, with the usage taken from Langfuse's export to blob storage and not from LiteLLM.
+# Run `kirbege assure -c langfuse.yml` from this folder. langfuse-usage.csv is made from the export's files by the
+# command in the README: it keeps the observations that have token counts and a user, once each.
+version: 1
+meter: { eventName: llm_tokens, profile: stripe, unit: tokens }   # profile: your billing provider
+
+ledgerColumns:
+  id: id
+  customer: user_id                # the trace's user: set it in your app to the ID you bill
+  quantity: input + output         # the tokens your meter counts: `total` also holds cached and reasoning tokens
+  timestamp: start_time + "Z"      # Langfuse writes UTC with no zone; the Z says so
+
+# Your prices to your customers, per token, by model.
+dimension:
+  key: model
+  plans:
+    gpt-4o-mini: mini
+    claude-sonnet-4-5: sonnet
+    # gemini-2.5-pro is in the usage and has no plan here. The run says so, customer by customer.
+plans:
+  mini: { currency: usd, usage: { type: per_unit, unitPrice: "0.000002" } }     # 2 USD per million tokens
+  sonnet: { currency: usd, usage: { type: per_unit, unitPrice: "0.00002" } }    # 20 USD per million tokens
+
+assure:
+  ledger: langfuse-usage.csv
+  period: 2026-11
+  usage: { file: provider-usage.csv }   # or: stripe, metronome, lago, orb, openmeter (read-only)

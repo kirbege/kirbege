@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fetchStripeInvoices, normalizeStripeInvoice, StripeClient, type FetchLike, type StripeInvoice } from '../src/index.js';
+import { reconcileRevenue } from '../../core/test/known.js';
 import { KEY } from './fake-catalog.js';
 
 const JAN = 1767225600; // 2026-01-01T00:00:00Z
@@ -41,9 +42,9 @@ describe('normalizeStripeInvoice', () => {
     expect(n.warnings).toEqual([]);
     expect(n.invoice.lines).toEqual([
       { id: 'il_usage', kind: 'usage', description: 'il_usage', quantity: '1300', amountMinor: 6000, period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, priceRef: 'price_usage', origin: 'subscription' },
-      { id: 'il_base', kind: 'base_fee', description: 'il_base', amountMinor: 4900, period: { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' }, priceRef: 'price_base', origin: 'subscription' },
+      { id: 'il_base', kind: 'base_fee', description: 'il_base', quantity: '1', amountMinor: 4900, period: { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' }, priceRef: 'price_base', origin: 'subscription' },
       // Discounts are counted once, though Stripe also lists them among pretax credits.
-      { id: 'total_discount_amounts', kind: 'discount', description: 'invoice discounts', amountMinor: -500 },
+      { id: 'total_discount_amounts', kind: 'discount', description: 'invoice discounts', amountMinor: -500, discountOn: 'unknown' },
       { id: 'total_taxes', kind: 'tax', description: 'tax', amountMinor: 836 },
     ]);
     expect(n.invoice.lines.reduce((s, l) => s + l.amountMinor, 0)).toBe(n.invoice.totalMinor);
@@ -116,9 +117,142 @@ describe('fetchStripeInvoices', () => {
     expect(r.invoices[0]!.lines.map((l) => l.id)).toContain('il_more');
     expect(r.customerPlans).toEqual({ cus_a: 'growth', cus_b: 'scale' });
     expect(calls.every((c) => c.startsWith('GET '))).toBe(true);
-    // Created from the period start until 45 days after its end (usage is invoiced in arrears).
-    expect(decodeURIComponent(calls[0]!)).toContain(`created[gte]=${JAN}&created[lt]=${FEB + 45 * 86400}`);
+    // Created from the period start until a year's billing period after its end (usage is invoiced in arrears).
+    expect(decodeURIComponent(calls[0]!)).toContain(`created[gte]=${JAN}&created[lt]=${FEB + 400 * 86400}`);
     expect(calls).toContain('GET /v1/invoices/in_1/lines?limit=100&starting_after=il_usage');
+  });
+
+  it('months after the period, only an invoice that bills some of its time is taken: a later plan change says nothing about this month', async () => {
+    const MAY = FEB + 90 * 86_400;
+    const later = (id: string, price: string, span: [number, number]) => invoice({ id, created: MAY, lines: { data: [line(`il_${id}`, price, 100, span, { quantity: 10 }) as never], has_more: false } });
+    const all = [invoice({ created: FEB }), later('in_quarter', 'price_usage', [JAN, MAY]), later('in_april', 'price_scale', [MAY - 30 * 86_400, MAY])];
+    const fetch: FetchLike = async () => ({ status: 200, text: async () => JSON.stringify({ object: 'list', data: all, has_more: false }) });
+    const r = await fetchStripeInvoices(new StripeClient(KEY, { fetch }), ['cus_a'], { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, links);
+    expect(r.invoices.map((i) => i.id)).toEqual(['in_1', 'in_quarter']);
+    expect(r.customerPlans).toEqual({ cus_a: 'growth' });
+    expect(r.warnings.join()).not.toContain('bill several plans');
+  });
+});
+
+describe('what an invoice says beside this period', () => {
+  const read = (data: StripeInvoice[], linked: Parameters<typeof fetchStripeInvoices>[3] = links) => fetchStripeInvoices(
+    new StripeClient(KEY, { fetch: async () => ({ status: 200, text: async () => JSON.stringify({ object: 'list', data, has_more: false }) }) }),
+    ['cus_a'], { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, linked);
+  const of = (id: string, lines: unknown[], more: Partial<StripeInvoice> = {}) => invoice({ id, total: 0, total_discount_amounts: [], total_pretax_credit_amounts: [], total_taxes: [], lines: { data: lines as never, has_more: false }, ...more });
+
+  it('a plan changed to since is not this month\'s plan, though its first invoice is made within the days read', async () => {
+    const r = await read([of('in_jan', [line('u1', 'price_usage', 6000, [JAN, FEB], { quantity: 1300 })]), of('in_feb', [line('u2', 'price_scale', 100, [FEB, MAR], { quantity: 10 })], { created: MAR })]);
+    expect([r.customerPlans, r.priceUnknown]).toEqual([{ cus_a: 'growth' }, {}]);
+  });
+
+  it('two plans billed inside the month leave the price unknown, not the default plan\'s', async () => {
+    const r = await read([of('in_jan', [line('u1', 'price_usage', 10, [JAN, JAN + 86_400], { quantity: 1 }), line('u2', 'price_scale', 100, [JAN + 86_400, FEB], { quantity: 10 })])]);
+    expect(r.customerPlans).toEqual({});
+    expect(r.priceUnknown.cus_a).toContain('bill several plans for the period (growth, scale)');
+  });
+
+  it('two plans on one usage price are told apart by the fee beside it', async () => {
+    const shared = [{ plan: 'small', usagePrice: 'price_usage', basePrice: 'price_small' }, { plan: 'large', usagePrice: 'price_usage', basePrice: 'price_large' }];
+    const usage = line('u', 'price_usage', 10, [JAN, FEB], { quantity: 1 });
+    expect((await read([of('in_1', [usage, line('b', 'price_large', 900, [JAN, FEB], { quantity: 1 })])], shared)).customerPlans).toEqual({ cus_a: 'large' });
+    // February's fee says nothing about January.
+    const later = await read([of('in_1', [usage, line('b', 'price_large', 900, [FEB, MAR], { quantity: 1 })])], shared);
+    expect(later.customerPlans).toEqual({});
+    expect(later.priceUnknown.cus_a).toContain('plans small, large are billed under the same Stripe reference');
+  });
+
+  it('tax inside the prices is not added again', () => {
+    const lines = [line('u', 'price_usage', 12000, [JAN, FEB], { quantity: 100 })];
+    const n = normalizeStripeInvoice(of('in_1', lines, { total: 12000 + 500, total_taxes: [{ amount: 2000, tax_behavior: 'inclusive' }, { amount: 500, tax_behavior: 'exclusive' }] as never }), lines as never, links);
+    expect(n.invoice.lines.map((l) => [l.kind, l.amountMinor])).toEqual([['usage', 12000], ['tax', 500]]);
+    expect(n.warnings).toEqual([]);
+  });
+
+  it('tax inside the prices is not added on an older API version either, where `tax` is all of it (2026-12-16 review)', () => {
+    const lines = [line('u', 'price_usage', 12000, [JAN, FEB], { quantity: 100 })];
+    const read = (total: number, more: object) => { const n = normalizeStripeInvoice(of('in_1', lines, { total, total_taxes: undefined, ...more } as never), lines as never, links); return [n.invoice.lines.slice(1).map((l) => [l.kind, l.amountMinor]), n.warnings]; };
+    expect(read(12000, { tax: 2000, total_tax_amounts: [{ amount: 2000, inclusive: true }] })).toEqual([[], []]);
+    expect(read(12500, { tax: 2500, total_tax_amounts: [{ amount: 2000, inclusive: true }, { amount: 500, inclusive: false }] })).toEqual([[['tax', 500]], []]);
+    expect(read(12500, { tax: 500 })).toEqual([[['tax', 500]], []]);
+  });
+
+  it('a discount on January\'s usage and February\'s fee is each month\'s own part', () => {
+    const off = (amount: number) => ({ discount_amounts: [{ amount, discount: 'di_1' }] });
+    const lines = [line('u', 'price_usage', 6000, [JAN, FEB], { quantity: 100, ...off(600) }), line('b', 'price_base', 4900, [FEB, MAR], { quantity: 1, ...off(490) })];
+    const n = normalizeStripeInvoice(of('in_1', lines, { total: 10900 - 1090, total_discount_amounts: [{ amount: 1090 }] as never }), lines as never, links);
+    expect(n.invoice.lines.filter((l) => l.kind === 'discount').map((l) => [l.amountMinor, l.period!.start])).toEqual([[-600, '2026-01-01T00:00:00Z'], [-490, '2026-02-01T00:00:00Z']]);
+    expect(n.warnings).toEqual([]);
+  });
+});
+
+describe('whose discount it is (2026-12-16 review)', () => {
+  const off = (amount: number) => ({ discount_amounts: [{ amount, discount: 'di_1' }] });
+  const DEC31 = JAN - 1;
+  const read = (id: string, lines: unknown[], more: object) => normalizeStripeInvoice(invoice({ id, total_discount_amounts: [], total_pretax_credit_amounts: [], total_taxes: [], ...more } as never), lines as never, links).invoice;
+  const cut = (i: ReturnType<typeof read>) => i.lines.filter((l) => l.kind === 'discount').map((l) => [l.amountMinor, l.period?.start, l.discountOn]);
+
+  it('one on one line is of that line\'s time, and says what it was taken off', () => {
+    // The first invoice bills the fee in advance: its own period ends where January starts.
+    const first = read('in_1', [line('b', 'price_base', 4900, [JAN, FEB], { quantity: 1, ...off(490) })], { period_start: DEC31, period_end: JAN, total: 4410, total_discount_amounts: [{ amount: 490 }] });
+    expect(cut(first)).toEqual([[-490, '2026-01-01T00:00:00Z', 'other']]);
+    const second = read('in_2', [line('u', 'price_usage', 6000, [JAN, FEB], { quantity: 100, ...off(600) }), line('b', 'price_base', 4900, [FEB, MAR], { quantity: 1, ...off(490) })], { period_start: JAN, period_end: FEB, total: 9810, total_discount_amounts: [{ amount: 1090 }] });
+    expect(cut(second)).toEqual([[-600, '2026-01-01T00:00:00Z', 'usage'], [-490, '2026-02-01T00:00:00Z', 'other']]);
+    // January's agreed 10% of 109.00 is 4.90 and 6.00. Before: "more was billed than agreed", by 4.90.
+    const r = reconcileRevenue({
+      period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, plan: { name: 'p', model: { currency: 'usd', baseFee: '49.00', usage: { type: 'per_unit', unitPrice: '0.60' } } }, aggregation: 'sum',
+      usage: [{ id: 'e1', customer: first.customer, quantity: '100', timestamp: '2026-01-10T00:00:00Z' }], detectedAt: '2026-02-10T00:00:00Z', invoices: [first, second], invoicesSource: 'stripe', customerTerms: { [first.customer]: { discountPercent: '10' } },
+    } as never);
+    expect(r.discrepancies.map((d) => d.cause)).toEqual([]);
+  });
+
+  it('a fee and usage of the same month are two parts; one nobody splits is marked unknown', () => {
+    const same = [line('u', 'price_usage', 10000, [JAN, FEB], { quantity: 100, ...off(1000) }), line('b', 'price_base', 4900, [JAN, FEB], { quantity: 1, ...off(490) })];
+    expect(cut(read('in_1', same, { total: 13410, total_discount_amounts: [{ amount: 1490 }] }))).toEqual([[-1000, '2026-01-01T00:00:00Z', 'usage'], [-490, '2026-01-01T00:00:00Z', 'other']]);
+    // An older API version gives no discount on the lines: whole, of the invoice's time, and no one knows on what.
+    const bare = same.map((l) => ({ ...l, discount_amounts: undefined }));
+    expect(cut(read('in_1', bare, { total: 13410, total_discount_amounts: [{ amount: 1490 }] }))).toEqual([[-1490, undefined, 'unknown']]);
+    expect(cut(read('in_1', [bare[0]], { total: 9000, total_discount_amounts: [{ amount: 1000 }] }))).toEqual([[-1000, undefined, 'usage']]);
+  });
+});
+
+describe('a line under a metered price no plan links', () => {
+  // The linked price bills meter mtr_1. Each other price, as Stripe returns it.
+  const prices: Record<string, object> = {
+    price_usage: { id: 'price_usage', recurring: { usage_type: 'metered', meter: 'mtr_1' } },
+    price_old: { id: 'price_old', recurring: { usage_type: 'metered', meter: 'mtr_1' } },
+    price_images: { id: 'price_images', recurring: { usage_type: 'metered', meter: 'mtr_2' } },
+    price_legacy: { id: 'price_legacy', recurring: { usage_type: 'metered', meter: null } },
+    price_seats: { id: 'price_seats', recurring: { usage_type: 'licensed' } },
+  };
+  const read = async (lines: unknown[], withMeter = true) => {
+    const asked: string[] = [];
+    const fetch: FetchLike = async (url, init) => {
+      const u = new URL(url);
+      expect(init.method).toBe('GET');
+      const price = /^\/v1\/prices\/(\w+)$/.exec(u.pathname)?.[1];
+      if (price) asked.push(price);
+      const body = price ? prices[price] : { data: [invoice({ lines: { data: lines as never, has_more: false } }), invoice({ id: 'in_2', lines: { data: lines as never, has_more: false } })], has_more: false };
+      return body ? { status: 200, text: async () => JSON.stringify(body) } : { status: 404, text: async () => JSON.stringify({ error: { message: 'No such price' } }) };
+    };
+    const r = await fetchStripeInvoices(new StripeClient(KEY, { fetch }), ['cus_a'], { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, [{ plan: 'growth', usagePrice: 'price_usage', ...(withMeter ? { meter: 'mtr_1' } : {}) }]);
+    return { asked, lines: r.invoices[0]!.lines.filter((l) => l.kind !== 'discount' && l.kind !== 'tax').map((l) => [l.id, l.kind, l.unmatchedUsage]) };
+  };
+  const on = (id: string, price: string, extra = {}) => line(id, price, 100, [JAN, FEB], { quantity: 5, ...extra });
+
+  it('says whether it bills the meter a plan bills, from the price itself, read once', async () => {
+    const r = await read([on('u', 'price_usage'), on('old', 'price_old'), on('img', 'price_images'), on('leg', 'price_legacy'), on('seats', 'price_seats'), on('gone', 'price_gone')]);
+    expect(r.lines).toEqual([['u', 'usage', undefined], ['old', 'other', 'same_meter'], ['img', 'other', 'other_meter'], ['leg', 'other', 'unknown'], ['seats', 'other', undefined], ['gone', 'other', 'unknown']]);
+    expect(r.asked).toEqual(['price_old', 'price_images', 'price_legacy', 'price_seats', 'price_gone']);
+  });
+  it('the old price\'s proration line before a plan change is such a line; a one-off item is not looked up, and 0 units are no usage', async () => {
+    const proration = { parent: { type: 'invoice_item_details', invoice_item_details: { proration: true } } };
+    const oneOff = { parent: { type: 'invoice_item_details', invoice_item_details: { proration: false } } };
+    const r = await read([on('before', 'price_old', proration), on('setup', 'price_setup', oneOff), on('none', 'price_images', { quantity: 0 })]);
+    expect(r.lines).toEqual([['before', 'other', 'same_meter'], ['setup', 'other', undefined], ['none', 'other', undefined]]);
+    expect(r.asked).toEqual(['price_old', 'price_images']);
+  });
+  it('with a plan whose own meter is not known, another meter is not told from it', async () => {
+    expect((await read([on('img', 'price_images')], false)).lines).toEqual([['img', 'other', 'unknown']]);
   });
 });
 

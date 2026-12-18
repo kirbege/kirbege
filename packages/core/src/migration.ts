@@ -17,15 +17,18 @@
  *     Both default to 0: exact. Rounding of a cent is a difference unless a tolerance says otherwise.
  *   - The gate passes only when no customer mismatches, differs in currency, or has invoices on one side only.
  */
+import { parseCustomerCsv } from './customer-csv.js';
 import { formatMinorUnits } from './labels.js';
 import { createHash } from 'node:crypto';
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import { defaultMinorUnitDigits } from '@kirbege/pricing-engine';
 import type { NormalizedInvoice, NormalizedInvoiceLine, Period } from './assurance.js';
 import { ConfigError } from './config.js';
 import { minorToMajor } from './price-drift.js';
 import { csvCell } from './corrections.js';
+import { invoiceInDigits } from './invoice-digits.js';
 import { addMinor } from './minor.js';
+import { invoicesOnce } from './engine/repeats.js';
 
 /** Money for people: fixed decimals and thousands separators, exact (string arithmetic). 248500, 2 -> "2,485.00" */
 export function formatMinor(minor: number | string | bigint, digits: number): string {
@@ -34,6 +37,8 @@ export function formatMinor(minor: number | string | bigint, digits: number): st
 
 export type LineKind = NormalizedInvoiceLine['kind'];
 const KINDS: LineKind[] = ['usage', 'base_fee', 'minimum', 'discount', 'credit', 'other', 'tax'];
+/** The kinds a usage charge can come as when nothing says which lines bill usage. */
+const CHARGES: LineKind[] = ['usage', 'base_fee', 'other'];
 const KIND_LABEL: Record<LineKind, string> = {
   usage: 'usage charges', base_fee: 'base fee', minimum: 'minimum true-up', discount: 'discounts', credit: 'credits', other: 'other lines', tax: 'tax',
 };
@@ -49,8 +54,13 @@ export interface ParitySide {
   amountMinor: number;
   taxMinor: number;
   byKind: Record<LineKind, number>;
-  /** Sum of usage-line quantities, as an exact decimal string. */
+  /** Sum of usage-line quantities, as an exact decimal string. Read it with `usage`: '0' also when there was none to read. */
   usageQuantity: string;
+  /**
+   * What the invoices say about usage. `no_line`: no line is read as usage (a provider whose lines can only be told
+   * apart with a config that names them, or a customer billed for none). `no_quantity`: a usage line gives no quantity.
+   */
+  usage: 'quantities' | 'no_quantity' | 'no_line';
 }
 
 export interface CustomerParity {
@@ -73,6 +83,8 @@ export interface MigrationParity {
   to: string;
   currency: string | null;
   minorUnitDigits: number;
+  /** How many decimals the amounts here are in, for each currency seen: a customer's are in their own currency's. */
+  currencyDigits: Record<string, number>;
   tolerance: { percent: string; minor: number };
   includeTax: boolean;
   customers: CustomerParity[];
@@ -110,6 +122,8 @@ export interface MigrationOptions {
   includeTax?: boolean;
   /** Minor-unit digits for display; default from the currency (2 for most, 0 for JPY and others, 3 for KWD...). */
   minorUnitDigits?: number;
+  /** How a config names what bills usage at each side's provider ("lago: { billableMetric: <code> }"), for the warning when no line is read as usage. */
+  usageLink?: { from?: string; to?: string };
 }
 
 /** Minor-unit digits as Stripe counts them (its zero- and three-decimal currencies); two for everything else. */
@@ -119,7 +133,7 @@ const ms = (iso: string) => Date.parse(iso);
 const overlaps = (p: Period, q: Period) => ms(p.start) < ms(q.end) && ms(p.end) > ms(q.start);
 
 function emptySide(): ParitySide {
-  return { invoices: [], drafts: 0, currencies: [], amountMinor: 0, taxMinor: 0, byKind: Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<LineKind, number>, usageQuantity: '0' };
+  return { invoices: [], drafts: 0, currencies: [], amountMinor: 0, taxMinor: 0, byKind: Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<LineKind, number>, usageQuantity: '0', usage: 'no_line' };
 }
 
 function sideOf(invoices: NormalizedInvoice[], period: Period, includeTax: boolean): ParitySide {
@@ -136,7 +150,9 @@ function sideOf(invoices: NormalizedInvoice[], period: Period, includeTax: boole
       s.byKind[l.kind] = addMinor(s.byKind[l.kind], l.amountMinor);
       if (l.kind === 'tax') s.taxMinor = addMinor(s.taxMinor, l.amountMinor);
       if (l.kind !== 'tax' || includeTax) s.amountMinor = addMinor(s.amountMinor, l.amountMinor);
-      if (l.kind === 'usage' && l.quantity !== undefined) qty = qty.plus(l.quantity);
+      if (l.kind !== 'usage') continue;
+      if (l.quantity === undefined) s.usage = 'no_quantity';
+      else { qty = qty.plus(l.quantity); if (s.usage === 'no_line') s.usage = 'quantities'; }
     }
   }
   s.usageQuantity = qty.toFixed();
@@ -149,7 +165,19 @@ function fingerprint(invoices: NormalizedInvoice[]): string {
   return createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
 }
 
-export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: NormalizedInvoice[], opts: MigrationOptions): MigrationParity {
+export function compareMigration(oldInput: NormalizedInvoice[], newInput: NormalizedInvoice[], given: MigrationOptions): MigrationParity {
+  // An invoice an export holds twice is one invoice: added up twice it would be a mismatch nobody has.
+  const [oldOnce, newOnce] = [invoicesOnce(oldInput), invoicesOnce(newInput)];
+  const [oldGiven, newGiven] = [oldOnce.invoices, newOnce.invoices];
+  // Two providers may write one currency with different decimals (ISK: 100000 at Stripe is 1000 at Lago). Both sides are
+  // put in the finest of them, so nothing is lost; an invoice that does not say is in the currency's default.
+  const all = [...oldGiven, ...newGiven];
+  const usual = (c: string) => given.minorUnitDigits ?? currencyDigits(c);
+  const digitsFor = new Map<string, number>();
+  for (const i of all) digitsFor.set(i.currency, Math.max(digitsFor.get(i.currency) ?? 0, i.minorUnitDigits ?? usual(i.currency)));
+  const inOne = (list: NormalizedInvoice[]) => list.map((i) => invoiceInDigits({ ...i, minorUnitDigits: i.minorUnitDigits ?? usual(i.currency) }, digitsFor.get(i.currency)!));
+  const [oldInvoices, newInvoices] = [inOne(oldGiven), inOne(newGiven)];
+  const opts: MigrationOptions = { ...given, ...(digitsFor.size === 1 ? { minorUnitDigits: [...digitsFor.values()][0]! } : {}) };
   if (!(ms(opts.period.start) < ms(opts.period.end))) throw new ConfigError('The period must start before it ends');
   const pct = new Decimal(opts.tolerancePercent ?? '0');
   const tolMinor = opts.toleranceMinor ?? 0;
@@ -161,6 +189,10 @@ export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: 
     return m;
   };
   const oldBy = by(oldInvoices), newBy = by(newInvoices);
+  // A side none of whose lines, for any customer, is read as usage: its usage may be in lines of another kind, which is
+  // how a provider's invoices come without a config that names what bills usage. Its kinds are then not compared apart.
+  const untold = (list: NormalizedInvoice[]) => list.length > 0 && !list.some((i) => i.lines.some((l) => l.kind === 'usage'));
+  const oldUntold = untold(oldInvoices), newUntold = untold(newInvoices);
   const ids = opts.customers ?? [...new Set([...oldBy.keys(), ...newBy.keys()])];
   const customers = [...ids].sort().map((customer): CustomerParity => {
     const o = sideOf(oldBy.get(customer) ?? [], opts.period, includeTax);
@@ -180,15 +212,25 @@ export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: 
       status = new Decimal(Math.abs(diffMinor)).lte(allowed) ? 'within_tolerance' : 'mismatch';
     }
     if (status !== 'no_invoices' && status !== 'currency_differs') {
-      const digits = opts.minorUnitDigits ?? currencyDigits([...currencies][0] ?? 'usd');
+      const only = [...currencies][0] ?? 'usd';
+      const digits = digitsFor.get(only) ?? usual(only);
       const money = (m: number) => formatMinor(m, digits);
       if (!new Decimal(o.usageQuantity).eq(n.usageQuantity) && o.invoices.length && n.invoices.length) {
         const d = new Decimal(n.usageQuantity).minus(o.usageQuantity);
+        const unread = ([[o, opts.from], [n, opts.to]] as const).find(([s]) => s.usage !== 'quantities');
         const g = (v: string) => v.replace(/^(-?\d+)/, (x) => x.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
-        notes.push(`usage quantity ${g(o.usageQuantity)} → ${g(n.usageQuantity)} (${d.isPositive() ? '+' : ''}${g(d.toFixed())}): the two providers counted different usage`);
+        // Only two quantities that were read can differ.
+        if (unread) notes.push(`usage quantity not compared: ${unread[0].usage === 'no_line' ? `no line on ${unread[1]} is read as usage` : `a usage line on ${unread[1]} gives no quantity`} (${unread[0] === o ? `${opts.to} bills ${g(n.usageQuantity)}` : `${opts.from} bills ${g(o.usageQuantity)}`})`);
+        else notes.push(`usage quantity ${g(o.usageQuantity)} → ${g(n.usageQuantity)} (${d.isPositive() ? '+' : ''}${g(d.toFixed())}): the two providers counted different usage`);
+      }
+      const together = oldUntold !== newUntold && o.invoices.length > 0 && n.invoices.length > 0;
+      if (together) {
+        const charges = (s: ParitySide) => CHARGES.reduce((t, k) => addMinor(t, s.byKind[k]), 0);
+        const d = addMinor(charges(n), -charges(o));
+        if (d !== 0) notes.push(`usage, base fee and other lines together ${money(charges(o))} → ${money(charges(n))} (${d > 0 ? '+' : ''}${money(d)})`);
       }
       for (const k of KINDS) {
-        if (o.byKind[k] === n.byKind[k] || !o.invoices.length || !n.invoices.length) continue;
+        if (o.byKind[k] === n.byKind[k] || !o.invoices.length || !n.invoices.length || (together && CHARGES.includes(k))) continue;
         const d = n.byKind[k] - o.byKind[k];
         notes.push(`${KIND_LABEL[k]} ${money(o.byKind[k])} → ${money(n.byKind[k])} (${d > 0 ? '+' : ''}${money(d)})${k === 'tax' && !includeTax ? ', not compared' : ''}`);
       }
@@ -201,10 +243,14 @@ export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: 
   const compared = customers.filter((c) => c.status === 'match' || c.status === 'within_tolerance' || c.status === 'mismatch');
   const allCurrencies = new Set(customers.flatMap((c) => [...c.old.currencies, ...c.new.currencies]));
   const currency = allCurrencies.size === 1 ? [...allCurrencies][0]! : null;
-  const warnings: string[] = [];
+  const warnings: string[] = [...oldOnce.warnings.map((w) => `${given.from}: ${w}`), ...newOnce.warnings.map((w) => `${given.to}: ${w}`)];
   if (allCurrencies.size > 1) warnings.push(`Invoices are in several currencies (${[...allCurrencies].join(', ')}): totals are per customer only, not added up.`);
   const drafts = customers.filter((c) => c.status === 'match' || c.status === 'within_tolerance').filter((c) => c.old.drafts || c.new.drafts);
   if (drafts.length) warnings.push(`${drafts.length} matching customer${drafts.length === 1 ? ' has' : 's have'} a draft invoice whose amounts may still change: ${drafts.slice(0, 10).map((c) => c.customer).join(', ')}${drafts.length > 10 ? ', …' : ''}. Compare again once they are final.`);
+  if (oldUntold !== newUntold && oldInvoices.length > 0 && newInvoices.length > 0) {
+    const [name, link] = oldUntold ? [opts.from, opts.usageLink?.from] : [opts.to, opts.usageLink?.to];
+    warnings.push(`No line on any ${name} invoice is read as usage, so quantities are not compared, and usage, base fees and other lines are compared as one amount. If ${name} does bill usage there, ${link ? `name it in a plan of the config (${link}) and run again` : 'mark those lines as usage'} to see them apart.`);
+  }
   if (oldInvoices.length === 0) warnings.push(`No invoices were read from ${opts.from} for this period.`);
   if (newInvoices.length === 0) warnings.push(`No invoices were read from ${opts.to} for this period.`);
   const sum = (f: (c: CustomerParity) => number) => (currency ? compared.reduce((a, c) => a + f(c), 0) : 0);
@@ -220,8 +266,9 @@ export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: 
   return {
     period: opts.period, from: opts.from, to: opts.to, currency,
     minorUnitDigits: opts.minorUnitDigits ?? currencyDigits(currency ?? 'usd'),
+    currencyDigits: Object.fromEntries([...digitsFor].sort(([a], [b]) => (a < b ? -1 : 1))),
     tolerance: { percent: pct.toFixed(), minor: tolMinor }, includeTax, customers, summary,
-    inputs: { from: { invoices: oldInvoices.length, sha256: fingerprint(oldInvoices) }, to: { invoices: newInvoices.length, sha256: fingerprint(newInvoices) } },
+    inputs: { from: { invoices: oldGiven.length, sha256: fingerprint(oldGiven) }, to: { invoices: newGiven.length, sha256: fingerprint(newGiven) } },
     warnings,
   };
 }
@@ -230,16 +277,15 @@ export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: 
 export interface MigrationMap { customers: string[]; fromToApp: Map<string, string>; toToApp: Map<string, string>; fromIds: string[]; toIds: string[]; names?: Map<string, string> }
 
 export function parseMigrationMap(text: string, source: string): MigrationMap {
-  const rows = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const header = (rows.shift() ?? '').split(',').map((h) => h.trim().replace(/^"|"$/g, '').toLowerCase());
+  const { header: named, rows } = parseCustomerCsv(text, source);
+  const header = named.map((h) => h.toLowerCase());
   const ci = header.findIndex((h) => ['customer', 'app_customer', 'account_id', 'customer_id'].includes(h));
   const fi = header.indexOf('from'), ti = header.indexOf('to');
   if (ci < 0 || fi < 0 || ti < 0) throw new ConfigError(`${source}: needs a header with customer, from and to (your ID, the old provider's ID, the new provider's ID)`);
   const ni = header.findIndex((h) => ['name', 'customer_name'].includes(h));
   const map: MigrationMap = { customers: [], fromToApp: new Map(), toToApp: new Map(), fromIds: [], toIds: [] };
   const names = new Map<string, string>();
-  rows.forEach((r, i) => {
-    const cells = r.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+  rows.forEach((cells, i) => {
     const [c, f, t] = [cells[ci], cells[fi], cells[ti]];
     if (!c) throw new ConfigError(`${source}: row ${i + 1} has no customer`);
     if (map.customers.includes(c)) throw new ConfigError(`${source}: ${c} appears twice`);
@@ -270,6 +316,17 @@ function money(p: MigrationParity, minor: number): string {
   return `${formatMinor(minor, p.minorUnitDigits)}${p.currency ? ` ${p.currency.toUpperCase()}` : ''}`;
 }
 
+/** The one currency of a side's invoices, or of both sides' where one has none; null where there are several. */
+const currencyOf = (c: CustomerParity, s: ParitySide = c.old): string | null => {
+  const seen = s.currencies.length ? s.currencies : [...new Set([...c.old.currencies, ...c.new.currencies])];
+  return seen.length === 1 ? seen[0]! : null;
+};
+/** A customer's amount, in their own currency and its decimals. (Amounts in several currencies add up to nothing that can be shown.) */
+function customerMoney(p: MigrationParity, c: CustomerParity, minor: number, side?: ParitySide): string {
+  const currency = currencyOf(c, side);
+  return currency === null ? 'several currencies' : `${formatMinor(minor, p.currencyDigits[currency] ?? currencyDigits(currency))} ${currency.toUpperCase()}`;
+}
+
 function periodText(p: Period): string {
   return `${p.start.slice(0, 10)} to ${p.end.slice(0, 10)}`;
 }
@@ -289,9 +346,10 @@ export function formatMigrationText(p: MigrationParity): string {
   if (shown.length) out.push('');
   for (const c of shown) {
     const mark = c.status === 'within_tolerance' ? '~' : '✗';
-    const amounts = c.status === 'only_old' ? `${money(p, c.old.amountMinor)} on ${p.from}, nothing on ${p.to}`
-      : c.status === 'only_new' ? `nothing on ${p.from}, ${money(p, c.new.amountMinor)} on ${p.to}`
-      : c.status === 'currency_differs' ? '' : `${money(p, c.old.amountMinor)} → ${money(p, c.new.amountMinor)} (${c.diffMinor > 0 ? '+' : ''}${money(p, c.diffMinor)}${c.diffPercent !== null ? `, ${c.diffPercent}%` : ''})`;
+    const m = (minor: number) => customerMoney(p, c, minor);
+    const amounts = c.status === 'only_old' ? `${m(c.old.amountMinor)} on ${p.from}, nothing on ${p.to}`
+      : c.status === 'only_new' ? `nothing on ${p.from}, ${m(c.new.amountMinor)} on ${p.to}`
+      : c.status === 'currency_differs' ? '' : `${m(c.old.amountMinor)} → ${m(c.new.amountMinor)} (${c.diffMinor > 0 ? '+' : ''}${m(c.diffMinor)}${c.diffPercent !== null ? `, ${c.diffPercent}%` : ''})`;
     out.push(`${mark} ${c.customer}${c.name ? ` (${c.name})` : ''}: ${STATUS_TEXT[c.status]}${amounts ? `, ${amounts}` : ''}`);
     for (const n of c.notes) out.push(`    ${n}`);
   }
@@ -303,7 +361,7 @@ export function formatMigrationText(p: MigrationParity): string {
 export function formatMigrationMarkdown(p: MigrationParity, meta: { generatedAt: string; version: string }): string {
   const s = p.summary;
   const esc = (t: string) => t.replace(/\|/g, '\\|');
-  const row = (c: CustomerParity) => `| ${esc(c.customer)}${c.name ? ` (${esc(c.name)})` : ''} | ${STATUS_TEXT[c.status]} | ${c.old.invoices.length ? money(p, c.old.amountMinor) : '—'} | ${c.new.invoices.length ? money(p, c.new.amountMinor) : '—'} | ${c.old.invoices.length && c.new.invoices.length ? `${c.diffMinor > 0 ? '+' : ''}${money(p, c.diffMinor)}` : '—'} | ${esc(c.notes.join('; ')) || ' '} |`;
+  const row = (c: CustomerParity) => `| ${esc(c.customer)}${c.name ? ` (${esc(c.name)})` : ''} | ${STATUS_TEXT[c.status]} | ${c.old.invoices.length ? customerMoney(p, c, c.old.amountMinor, c.old) : '—'} | ${c.new.invoices.length ? customerMoney(p, c, c.new.amountMinor, c.new) : '—'} | ${c.old.invoices.length && c.new.invoices.length && c.status !== 'currency_differs' ? `${c.diffMinor > 0 ? '+' : ''}${customerMoney(p, c, c.diffMinor)}` : '—'} | ${esc(c.notes.join('; ')) || ' '} |`;
   const differences = p.customers.filter((c) => !['match', 'no_invoices'].includes(c.status));
   const lines = [
     `# Billing migration parity: ${p.from} to ${p.to}`,
@@ -367,11 +425,13 @@ export function formatMigrationMarkdown(p: MigrationParity, meta: { generatedAt:
 
 export function formatMigrationCsv(p: MigrationParity): string {
   const q = csvCell; // a report for people: formulas neutralized
-  const major = (m: number) => minorToMajor(String(m), p.minorUnitDigits);
+  // Each in its own currency's decimals; empty where the amounts are in several, or the two sides' differ.
+  const major = (c: CustomerParity, m: number, side?: ParitySide) => { const currency = currencyOf(c, side); return currency === null ? '' : minorToMajor(String(m), p.currencyDigits[currency] ?? currencyDigits(currency)); };
   const head = 'customer,name,status,currency,old_amount,new_amount,difference,difference_percent,old_usage_quantity,new_usage_quantity,old_invoices,new_invoices,notes';
   const rows = p.customers.map((c) => [
-    c.customer, c.name ?? '', c.status, [...new Set([...c.old.currencies, ...c.new.currencies])].join('/'), major(c.old.amountMinor), major(c.new.amountMinor), major(c.diffMinor),
-    c.diffPercent ?? '', c.old.usageQuantity, c.new.usageQuantity, c.old.invoices.join(' '), c.new.invoices.join(' '), c.notes.join('; '),
+    c.customer, c.name ?? '', c.status, [...new Set([...c.old.currencies, ...c.new.currencies])].join('/'), major(c, c.old.amountMinor, c.old), major(c, c.new.amountMinor, c.new), c.status === 'currency_differs' ? '' : major(c, c.diffMinor),
+    // Empty, not 0, when no quantity was read.
+    c.status === 'currency_differs' ? '' : c.diffPercent ?? '', c.old.usage === 'quantities' ? c.old.usageQuantity : '', c.new.usage === 'quantities' ? c.new.usageQuantity : '', c.old.invoices.join(' '), c.new.invoices.join(' '), c.notes.join('; '),
   ].map((v) => q(String(v))).join(','));
   return `${[head, ...rows].join('\n')}\n`;
 }

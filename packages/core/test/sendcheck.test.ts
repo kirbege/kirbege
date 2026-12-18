@@ -149,6 +149,12 @@ describe('checkRecording: a send log read on its own', () => {
     expect(found(early).total_fell!.examples[0]).toContain('fell from 950 at 2026-02-01T12:00:00Z');
   });
 
+  it('a late event is missing from one period\'s invoice, the one it is dated in, however many periods the log spans', () => {
+    const r = check([{ at: '2026-01-05T00:00:00Z', id: 'a' }, { at: '2026-03-05T00:00:00Z', id: 'late', value: 40, ts: '2026-01-31T22:00:00Z' }]);
+    expect(r.periodEnds.map((e) => e.at)).toEqual(['2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z']);
+    expect(found(r).after_invoice_closed).toMatchObject({ events: 1, units: '40' });
+  });
+
   it('a meter that keeps one event per day: a second report that arrives after the invoice closed is not usage the invoice missed', () => {
     const day = { meter: { eventTimeWindow: 'day' as const } };
     // Yesterday's total at 00:00 and again at 12:00, dated a day earlier, across the end of January.
@@ -160,6 +166,59 @@ describe('checkRecording: a send log read on its own', () => {
     // With only the noon report, the day reached the provider after the invoice closed.
     expect(found(check(twice.slice(1), { ...day, periodEnds: ['2026-02-01T00:00:00Z'] })).after_invoice_closed).toMatchObject({ events: 1, units: '700' });
     expect(found(check(twice)).after_invoice_closed).toMatchObject({ events: 1 });
+  });
+
+  // Each send on such a meter is the total so far. (2026-12-16 review: 540 after 500 read as 1,060 units not invoiced.)
+  describe('a meter that keeps the last value: what is missing is the last total less the one the provider has', () => {
+    const last = { meter: { aggregation: 'last' as const }, periodEnds: ['2026-02-01T00:00:00Z'] };
+    const onTime: Line = { at: '2026-01-31T20:00:00Z', id: 'a', value: 500 };
+    it('totals that came after the invoice closed', () => {
+      const late: Line[] = [{ at: '2026-02-01T03:00:00Z', ts: '2026-01-31T22:00:00Z', id: 'b', value: 520 }, { at: '2026-02-01T03:05:00Z', ts: '2026-01-31T23:00:00Z', id: 'c', value: 540 }];
+      const r = check([onTime, ...late], last);
+      expect(found(r).after_invoice_closed).toMatchObject({ events: 2, units: '40' });
+      expect(found(r).after_invoice_closed!.title).toContain('40 units are not on that period\'s invoice');
+      // Added up, the same log is three events of their own.
+      expect(found(check([onTime, ...late], { periodEnds: last.periodEnds })).after_invoice_closed).toMatchObject({ events: 2, units: '1060' });
+      // No higher than what the invoice has: nothing is missing from it.
+      expect(found(check([onTime, { ...late[0]!, value: 500 }], last)).after_invoice_closed).toBeUndefined();
+      // Dated before a total that was on time: that one is what the meter keeps.
+      expect(found(check([onTime, { ...late[0]!, ts: '2026-01-31T19:00:00Z', value: 480 }], last)).after_invoice_closed).toBeUndefined();
+    });
+    it('a failed send that a later total covers lost nothing; one that none covers lost what it was above the last', () => {
+      const failed: Line = { at: '2026-01-31T21:00:00Z', id: 'b', value: 520, status: 500 };
+      expect(check([onTime, failed, { at: '2026-01-31T22:00:00Z', id: 'c', value: 540 }], last).findings).toEqual([]);
+      expect(found(check([onTime, failed], last)).never_resent).toMatchObject({ events: 1, units: '20' });
+      expect(found(check([onTime, failed, { ...failed, at: '2026-01-31T22:00:00Z', id: 'c', value: 540 }], last)).never_resent).toMatchObject({ events: 2, units: '40' });
+    });
+    it('a send that grew under an identifier already held, and was refused', () => {
+      const grew: Line = { at: '2026-01-31T21:00:00Z', id: 'a', value: 530, status: 400 };
+      expect(found(check([onTime, grew], last)).resend_grew).toMatchObject({ units: '30' });
+      expect(check([onTime, grew, { at: '2026-01-31T22:00:00Z', id: 'c', value: 540 }], last).findings).toEqual([]);
+    });
+  });
+
+  it('a meter that keeps one event per day: a failed report that a later one replaces lost nothing, and late ones lack what the last adds', () => {
+    const day = { meter: { eventTimeWindow: 'day' as const }, periodEnds: ['2026-02-01T00:00:00Z'] };
+    const first: Line = { at: '2026-01-31T09:00:00Z', id: 'a', value: 5, status: 500 };
+    expect(check([first, { at: '2026-01-31T10:00:00Z', id: 'b', value: 8 }], day).findings).toEqual([]);
+    expect(found(check([first], day)).never_resent).toMatchObject({ units: '5' });
+    const late = [3, 8].map((value, i): Line => ({ at: `2026-02-01T0${4 + i}:00:00Z`, ts: `2026-01-31T1${i}:00:00Z`, id: `l${i}`, value }));
+    expect(found(check(late, day)).after_invoice_closed).toMatchObject({ events: 2, units: '8' });
+    expect(found(check([{ at: '2026-01-31T09:00:00Z', id: 'a', value: 6 }, ...late], day)).after_invoice_closed).toMatchObject({ events: 2, units: '2' });
+  });
+
+  it('usage and units given back are counted apart, never one less the other', () => {
+    const late = [40, -10].map((value, i): Line => ({ at: '2026-02-01T03:00:00Z', ts: '2026-01-31T22:00:00Z', id: `l${i}`, value }));
+    const f = found(check(late, { periodEnds: ['2026-02-01T00:00:00Z'] })).after_invoice_closed!;
+    expect(f).toMatchObject({ events: 2, units: '40', unitsGivenBack: '10' });
+    expect(f.title).toContain('40 units, and 10 units given back, are not on that period\'s invoice');
+  });
+
+  it('period ends given in any order, or twice, are read in order', () => {
+    const late: Line[] = [{ at: '2026-02-03T00:00:00Z', ts: '2026-01-20T00:00:00Z', id: 'a', value: 40 }];
+    const ends = ['2026-03-01T00:00:00Z', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z'];
+    expect(check(late, { periodEnds: ends })).toEqual(check(late, { periodEnds: ['2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z'] }));
+    expect(found(check(late, { periodEnds: ends })).after_invoice_closed).toMatchObject({ events: 1, units: '40' });
   });
 
   it('a meter that keeps one event per day: a repeat of the day\'s value is a note, another value a risk', () => {

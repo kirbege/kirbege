@@ -10,8 +10,8 @@
 #   - Stripe: create a restricted key (rk_live_...) with Read access to Billing Meters, Invoices and Prices and
 #     nothing else, and save it as the STRIPE_READ_ONLY_KEY secret. Kirbege refuses live secret keys (sk_live_)
 #     and sends only GET requests.
-#   - Metronome: swap --stripe-usage --stripe-invoices for --metronome-usage --metronome-invoices and set
-#     METRONOME_API_TOKEN instead. Ask Metronome support for a read-only token.
+#   - Metronome: set usage: metronome and invoices: metronome in kirbege.yml's assure: section (or pass
+#     --usage-from metronome --invoices-from metronome), and set METRONOME_API_TOKEN instead. Ask Metronome support for a read-only token.
 #   - --allow-live-read is the explicit consent to read live data. Remove it to run against test mode.
 #
 # PRIVATE REPOSITORIES ONLY. The job summary, the issue and the cached report contain customer IDs, usage and

@@ -75,21 +75,21 @@ async function assure(token: string, args: string[]) {
 
 describe('secrets', () => {
   it('round-trips, and detects tampering', () => {
-    const c = encrypt(KEY, WEBHOOK);
+    const c = encrypt(KEY, WEBHOOK, 'channel:c:slack');
     expect(c).not.toContain('hooks.slack.com');
-    expect(decrypt(KEY, c)).toBe(WEBHOOK);
+    expect(decrypt(KEY, c, 'channel:c:slack')).toBe(WEBHOOK);
     const raw = Buffer.from(c.slice(3), 'base64');
     raw[raw.length - 1] ^= 1;
-    expect(() => decrypt(KEY, `v1:${raw.toString('base64')}`)).toThrow();
-    expect(() => decrypt(randomBytes(32), c)).toThrow();
+    expect(() => decrypt(KEY, `v2:${raw.toString('base64')}`, 'channel:c:slack')).toThrow();
+    expect(() => decrypt(randomBytes(32), c, 'channel:c:slack')).toThrow();
     expect(() => parseEncryptionKey('c2hvcnQ=')).toThrow(/32 bytes/);
   });
 
   it('refuses a truncated authentication tag', () => {
     // An empty plaintext is IV (12) + tag (16). Cut to a 4-byte tag, GCM without a fixed tag length would accept it.
-    const raw = Buffer.from(encrypt(KEY, '').slice(3), 'base64');
-    expect(decrypt(KEY, `v1:${raw.toString('base64')}`)).toBe('');
-    expect(() => decrypt(KEY, `v1:${raw.subarray(0, 16).toString('base64')}`)).toThrow(/too short/);
+    const raw = Buffer.from(encrypt(KEY, '', 'channel:c:slack').slice(3), 'base64');
+    expect(decrypt(KEY, `v2:${raw.toString('base64')}`, 'channel:c:slack')).toBe('');
+    expect(() => decrypt(KEY, `v2:${raw.subarray(0, 16).toString('base64')}`, 'channel:c:slack')).toThrow(/too short/);
   });
 });
 
@@ -189,10 +189,10 @@ describe('Slack', () => {
   it('sends alerts to Slack and email; a failing channel keeps its error and does not stop email', async () => {
     slackCalls.length = 0;
     mailer.sent.length = 0;
-    await assure(org.token, ['--ledger', join(EX, 'ledger.csv'), '--recording', join(EX, 'recording.jsonl'), '--provider-usage', join(EX, 'provider-usage.csv'), '--fail-on', 'never']);
+    await assure(org.token, ['--ledger', join(EX, 'ledger.csv'), '--recording', join(EX, 'recording.jsonl'), '--provider-usage', join(EX, 'provider-usage.csv'), '--invoices', join(EX, 'invoices.json'), '--fail-on', 'never']);
     expect(slackCalls).toHaveLength(1);
     expect(slackCalls[0]!.url).toBe(WEBHOOK);
-    expect(JSON.parse(slackCalls[0]!.body).text).toMatch(/^\*2 new confirmed billing issues in Production billing\*/);
+    expect(JSON.parse(slackCalls[0]!.body).text).toMatch(/^\*3 new confirmed billing issues in Production billing\*/);
     expect(mailer.sent.some((m) => m.to === 'ops@slack.test')).toBe(true);
 
     slackStatus = 500;
@@ -215,7 +215,8 @@ describe('dimensional findings', () => {
     const owner = new Browser();
     await owner.signIn('ops@dims.test');
     const org = await owner.setUp('Dims Co');
-    const { reconcileRevenueByDimension, parseLedger } = await import('../../../packages/core/src/index.js');
+    const { parseLedger } = await import('../../../packages/core/src/index.js');
+    const { reconcileRevenueByDimension } = await import('../../../packages/core/test/known.js');
     const report = reconcileRevenueByDimension({
       period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, aggregation: 'sum', detectedAt: new Date().toISOString(),
       dimension: { key: 'model', plans: { 'model-l': { name: 'large', model: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '0.10' } } } } },

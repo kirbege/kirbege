@@ -21,13 +21,13 @@ describe('assure --period closing', () => {
 meter: { eventName: api_requests, profile: stripe }
 plans:
   growth: { currency: usd, usage: { type: per_unit, unitPrice: "0.10" } }
-assure: { ledger: ledger.csv, period: closing, recording: recording.jsonl, usage: { file: provider-usage.csv }, failOn: confirmed }
+assure: { ledger: ledger.csv, period: closing, recording: recording.jsonl, usage: { file: provider-usage.csv } }
 `);
     const r = await cli(['assure', '-c', join(dir, 'kirbege.yml')], '2026-03-01T00:15:00Z');
     expect(r.code).toBe(1);
     expect(r.out).toContain('Revenue assurance · 2026-02-01 to 2026-03-01');
     expect(r.out).toContain("Stripe closes this period's invoice at 2026-03-01 01:00 UTC, in 45m (grace 1h; the period has ended).");
-    expect(r.out).toContain('2026-03-01 01:00 UTC · acme · send the usage (50.00 USD)');
+    expect(r.out).toContain('2026-03-01 01:00 UTC · acme · send the usage (50.00 USD, potential)');
     expect(r.out).toContain('Delivery to Stripe: 1 event · median 3s');
     const json = JSON.parse((await cli(['assure', '-c', join(dir, 'kirbege.yml'), '--json'], '2026-03-01T00:15:00Z')).out) as { close: { state: string; fixable: unknown[] } };
     expect(json.close.state).toBe('grace');

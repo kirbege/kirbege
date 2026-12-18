@@ -82,6 +82,7 @@ export function writeInvoices(dir, counted, customers, status) {
         { id: 'il_usage', kind: 'usage', description: 'API requests', quantity: usage, amountMinor: inv.totalMinor - base },
       ],
       totalMinor: inv.totalMinor,
+      creditNotesMinor: 0,
     };
   });
   writeFileSync(`${dir}/invoices.json`, `${JSON.stringify(invoices, null, 2)}\n`);

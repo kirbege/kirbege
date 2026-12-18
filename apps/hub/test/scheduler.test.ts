@@ -120,4 +120,19 @@ describe('scheduler', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(runs).toBe(1);
   }, 60_000);
+
+  it('startScheduler: a job that is still running does not hold the others back', async () => {
+    const db = await freshDb();
+    let release: () => void = () => undefined;
+    let slowRuns = 0;
+    let quickRuns = 0;
+    const slow: Job = { name: 'slow-scan', everyMs: 1, leaseMs: 0, run: async () => { slowRuns++; await new Promise<void>((r) => { release = r; }); } };
+    const quick: Job = { name: 'alert-retries', everyMs: 1, leaseMs: 0, run: async () => { quickRuns++; } };
+    // The slow job is listed first: run one after another in a tick, the quick one would wait behind it for good.
+    const s = startScheduler(db, [slow, quick], silentLogger, 5);
+    await expect.poll(() => quickRuns).toBeGreaterThanOrEqual(3);
+    expect(slowRuns).toBe(1);
+    release();
+    await s.stop();
+  }, 60_000);
 });

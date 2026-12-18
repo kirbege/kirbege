@@ -5,7 +5,7 @@ import { makeLimiters } from '../ratelimit.js';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { sha256 } from '../crypto.js';
 import { endSession, membershipsOf, recentlyConfirmed, ROLE_RANK, type Membership, type Role, type SessionInfo, type SessionUser } from '../auth.js';
-import { relyingParty } from '../passkeys.js';
+import { approvalRequested, relyingParty } from '../passkeys.js';
 import { HubError, listProjects, projectBySlug, type Project } from '../orgs.js';
 import { scanAlerts, type ScanDeps, type StripeAppConfig } from '../hosted-scan.js';
 import { Notifier } from '../notify.js';
@@ -15,6 +15,7 @@ import { layout, type PageContext } from '../views/html.js';
 import { RECOVERY_PATHS, type RecoveryPath } from '@kirbege/core';
 import type { HubConfig } from '../app.js';
 import { exactMinor } from '@kirbege/core';
+import type { Materiality } from '../totals.js';
 
 export const SESSION_COOKIE = 'kb_session';
 /** Issues per page in the list. */
@@ -48,6 +49,8 @@ export function localRedirect(next: string | null | undefined, fallback = '/'): 
 export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
   const { db, log } = cfg;
   const now = cfg.now ?? (() => new Date());
+  // One clock for the application and for what its transactions stamp (the audit log's times).
+  if (cfg.now) db.clock = cfg.now;
   // Single sign-on needs both WorkOS credentials and the Enterprise Edition; without either it is off.
   const enterprise = cfg.workos && cfg.enterprise ? cfg.enterprise : NO_ENTERPRISE;
   const ssoAvailable = enterprise !== NO_ENTERPRISE;
@@ -62,13 +65,13 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
   const limiters = makeLimiters(db, cfg.rateLimits);
   const { perEmail, perEmailDay, perIp, perIpAuth } = limiters;
   const rp = relyingParty(cfg.baseUrl);
-  const notifier = new Notifier(db, cfg.mailer, log, cfg.encryptionKey, cfg.fetch);
+  const notifier = new Notifier(db, cfg.mailer, log, cfg.encryptionKey, cfg.fetch, now);
   const stripeApp: StripeAppConfig | undefined = cfg.stripeApp ? { ...cfg.stripeApp, redirectUri: `${origin}/stripe/connected` } : undefined;
   const stripeAuthorizeOrigin = stripeApp ? new URL(stripeApp.authorizeUrl ?? 'https://marketplace.stripe.com/oauth/v2/authorize').origin : '';
   const scanDeps: ScanDeps = {
     db, encryptionKey: cfg.encryptionKey, now, ...(cfg.stripeFetch ? { stripeFetch: cfg.stripeFetch } : {}), ...(stripeApp ? { stripeApp } : {}),
     log,
-    afterIngest: scanAlerts(db, notifier, cfg.baseUrl),
+    afterIngest: scanAlerts(notifier, cfg.baseUrl),
   };
 
   const csrfFor = (session: string) => sha256(`${session}:csrf`).slice(0, 32);
@@ -146,13 +149,16 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
     const rules = { ...m, signInPolicy: effectivePolicy(m.signInPolicy, ssoAllowed(m)) };
     if (!meetsPolicy(rules, info)) {
       // Used a passkey that this organization has not approved: say so, or the person would just use it again.
-      const awaitingApproval = info.passkeyAt !== null && info.passkey !== null && !passkeyCounts(m.orgId, info);
-      throw new SignInRequired(m.orgId, m.orgName, rules.signInPolicy as 'passkey' | 'sso', m.role === 'owner', ssoAllowed(m), awaitingApproval);
+      // Its admins are shown the passkey only if the person asks (POST /o/:org/passkey-request), never for coming here:
+      // signing in opens a person's oldest organization by itself, and they may have been added to it unasked.
+      const used = info.passkeyAt !== null && info.passkey !== null && !passkeyCounts(m.orgId, info) ? info.passkey.id : null;
+      const approval = used === null ? null : { passkeyId: used, requested: await db.tenant(m.orgId, (tx) => approvalRequested(tx, used), c.get('user')?.userId) };
+      throw new SignInRequired(m.orgId, m.orgName, rules.signInPolicy as 'passkey' | 'sso', m.role === 'owner', ssoAllowed(m), approval);
     }
   };
 
-  /** The project's materiality threshold in minor units (0: fold nothing). */
-  const materialityOf = (p: Project) => exactMinor(p.materiality_minor ?? 0);
+  /** The project's materiality threshold, in minor units of its currency (0: fold nothing). */
+  const materialityOf = (p: Project): Materiality => ({ minor: exactMinor(p.materiality_minor ?? 0), currency: p.materiality_currency ?? null, digits: p.materiality_digits ?? 2 });
 
   const filtersFrom = (c: Context<Env>): Filters => {
     const q = (k: string) => { const v = c.req.query(k); return v && v.length <= 300 ? v : undefined; };
@@ -160,6 +166,8 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
     for (const k of ['category', 'customer', 'confidence', 'status', 'period', 'group', 'provider', 'resolution'] as const) { const v = q(k); if (v) f[k] = v; }
     const path = q('path');
     if (path && (RECOVERY_PATHS as string[]).includes(path)) f.path = path as RecoveryPath;
+    const direction = c.req.query('direction');
+    if (direction === 'under' || direction === 'over') f.direction = direction;
     f.now = now();
     const assignee = q('assignee');
     if (assignee) f.assignee = assignee === 'me' ? (c.get('user')?.userId ?? '00000000-0000-0000-0000-000000000000') : assignee;
@@ -192,9 +200,12 @@ export class NeedsConfirmation extends Error {
   constructor(readonly next: string | null) { super('confirmation needed'); }
 }
 
-/** The organization requires a stronger sign-in than this session's. */
+/**
+ * The organization requires a stronger sign-in than this session's. approval: the session used a passkey the
+ * organization has not approved, and whether the person asked for that.
+ */
 export class SignInRequired extends Error {
-  constructor(readonly orgId: string, readonly orgName: string, readonly policy: 'passkey' | 'sso', readonly owner: boolean, readonly ssoIncluded = true, readonly awaitingApproval = false) { super('sign-in required'); }
+  constructor(readonly orgId: string, readonly orgName: string, readonly policy: 'passkey' | 'sso', readonly owner: boolean, readonly ssoIncluded = true, readonly approval: { passkeyId: string; requested: boolean } | null = null) { super('sign-in required'); }
 }
 
 /**

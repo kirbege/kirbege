@@ -63,8 +63,8 @@ const MAX_ENTRIES = 20;
 /**
  * Credential shapes that must never reach a log, whatever quoted them. Kept here, next to errorText, so a new
  * credential type the hub handles is added in one place (docs/legal/DEVELOPMENT_SAFETY_RULES.md). Covers: Stripe
- * secret, restricted and publishable keys, OAuth refresh tokens and webhook secrets; the hub's API tokens (kbk_) and
- * session secrets (kbs_); bearer and basic credentials; JSON Web Tokens; Resend keys; Google client secrets and OAuth
+ * secret, restricted and publishable keys, OAuth refresh tokens and webhook secrets; the hub's API tokens (kbk_),
+ * session secrets (kbs_), sign-in links (kbl_), device ids (kbd_) and Stripe connection states (kbst_); bearer and basic credentials; JSON Web Tokens; Resend keys; Google client secrets and OAuth
  * tokens; Microsoft Entra client secrets; GitHub, GitLab and AWS keys; Slack webhook URLs; credentials inside a URL
  * (a database connection string); PEM private keys; a 32-byte base64 key (HUB_ENCRYPTION_KEY); and key=value pairs
  * whose name says they are secret.
@@ -74,7 +74,7 @@ const SECRET_SHAPES: [RegExp, string][] = [
   [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s@/]+@/gi, '$1[secret]@'],
   [/https?:\/\/hooks\.slack\.com\/\S+/gi, '[secret]'],
   [/\b(?:sk|rk|pk)_(?:test|live)_[A-Za-z0-9]+/g, '[secret]'],
-  [/\b(?:rt|whsec|kbk|kbs)_[A-Za-z0-9_-]{8,}/g, '[secret]'],
+  [/\b(?:rt|whsec|kbk|kbs|kbl|kbd|kbst)_[A-Za-z0-9_-]{8,}/g, '[secret]'],
   [/\bre_[A-Za-z0-9_]{16,}/g, '[secret]'],
   [/\bGOCSPX-[A-Za-z0-9_-]{10,}/g, '[secret]'],
   [/\bya29\.[A-Za-z0-9_-]{10,}/g, '[secret]'],
@@ -115,6 +115,15 @@ export function errorText(err: unknown): string {
   }
   // URLs first (a URL is "[url]" whatever is in it), then credential shapes, then email addresses.
   return redactSecrets(message.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[url]')).replace(/[^\s<>()"',;:]+@[^\s<>()"',;:]+/g, '[address]').slice(0, 200);
+}
+
+/** The first stack frame in the hub's own code, as file:line:column: where an error was thrown, without its text. */
+export function thrownAt(err: unknown): string | undefined {
+  let stack: unknown;
+  try { stack = (err as { stack?: unknown } | null)?.stack; } catch { return undefined; }
+  if (typeof stack !== 'string') return undefined;
+  const frame = stack.split('\n').slice(1).find((l) => !l.includes('node_modules') && !l.includes('node:'));
+  return /([^/\\(\s]+:\d+:\d+)\)?$/.exec(frame ?? '')?.[1];
 }
 
 /** The value of one field, by its name's kind. Never returns the input object itself. */

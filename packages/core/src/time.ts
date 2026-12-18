@@ -8,3 +8,10 @@ export const isoTime = (ms: number): string => new Date(ms).toISOString().replac
 
 /** A Unix time in seconds (Stripe's timestamps) as ISO-8601. */
 export const isoFromUnix = (seconds: number): string => isoTime(seconds * 1000);
+
+/**
+ * How far an invoice can reach beyond the period of a run, in days: one billed by the year, and a month to spare. A
+ * reader lists the invoices that began this long before the period, or were made this long after it: one it does not
+ * list reads as no invoice, and the usage it bills as not billed.
+ */
+export const LONGEST_BILLING_PERIOD_DAYS = 400;

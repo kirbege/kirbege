@@ -26,7 +26,7 @@ rules when the profile is missing.
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /__kirbege/reset` | Start a fresh session, as if against a new account. Optional body `{"loseResponses": [n], "failRequests": [n], "timeoutRequests": [n], "rateLimitRequests": [n], "delayRequests": {"n": seconds}, "outages": [{"from": iso, "to": iso}], "unanswered": [{"from": iso, "to": iso}], "preset": "flaky-network", "session": "name"}`, numbered from the session's first usage request. Presets: `lost-response`, `server-error`, `timeout`, `rate-limited`, `late-delivery`, `flaky-network`. Answers `{"ok": true, "session": "<label>"}`. |
+| `POST /__kirbege/reset` | Start a fresh session, as if against a new account. Optional body `{"loseResponses": [n], "failRequests": [n], "timeoutRequests": [n], "rateLimitRequests": [n], "delayRequests": {"n": seconds}, "outages": [{"from": iso, "to": iso, "status": 503}], "unanswered": [{"from": iso, "to": iso}], "unknownCustomers": ["cus_gone"], "preset": "flaky-network", "session": "name"}`, numbered from the session's first usage request. An outage answers its `status` (400 to 599, default 503). Presets: `lost-response`, `server-error`, `timeout`, `rate-limited`, `late-delivery`, `flaky-network`. Answers `{"ok": true, "session": "<label>"}`. |
 | `POST /__kirbege/expect` | Body `{"expect": {...}}`, the same shape as a scenario's `expect`; optional `plan`, `period`, `name`, `credits`, `meter` (as in a scenario) and `eventName` (which meter). Returns `passed`, `mismatches`, `hints` and a printable `report`. |
 | `GET /__kirbege/bill` | What each customer would be billed so far, and why any event was not counted. `?plan=&start=&end=&eventName=` optional. |
 | `PUT /__kirbege/clock` | `{"now": "<ISO>"}`: for tests that fake time, so arrival times match the timestamps your app sends. |
@@ -39,6 +39,12 @@ container), choose: `--control-token <token>` (or `KIRBEGE_RECORDER_TOKEN`), and
 must send `Authorization: Bearer <token>` (your command gets the token in `KIRBEGE_RECORDER_TOKEN`); or
 `--allow-remote-control`, which leaves them open to anyone who can reach the port. Without one of the two, `record`
 does not start on that interface.
+
+Wherever it listens, a control request from a web page of another origin (an `Origin` header that is not the
+recorder's own address) is refused with 403, so a page open in a browser cannot reset a test run. On 127.0.0.1 with no
+control token, a control request must also be addressed to this machine by name (`Host` 127.0.0.1, localhost or
+::1), or it gets 403: a page whose own name was made to resolve to 127.0.0.1 still sends its own name. To reach the
+recorder under another name, set a control token. Usage requests are not affected by either rule.
 
 The session's requests are priced exactly as a scenario with `eventsFile` would price them. With no period, the
 whole session is one billing period. `--customer-key`, `--value-key` and `--quantity-property` set the payload

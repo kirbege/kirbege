@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Read the report: findings, confidence, money · Kirbege</title>
-  <meta name="description" content="What a Kirbege report says: the finding categories, confidence levels, revenue at risk, chain coverage, outcomes, evidence packs and the audit trail.">
+  <meta name="description" content="What a Kirbege report says: finding categories, confidence levels, what was over-billed and not billed, chain coverage, evidence packs and the audit trail.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/" aria-current="true">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -38,53 +39,69 @@
     <main id="main" class="prose">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Read the report</span></nav>
       <h1>Read the report</h1>
-      <p class="lede">Every finding has a category, a confidence level, a price and a way to recover it. The report totals revenue at risk as two numbers, confirmed and potential, and says which links of the billing chain it checked.</p>
+      <p class="lede">Every finding has a category, a confidence level, a price and what to do about it. The report totals what was over-billed and what was not billed, each as two numbers, confirmed and potential, and says which links of the billing chain it checked.</p>
       <!-- on-this-page -->
 
       <h2 id="findings">What a finding says</h2>
       <h3 id="categories">Categories</h3>
       <dl class="defs">
         <div><dt><code>missing_usage</code></dt><dd>A ledger event was never sent, or the provider dropped it, or the provider counted less overall</dd></div>
-        <div><dt><code>delayed_usage</code></dt><dd>An event arrived too late or too old for the period (with Stripe or OpenMeter, counted but on no invoice: confirmed once the invoice shows it); or, as potential, an event newer than the end of the send log that may still be on its way</dd></div>
+        <div><dt><code>delayed_usage</code></dt><dd>An event arrived too late or too old for the period (Stripe, Metronome and OpenMeter count it and put it on no invoice; with Stripe or Metronome it is confirmed once the invoice shows it); or, as potential, an event newer than the end of the send log that may still be on its way</dd></div>
         <div><dt><code>duplicate_usage</code></dt><dd>The same usage was counted twice, such as a retry under a new identifier</dd></div>
         <div><dt><code>quantity_mismatch</code></dt><dd>An event was sent with a different quantity from the ledger's</dd></div>
         <div><dt><code>customer_attribution</code></dt><dd>An event was billed to another customer</dd></div>
-        <div><dt><code>not_in_ledger</code></dt><dd>Usage was billed that the ledger does not have</dd></div>
+        <div><dt><code>not_in_ledger</code></dt><dd>Usage was billed that the ledger does not have: an event with no record, or a count above your records. Potential at most, since it is an over-charge only if your records are complete</dd></div>
+        <div><dt><code>non_billable_usage</code></dt><dd>An event your records mark as not billable (a failed job, internal traffic) was sent and billed</dd></div>
         <div><dt><code>unmapped_customer</code></dt><dd>A customer has usage but no billing customer in the customer map: a missing mapping, or a customer never set up for billing</dd></div>
+        <div><dt><code>unpriced_usage</code></dt><dd>A customer has usage under a value of the pricing dimension (a model, say) that has no plan in <code>dimension.plans</code>: not priced and not compared, to investigate</dd></div>
         <div><dt><code>identifier_mismatch</code></dt><dd>An event was billed under a different identifier from the ledger's: no money lost, but the sign of retries that make new identifiers</dd></div>
         <div><dt><code>invoice_quantity</code></dt><dd>The invoiced quantity differs from what the provider counted</dd></div>
-        <div><dt><code>pricing</code></dt><dd>The invoice's usage charge or base fee differs from the plan applied to the invoice's own quantity</dd></div>
+        <div><dt><code>pricing</code></dt><dd>The invoice's usage charge or base fee differs from the plan applied to the invoice's own quantity; or a discount, prepaid credit or commitment on it differs from what was agreed or held</dd></div>
         <div><dt><code>unbilled_overage</code></dt><dd>Usage above the allowance has no usage charge</dd></div>
         <div><dt><code>missing_invoice</code></dt><dd>A customer has billable usage but no invoice for the period</dd></div>
-        <div><dt><code>unexplained_difference</code></dt><dd>Totals differ and nothing explains it</dd></div>
+        <div><dt><code>duplicate_invoice</code></dt><dd>A second invoice bills the same lines for the same customer and period</dd></div>
+        <div><dt><code>unexpected_charge</code></dt><dd>An invoice carries a one-off charge that no plan describes: to investigate, with its amount, since it may have been agreed</dd></div>
+        <div><dt><code>unexplained_difference</code></dt><dd>Totals differ and nothing explains it, or most customers are billed at one common ratio of their records (a unit or a filter that differs between the two sides)</dd></div>
       </dl>
-      <p>The guide <a href="/guides/how-discrepancies-work/">How Kirbege finds and prices billing discrepancies</a> walks through matching, every category, confidence and a worked pricing example. <a href="/docs/leakage-scenarios/">Revenue leakage scenarios</a> lists what the report tells you to do about each cause.</p>
+      <p>The guide <a href="/guides/how-discrepancies-work/">How Kirbege finds and prices billing discrepancies</a> walks through matching, every category, confidence and a worked pricing example. <a href="/docs/leakage-scenarios/">Billing error scenarios</a> lists what the report tells you to do about each cause, over-billing first.</p>
 
       <h3 id="confidence">Confidence</h3>
       <dl class="defs">
-        <div><dt><code>confirmed</code></dt><dd>Provable from the inputs.</dd></div>
-        <div><dt><code>potential</code></dt><dd>Relies on Kirbege's model of the provider's rules or a heuristic match, until the provider's own totals confirm it.</dd></div>
-        <div><dt><code>investigate</code></dt><dd>Sized but never counted as exposure.</dd></div>
+        <div><dt><code>confirmed</code></dt><dd>Provable from the inputs, with everything the amount depends on known. Only from Stripe, Metronome, Lago or your own files, and only under ordinary pricing: what is found from Orb, OpenMeter, Polar, Chargebee or 3scale (their readers have not run against a real account yet), under volume tiers, in a run split by a property or at a price change, or for a customer charged in credits or another unit that is not money, is potential.</dd></div>
+        <div><dt><code>potential</code></dt><dd>Relies on Kirbege's model of the provider's rules, a heuristic match, or an assumption the inputs cannot show, or something a confirmed amount needs is not known (<code>notKnown</code> lists it). Each finding says which.</dd></div>
+        <div><dt><code>investigate</code></dt><dd>Sized but never counted as money.</dd></div>
       </dl>
+      <h4 id="over-billing">Over-billing is held to a higher bar</h4>
+      <p>A row in your records is evidence that usage happened. A row your records lack is weak evidence that it did not: an export can be filtered, cut at the edges of the period, or fed by a second sender. Acting on a wrong over-billing finding means crediting a customer money they owed. So the two directions are classed differently:</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th></th><th>Usage not billed</th><th>A customer billed for more than they used</th></tr></thead>
+        <tbody>
+          <tr><td><b>Confirmed</b></td><td>The provider counted or invoiced less than your records hold, and an invoice that charges this customer for usage, a draft included, shows no discount or credit that would have covered it. So it can be found before the invoice closes.</td><td>Never when the invoices are read from a provider: Kirbege cannot see all that was given back since (credit notes, refunds, a balance credit). With an invoice file that states <code>creditNotesMinor</code> on every invoice (0 when nothing was credited) and an invoice that charges this customer for usage, when your own data proves it without assuming your export is complete: an event marked as not billable was sent and counted; a quantity above the one recorded under the same identifier; a price above the plan, or an invoice quantity above the provider's own count, on a final invoice; the same identifier counted more often than your records hold it, where the provider's count is above your records by at least those units.</td></tr>
+          <tr><td><b>Potential</b></td><td>A drop the provider's rules predict and its count has not shown yet; no invoice of theirs read yet, not even a draft.</td><td>Everything over-billed that was read from a provider, and a quantity or price billed too much on an invoice that is still a draft or pending. Also, true only if your records hold all of the customer's billable usage: the provider counted more than your records; an event your records lack; a retry under a new identifier; a second invoice for the period.</td></tr>
+          <tr><td><b>Investigate</b></td><td>Rows with no time; a difference only the model's own count shows.</td><td>Most customers billed at one common ratio of their records; a customer your export has no row for; an event from an earlier period counted in this one, where the send log shows it.</td></tr>
+        </tbody>
+      </table></div>
+      <p>A potential over-billing finding fails a scheduled run by default (<code>--fail-on potential</code>), and its advice is to check before crediting anyone. <code>kirbege init</code> writes <code>failOn: confirmed</code> for Stripe, Metronome and Lago, which fails on missing usage your data proves; set <code>failOn: potential</code> to hear of over-billing too. Where the provider's own count is read, it tests the send log both ways: it stands behind a repeat it counted, and withdraws one it did not count, with a warning.</p>
 
       <h3 id="money">How money is priced</h3>
       <p>Money is priced at the margin. Each customer's findings are priced one after another from the billed usage, so tiers apply where the units fall and the parts add up to <code>price(ledger) − price(billed)</code>.</p>
 
       <h2 id="totals">What the totals say</h2>
-      <h3 id="revenue-at-risk">Revenue at risk</h3>
-      <p>Every report ends its totals with what the open findings are worth and how each can be recovered. Each finding sits on exactly one path:</p>
+      <h3 id="revenue-at-risk">Over-billed and not billed</h3>
+      <p>Every report ends its totals with what the open findings are worth in each direction, over-billing first, and what to do about each. Each finding sits on exactly one path:</p>
       <ul>
         <li><em>Before the invoice closes:</em> confirmed, and its send or cancel deadline is still ahead.</li>
-        <li><em>Confirm first:</em> potential or unexplained.</li>
+        <li><em>Not confirmed, check first:</em> potential or unexplained.</li>
         <li><em>Bill by hand:</em> confirmed under-billing past the normal way.</li>
-        <li><em>Credit back:</em> confirmed over-billing.</li>
+        <li><em>Credits to issue:</em> confirmed over-billing, which only an invoice file that states <code>creditNotesMinor</code> can give: read from a provider, over-billing stays under “check first”.</li>
       </ul>
-<pre class="code">Revenue at risk: 300.00 USD confirmed not billed.
-How to recover it:
-  Before the invoice closes, the normal way  100.00 USD not billed · 1 finding · first deadline 2026-02-01 01:00 UTC
-  Confirm first (potential)                  180.00 USD over-billed · 1 finding
-  By hand: invoice items, one-off charges    200.00 USD not billed · 1 finding</pre>
-      <p>Revenue at risk is always two numbers, confirmed and potential, and potential is never added to confirmed. The JSON report has the same numbers in <code>exposure</code>. The hub's dashboard and <code>GET /api/v1/exposure</code> compute them with the same code, so they never disagree.</p>
+<pre class="code">Over-billed: 120.00 USD confirmed, and 180.00 USD potential (not confirmed, not added in).
+Not billed: 300.00 USD confirmed.
+What to do:
+  Not confirmed: check first               180.00 USD over-billed · 1 finding
+  By hand: invoice items, one-off charges  300.00 USD not billed · 2 findings
+  Credits to issue                         120.00 USD over-billed · 1 finding</pre>
+      <p>Each direction is always two numbers, confirmed and potential, and potential is never added to confirmed. The JSON report has the same numbers in <code>exposure</code>. The hub’s dashboard and <code>GET /api/v1/exposure</code> compute them with the same code, so they never disagree; the hub shows them under “Revenue at risk”.</p>
 
       <h3 id="causes">Grouped by cause</h3>
       <p>Every finding records what produced it: never sent, a reused identifier, a retry under a new identifier, too old, a stale price, and so on. The report leads with the causes, largest money first, each with its total and advice on the fix. The JSON report lists them in <code>groups</code>.</p>
@@ -124,8 +141,25 @@ How to recover it:
         <li>pass saved events;</li>
         <li>pass a CSV export of Stripe's invalid-events table (<code>identifier</code>, <code>error_code</code>) from Sigma or Data Pipeline.</li>
       </ul>
-      <p>Each event in your send log that Stripe reported becomes a confirmed finding with Stripe's reason, where Kirbege's model would have predicted it counted. Error reports carry samples only, and the report says how many events it could not match.</p>
+      <p>Each event in your send log that Stripe reported becomes a finding with Stripe's reason, where Kirbege's model would have predicted it counted. It is confirmed only when the rest of what a confirmed amount needs is known, such as an invoice that shows what the customer is charged for usage; otherwise it is potential. Error reports carry samples only, and the report says how many events it could not match.</p>
       <p>A real error report was read in a Stripe sandbox in December 2026 and matched the documented layout. The guide <a href="/guides/stripe-rejected-events/">Find usage Stripe refused</a> walks through it.</p>
+
+      <h2 id="file">The report file, for your own tools</h2>
+      <p><code>assure -o report.json</code> (or <code>--json</code>) writes the whole report as one JSON document, version 1. <code>explain</code>, <code>--previous</code>, the MCP server and the hub read it, and so can a tool of yours: a close checklist, a load into the warehouse, a ticket per finding. Nothing else needs to be deployed.</p>
+      <ul>
+        <li><strong>Its schema</strong> is <a href="https://github.com/Kirbege/kirbege/blob/main/docs/report.schema.json"><code>docs/report.schema.json</code></a>, a JSON Schema generated from the one definition in <code>@kirbege/core</code>. A test fails when the two differ.</li>
+        <li><strong>A finding keeps its <code>id</code></strong> from run to run for as long as it is the same finding, so a tool can follow one across reports.</li>
+        <li><strong>Money is exact:</strong> <code>impact.amountMinor</code> is an integer in the currency’s minor units and <code>impact.amount</code> the same as a decimal string. Both are <code>null</code> for a finding with no price.</li>
+        <li><strong>Confidence stays apart:</strong> never add amounts across <code>confirmed</code>, <code>potential</code> and <code>investigate</code>. <code>summary</code> already holds each total on its own.</li>
+        <li><strong>Version 1 only grows.</strong> A later release may add a category, a cause, an evidence kind, a recovery action or an optional field: show a value you do not know by its name, and ignore a field you do not know. Removing or renaming a field takes version 2, which the hub accepts next to version 1 for at least one release.</li>
+      </ul>
+<pre class="code"><span class="c"># the open confirmed findings as CSV, for a spreadsheet or a finance tool</span>
+<span class="c">$ jq -r '.discrepancies[] | select(.confidence == "confirmed" and .status == "open")
+         | [.id, .customer, .category, .impact.direction, .impact.amount, .impact.currency] | @csv' report.json</span>
+"disc_f68e95c45b3a3a29","cus_acme","missing_usage","under_billed","100.00","usd"
+"disc_d85c3c39a76d8eb5","cus_bolt","pricing","over_billed","-120.00","usd"
+"disc_1cab9c955736fd16","cus_cove","delayed_usage","under_billed","200.00","usd"</pre>
+      <p class="muted">Output from the repository’s <code>examples/revenue-assurance</code>.</p>
 
       <h2 id="proof">Proof and accuracy</h2>
       <h3 id="audit">Audit trail</h3>
@@ -146,7 +180,7 @@ How to recover it:
       <p>When invoices are read from Stripe, each invoice in a finding's evidence links to it in the Stripe Dashboard (in the account you are signed into; test-mode objects under <code>/test/</code>). The hub keeps only links to <code>dashboard.stripe.com</code>.</p>
 
       <h3 id="accuracy">How accurate it is</h3>
-      <p>Kirbege is measured on generated billing months with planted faults, and CI fails if the results get worse. On the last run every planted fault was found, every amount was exact and clean months raised nothing. The data is generated by Kirbege itself; real customers’ data will be the next measure.</p>
+      <p>Kirbege is measured on generated billing months with planted faults, and CI fails if the results get worse. On the last run every planted fault was found, every amount was exact and clean months raised nothing. No finding said, as confirmed, that a customer was over-billed unless that over-billing was planted, including in months built to look like over-billing: a second sender your export does not hold, usage billed a period late, every customer counted in another unit. The data is generated by Kirbege itself and says nothing about how often over-billing happens in real billing; real customers’ data will be the next measure.</p>
       <!-- docs-pager -->
     </main>
     <!-- docs-nav -->
@@ -165,8 +199,9 @@ How to recover it:
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

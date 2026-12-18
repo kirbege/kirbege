@@ -22,7 +22,7 @@ function providerOf(from: string | undefined, file: { meter: { profile?: string 
 }
 
 const metronome = (io: Io, allowLiveRead: boolean) => makeMetronomeClient(io, allowLiveRead);
-const lago = (io: Io, allowLiveRead: boolean) => PROVIDERS.lago.client(io.env ?? process.env, { ...(io.providerFetch ? { fetch: io.providerFetch } : {}), allowLiveRead });
+const lago = (io: Io, allowLiveRead: boolean) => PROVIDERS.lago.client!(io.env ?? process.env, { ...(io.providerFetch ? { fetch: io.providerFetch } : {}), allowLiveRead });
 
 export function registerPricingCommands(program: Command, io: Io, defaultConfig: string, setCode: (c: number) => void): void {
   program

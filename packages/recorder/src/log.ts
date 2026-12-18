@@ -4,9 +4,10 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { arrivalError, checkRecordedEvents, meterNames, METER_PROFILES, parseRecording, parseTimestamp, resolveMeter, type CheckResult, type MeterConfig, type RecordedEvent, type RecordingOptions, type TestFile } from '@kirbege/core';
+import { arrivalError, checkRecordedEvents, meterNames, METER_PROFILES, parseRecording, parseTimestamp, resolveMeter, type CheckResult, type MeterConfig, type RecordedEvent, type MeterProfile, type RecordingOptions, type TestFile } from '@kirbege/core';
 
-export type Provider = 'stripe' | 'metronome' | 'lago' | 'orb' | 'openmeter' | 'polar';
+/** The providers whose ingest rules are modelled: core's meter profiles. */
+export type Provider = MeterProfile;
 
 export interface UsageLogOptions {
   /** JSON Lines file to write. Truncated when created unless `append` is set. */

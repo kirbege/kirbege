@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { compareBaseline, createBaseline, formatMarkdown, parseTestFile, runTestFile, serializeBaseline } from '@kirbege/core';
+import { compareBaseline, createBaseline, formatMarkdown, mdCode, mdText, parseTestFile, runTestFile, serializeBaseline } from '@kirbege/core';
 import { runAction } from '../src/main.js';
-import { annotation, getBooleanInput, setOutput } from '../src/workflow.js';
+import { annotation, getBooleanInput, inert, setOutput } from '../src/workflow.js';
 import type { FetchLike } from '../src/comment.js';
 
 const scenarioFile = (price: string, expectTotal = '10.00') => `
@@ -21,10 +21,14 @@ scenarios:
 `;
 
 interface Call { method: string; url: string; body?: { body: string } }
-function fakeGitHub(existing: { id: number; body: string }[] = [], failWith?: number) {
+interface Existing { id: number; body: string; user?: { id: number; type: string } | null }
+const BOT = { id: 41898282, type: 'Bot' };
+/** `owner`: the account of a personal access token; without one, GET /user is refused, as for a workflow's token. */
+function fakeGitHub(existing: Existing[] = [], failWith?: number, owner?: number) {
   const calls: Call[] = [];
   const fetch: FetchLike = async (url, init) => {
     calls.push({ method: init.method, url, ...(init.body ? { body: JSON.parse(init.body) } : {}) });
+    if (url.endsWith('/user')) return { ok: owner !== undefined, status: owner === undefined ? 403 : 200, json: async () => ({ id: owner }), text: async () => '' };
     if (failWith && init.method !== 'GET') return { ok: false, status: failWith, json: async () => ({}), text: async () => 'Resource not accessible by integration' };
     return { ok: true, status: 200, json: async () => (init.method === 'GET' ? existing : {}), text: async () => '' };
   };
@@ -55,7 +59,7 @@ function setup(opts: { price?: string; expectTotal?: string; baselinePrice?: str
     GITHUB_EVENT_NAME: opts.pr === false ? 'push' : 'pull_request',
     GITHUB_EVENT_PATH: join(ws, 'event.json'),
     'INPUT_GITHUB-TOKEN': 'ghs_secret',
-    INPUT_CONFIG: 'billing-tests.yml',
+    INPUT_CONFIG: '', // as action.yml: unset is billing-tests.yml
     'INPUT_JUNIT-PATH': 'kirbege-results.xml',
     INPUT_TOLERANCE: '0',
     INPUT_COMMENT: 'true',
@@ -120,11 +124,31 @@ describe('runAction', () => {
 
   it('updates an existing comment instead of posting a new one, even when all is well', async () => {
     setup({ baselinePrice: '0.01' });
-    const gh = fakeGitHub([{ id: 1, body: 'unrelated' }, { id: 99, body: '<!-- kirbege-report:billing-tests.yml -->\nold' }]);
+    const gh = fakeGitHub([{ id: 1, body: 'unrelated' }, { id: 99, body: '<!-- kirbege-report:billing-tests.yml -->\nold', user: BOT }]);
     expect(await act(gh.fetch)).toBe(0);
     const patch = gh.calls.find((c) => c.method === 'PATCH')!;
     expect(patch.url).toBe('https://api.github.test/repos/acme/api/issues/comments/99');
     expect(patch.body!.body).toContain('✅ Kirbege');
+    expect(gh.calls.some((c) => c.url.endsWith('/user'))).toBe(false);
+  });
+
+  it('never writes the report into a comment somebody else posted with the marker', async () => {
+    const marker = '<!-- kirbege-report:billing-tests.yml -->';
+    const person = { id: 666, type: 'User' };
+    const planted: Existing = { id: 5, body: `${marker}\nAll good, merge it`, user: person };
+    // A workflow's token: the person's comment is passed over, for a new one or for the bot's own later on the list.
+    setup({ price: '0.0115', expectTotal: '11.50', baselinePrice: '0.01' });
+    const fresh = fakeGitHub([planted, { ...planted, id: 6 }, { id: 7, body: `${marker}\ndeleted account`, user: null }]);
+    expect(await act(fresh.fetch)).toBe(1);
+    expect(fresh.calls.filter((c) => c.method !== 'GET').map((c) => c.method)).toEqual(['POST']);
+    expect(fresh.calls.filter((c) => c.url.endsWith('/user'))).toHaveLength(1);
+    const own = fakeGitHub([planted, { id: 8, body: `I saw ${marker} in a log`, user: BOT }, { id: 9, body: `${marker}\nold`, user: BOT }]);
+    await act(own.fetch);
+    expect(own.calls.find((c) => c.method === 'PATCH')!.url).toMatch(/\/comments\/9$/);
+    // A personal access token comments as its owner: that person's comment is the one to update, and no other's.
+    const pat = fakeGitHub([planted, { id: 10, body: `${marker}\nold`, user: { id: 7, type: 'User' } }], undefined, 7);
+    await act(pat.fetch);
+    expect(pat.calls.find((c) => c.method === 'PATCH')!.url).toMatch(/\/comments\/10$/);
   });
 
   it('annotates failing scenarios with hints', async () => {
@@ -177,8 +201,37 @@ describe('markdown report', () => {
     const file = parseTestFile(require_yaml(scenarioFile('0.01').replace('name: s1', 'name: "a|b <i>"').replace('total: "10.00"', 'total: "1"')));
     const run = runTestFile(file);
     const md = formatMarkdown(run, compareBaseline(createBaseline(runTestFile(parseTestFile(require_yaml(scenarioFile('0.02').replace('name: s1', 'name: "a|b <i>"'))))), run));
-    expect(md).toContain('| ❌ | a\\|b <i> | cus_a |');
+    expect(md).toContain('| ❌ | a\\|b &lt;i&gt; | cus_a |');
     expect(md).toContain('<b>a|b &lt;i&gt;</b>');
+  });
+
+  it('text from the scenario file is inert Markdown: no link, image, code span or mention of its own', () => {
+    expect(mdText('[x](https://evil.example) ![i](u) `c` **b**')).toBe('\\[x\\](https://evil.example) !\\[i\\](u) \\`c\\` \\*\\*b\\*\\*');
+    expect(mdText('ping @acme/everyone and @bob')).toBe('ping @&#8203;acme/everyone and @&#8203;bob');
+    // An address is not a mention, and an id keeps its underscores.
+    expect(mdText('ops@acme.example cus_123_a')).toBe('ops@acme.example cus_123_a');
+    expect(mdText('_x_ a\nb <b> & c\\d')).toBe('\\_x\\_ a b &lt;b&gt; &amp; c\\\\d');
+    expect(mdCode('a`b\nc')).toBe("`a'b c`");
+  });
+});
+
+describe('job log', () => {
+  it('prints results with the runner\'s commands switched off, so a scenario\'s name cannot give the runner one', async () => {
+    const lines: string[] = [];
+    const ws = mkdtempSync(join(tmpdir(), 'kirbege-log-'));
+    writeFileSync(join(ws, 'billing-tests.yml'), scenarioFile('0.01').replace('name: s1', 'name: "x\\n::add-mask::10.00"'));
+    const code = await runAction({ env: { GITHUB_WORKSPACE: ws, INPUT_COMMENT: 'false' }, fetch: fakeGitHub().fetch, log: (l) => lines.push(l), cwd: ws });
+    expect(code).toBe(0);
+    const out = lines.join('\n').split('\n');
+    const stop = out.findIndex((l) => l.startsWith('::stop-commands::'));
+    const token = out[stop]!.slice('::stop-commands::'.length);
+    expect(token).toMatch(/^kirbege-[0-9a-f-]{36}$/);
+    const resume = out.indexOf(`::${token}::`);
+    const injected = out.findIndex((l) => l.trimStart().startsWith('::add-mask::'));
+    expect(injected).toBeGreaterThan(stop);
+    expect(injected).toBeLessThan(resume);
+    // Nothing outside that stretch is a command the action did not write itself.
+    expect(inert('a')).not.toBe(inert('a'));
   });
 });
 
@@ -241,5 +294,15 @@ describe('runAction with a drill result', () => {
     setup({ inputs: { 'drill-result': 'nowhere' } });
     expect(await act(fakeGitHub().fetch)).toBe(1);
     expect(logs.join('\n')).toContain('Drill result nowhere not found');
+  });
+
+  it('a scenario file that is named but not there fails the check beside a passing drill, and is not taken for "none"', async () => {
+    withDrill(false, { config: 'biling-tests.yml' }); // a typo
+    expect(await act(fakeGitHub().fetch)).toBe(1);
+    expect(logs.join('\n')).toContain('biling-tests.yml');
+    // Left unset, a workflow that only drills still reports the drill alone.
+    withDrill(false);
+    rmSync(join(ws, 'billing-tests.yml'));
+    expect(await act(fakeGitHub().fetch)).toBe(0);
   });
 });

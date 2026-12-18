@@ -2,7 +2,7 @@
  * CI uploads without a stored token (ci-identity.ts, routes/ci.ts): GitHub Actions and GitLab CI are faked at the
  * HTTP boundary (their discovery documents and keys); every check in the hub is real.
  */
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { BASE, EX, startHub } from './helpers.js';
@@ -27,11 +27,11 @@ function jwt(claims: Record<string, unknown>, key: KeyObject = rsa.privateKey, a
 }
 const now = () => Math.floor(Date.now() / 1000);
 const github = (over: Record<string, unknown> = {}) => jwt({
-  iss: GH, aud: BASE, iat: now(), exp: now() + 300, sub: 'repo:acme/billing:ref:refs/heads/main',
-  repository: 'acme/billing', repository_id: '111', repository_owner_id: '7', ref: 'refs/heads/main', run_id: '9001', ...over,
+  iss: GH, aud: BASE, iat: now(), exp: now() + 300, jti: randomUUID(), sub: 'repo:acme/billing:ref:refs/heads/main',
+  repository: 'acme/billing', repository_id: '111', repository_owner_id: '7', ref: 'refs/heads/main', run_id: '9001', event_name: 'push', ...over,
 });
 const gitlab = (over: Record<string, unknown> = {}) => jwt({
-  iss: GL, aud: BASE, iat: now(), exp: now() + 300, project_path: 'acme/billing', project_id: 222, namespace_id: 8,
+  iss: GL, aud: BASE, iat: now(), exp: now() + 300, jti: randomUUID(), project_path: 'acme/billing', project_id: 222, namespace_id: 8,
   ref: 'main', ref_type: 'branch', ref_protected: 'true', pipeline_id: '55', ...over,
 });
 
@@ -124,8 +124,69 @@ describe('CI uploads without a stored token', () => {
     ];
     for (const t of refused) expect((await exchange(t)).status, t.slice(0, 40)).toBe(401);
     expect((await exchange(github({ aud: 'https://other.example' }))).body.error).toContain(`audience ${BASE}`);
+    // Jobs that carry the base branch's ref while acting for a pull request get nothing; a push or schedule does.
+    for (const event_name of ['pull_request_target', 'workflow_run', 'issue_comment', 'pull_request_review', 'pull_request_review_comment', 'discussion_comment', 'check_run', 'pull_request', 'Push']) {
+      const r = await exchange(github({ event_name }));
+      expect(r.status, event_name).toBe(401);
+      expect(r.body.error).toContain(`A ${event_name} job cannot get a token`);
+    }
+    expect((await exchange(github({ event_name: undefined }))).body.error).toContain('without an event_name');
+    for (const event_name of ['push', 'schedule', 'workflow_dispatch', 'release', 'merge_group']) expect((await exchange(github({ event_name }))).status, event_name).toBe(200);
     // The hub never fetched keys from an issuer it does not accept.
     expect(fetched.some((u) => u.includes('evil.example'))).toBe(false);
+  }, 60_000);
+
+  it('refuses a token not valid yet, one too long to be a token, and one signed with a key the provider publishes for something else', async () => {
+    const { exchange, trust } = await setUp();
+    await trust({});
+    expect((await exchange(github({ nbf: now() + 600 }))).body.error).toContain('not valid yet');
+    expect((await exchange(github({ nbf: now() - 5 }))).status).toBe(200);
+    // Past 8,192 characters the token is refused unread; past the request's own limit it never reaches the check.
+    const long = await exchange(github({ padding: 'x'.repeat(8192) }));
+    expect(long.status).toBe(401);
+    expect(long.body.error).toContain('too long');
+    expect((await exchange(github({ padding: 'x'.repeat(20_000) }))).status).toBe(413);
+    expect((await exchange(`${'A'.repeat(4000)}.${'A'.repeat(4000)}`)).status).toBe(401);
+    // The provider's keys document lists the token's key id as an encryption key, or for another algorithm: it signs
+    // nothing here. Its keys served from another host are not read at all.
+    for (const published of [{ ...jwk, use: 'enc' }, { ...jwk, alg: 'RSA-OAEP-256' }, { ...jwk, kty: 'EC' }, { ...jwk, n: 'AQAB' }]) {
+      clearCiKeyCache();
+      const hub = await setUp({ ciFetch: async (url) => (url.endsWith('/openid-configuration')
+        ? { status: 200, json: async () => ({ jwks_uri: `${GH}/.well-known/jwks` }) }
+        : { status: 200, json: async () => ({ keys: [published] }) }) });
+      await hub.trust({});
+      expect((await hub.exchange(github())).status, JSON.stringify(published).slice(0, 60)).toBe(401);
+    }
+    clearCiKeyCache();
+    const asked: string[] = [];
+    const elsewhere = await setUp({ ciFetch: async (url) => { asked.push(url); return { status: 200, json: async () => (url.endsWith('/openid-configuration') ? { jwks_uri: 'https://keys.evil.example/jwks' } : { keys: [jwk] }) }; } });
+    await elsewhere.trust({});
+    const r = await elsewhere.exchange(github());
+    expect(r.status).toBe(401);
+    expect(r.body.error).toContain('not on its own host');
+    expect(asked.some((u) => u.includes('evil.example'))).toBe(false);
+  }, 120_000);
+
+  it('a renamed or transferred repository, and two first jobs at once, cannot move a rule to another repository', async () => {
+    const { hub, exchange, trust } = await setUp();
+    await trust({});
+    // Two jobs arrive together before any id is pinned, each claiming the name with a different repository id (one
+    // is the real repository, the other took the name elsewhere): exactly one is let in, and the rule keeps its id.
+    const [a, b] = await Promise.all([exchange(github({ repository_id: '111' })), exchange(github({ repository_id: '666', repository_owner_id: '66' }))]);
+    expect([a.status, b.status].sort()).toEqual([200, 401]);
+    const [rule] = await hub.db.system((tx) => tx.query<{ repository_id: string; owner_id: string }>('select repository_id, owner_id from ci_trust_rules'));
+    const pinned = a.status === 200 ? { repository_id: '111', owner_id: '7' } : { repository_id: '666', owner_id: '66' };
+    expect(rule).toEqual(pinned);
+    expect(await hub.db.system((tx) => tx.query('select 1 from api_tokens where ci_rule_id is not null'))).toHaveLength(1);
+    const mine = { repository_id: pinned.repository_id, repository_owner_id: pinned.owner_id };
+    expect((await exchange(github(mine))).status).toBe(200);
+    // Renamed: the same repository under a new name has no rule (rules name the path), and is refused until one is added.
+    expect((await exchange(github({ ...mine, repository: 'acme/invoicing' }))).status).toBe(401);
+    // Transferred to another owner, keeping its name and id; or the old name taken by a new repository: refused.
+    expect((await exchange(github({ ...mine, repository_owner_id: '4242' }))).status).toBe(401);
+    expect((await exchange(github({ ...mine, repository_id: '31337' }))).status).toBe(401);
+    // A fork keeps the name's last part under another owner: another path, another id, refused.
+    expect((await exchange(github({ repository: 'mallory/billing', repository_id: '5150', repository_owner_id: '51' }))).status).toBe(401);
   }, 60_000);
 
   it('GitLab: a protected branch matches, a merge request pipeline (ref not protected) does not; environments must match', async () => {
@@ -180,9 +241,9 @@ describe('CI uploads without a stored token', () => {
     expect((await exchange(github(), { project: second!.id })).body).toMatchObject({ scope: 'write' });
     expect((await exchange(github(), { project: projectId })).body).toMatchObject({ scope: 'read' });
     // Two rules of one project that both match: the job gets the wider access, not a refusal.
-    await trust({ ref: '', scope: 'write' });
+    await trust({ scope: 'write' });
     expect((await exchange(github())).body).toMatchObject({ scope: 'write' });
-    expect((await exchange(github({ ref: 'refs/heads/feature' }))).body).toMatchObject({ scope: 'write' });
+    expect((await exchange(github({ ref: 'refs/heads/feature' }))).status).toBe(401);
     // No project named, or something that is not a project id: refused before the ID token is looked at.
     for (const p of [undefined, '', 'billing', 7]) {
       const none = await exchange(github(), { project: p });
@@ -197,6 +258,54 @@ describe('CI uploads without a stored token', () => {
     expect((await owner.get(`/o/${orgId}/audit`)).text).toContain('ci_rule.deleted');
   }, 60_000);
 
+  it('uploads need a branch: a write rule with none is refused, an older one gives read only and Settings says so', async () => {
+    const { hub, owner, orgId, exchange, trust } = await setUp();
+    const refused = await trust({ ref: '', scope: 'write' });
+    expect(refused.res.status).toBe(400);
+    expect(refused.text).toContain('To let jobs upload, name a branch or tag');
+    // GitLab: no branch is accepted with a protected environment (its token says whether the environment is protected).
+    expect((await trust({ provider: 'gitlab', ref: '', environment: 'production', scope: 'write' })).res.status).toBe(303);
+    expect((await trust({ provider: 'gitlab', ref: '', scope: 'write' })).res.status).toBe(400);
+    // Any branch, read only: still allowed.
+    expect((await trust({ ref: '', scope: 'read' })).res.status).toBe(303);
+    // A write rule saved with no branch before this check: it gives read access, on any branch.
+    await hub.db.system((tx) => tx.query("update ci_trust_rules set scope = 'write' where provider = 'github' and ref is null"));
+    const any = await exchange(github({ ref: 'refs/pull/4/merge' }));
+    expect(any.body).toMatchObject({ scope: 'read' });
+    const up = await hub.app.request(`${BASE}/api/v1/reports`, { method: 'POST', body: '{}', headers: { Authorization: `Bearer ${any.body.token}`, 'Content-Type': 'application/json' } });
+    expect(up.status).toBe(403);
+    expect((await owner.get(`/o/${orgId}/settings/access`)).text).toContain('names no branch, so it may not upload');
+    // A GitLab job in the protected environment, on any branch, may upload; in an unprotected one, not at all.
+    expect((await exchange(gitlab({ ref: 'feature', ref_protected: 'false', environment: 'production', environment_protected: 'true' }))).body).toMatchObject({ scope: 'write' });
+    expect((await exchange(gitlab({ ref: 'feature', ref_protected: 'false', environment: 'production', environment_protected: 'false' }))).status).toBe(401);
+  }, 60_000);
+
+  it('an ID token is exchanged once; one without its id (jti) is refused; used ids are purged once expired', async () => {
+    const { hub, exchange, trust } = await setUp();
+    await trust({});
+    const token = github();
+    expect((await exchange(token)).status).toBe(200);
+    const again = await exchange(token);
+    expect(again.status).toBe(401);
+    expect(again.body.error).toContain('already exchanged');
+    // Another token (its own id) is fine.
+    expect((await exchange(github({ jti: 'shared-id' }))).status).toBe(200);
+    expect((await exchange(github({ jti: undefined }))).body.error).toContain('without its id (jti)');
+    // Only a hash is kept, and it goes once the token has expired.
+    const rows = await hub.db.system((tx) => tx.query<{ jti_hash: string }>('select jti_hash from ci_token_uses'));
+    expect(rows.length).toBe(2);
+    expect(JSON.stringify(rows)).not.toContain('shared-id');
+    // A token just past its exp is still accepted (clock skew), so its record outlives a purge run then.
+    const { purgeExpired } = await import('../src/orgs.js');
+    const late = github({ jti: 'late-id', exp: now() - 30 });
+    expect((await exchange(late)).status).toBe(200);
+    await purgeExpired(hub.db);
+    expect((await exchange(late)).body.error).toContain('already exchanged');
+    await hub.db.system((tx) => tx.query("update ci_token_uses set expires_at = now() - interval '1 minute'"));
+    await purgeExpired(hub.db);
+    expect(await hub.db.system((tx) => tx.query('select 1 from ci_token_uses'))).toEqual([]);
+  }, 60_000);
+
   it('only admins add rules, and another organization cannot add, see or remove them', async () => {
     const { hub, owner, orgId, trust, projectId } = await setUp();
     await trust({});
@@ -205,9 +314,9 @@ describe('CI uploads without a stored token', () => {
     expect((await member.post(`/o/${orgId}/settings/ci-rules`, { provider: 'github', repository: 'x/y', project: projectId })).res.status).toBe(403);
     const outsider = await new hub.Browser().signIn('out@ci.test');
     const theirs = await outsider.setUp('Elsewhere');
-    expect((await outsider.post(`/o/${orgId}/settings/ci-rules`, { provider: 'github', repository: 'x/y', project: projectId })).res.status).toBe(404);
+    expect((await outsider.post(`/o/${orgId}/settings/ci-rules`, { provider: 'github', repository: 'x/y', ref: 'main', project: projectId })).res.status).toBe(404);
     // Their own organization cannot point a rule at our project.
-    expect((await outsider.post(`/o/${theirs.orgId}/settings/ci-rules`, { provider: 'github', repository: 'x/y', project: projectId })).res.status).toBe(404);
+    expect((await outsider.post(`/o/${theirs.orgId}/settings/ci-rules`, { provider: 'github', repository: 'x/y', ref: 'main', project: projectId })).res.status).toBe(404);
     const rule = /ci-rules\/([0-9a-f-]{36})\/delete/.exec((await owner.get(`/o/${orgId}/settings/access`)).text)![1]!;
     await outsider.post(`/o/${theirs.orgId}/settings/ci-rules/${rule}/delete`, {});
     expect(await hub.db.system((tx) => tx.query('select 1 from ci_trust_rules where id = $1', [rule]))).toHaveLength(1);
@@ -216,11 +325,12 @@ describe('CI uploads without a stored token', () => {
 
   it('another organization\'s rule for the same repository neither receives the job\'s upload nor blocks it', async () => {
     const { hub, exchange, trust, projectId } = await setUp();
-    // A stranger on the same hub trusts our repository, any branch, for their own project, before we do.
+    // A stranger on the same hub trusts our repository, any branch (read only: uploads need a branch), for their own
+    // project, before we do.
     const stranger = await new hub.Browser().signIn('stranger@ci.test');
     const theirs = await stranger.setUp('Stranger Co');
     const [theirProject] = await hub.db.system((tx) => tx.query<{ id: string }>('select id from projects where org_id = $1', [theirs.orgId]));
-    expect((await stranger.post(`/o/${theirs.orgId}/settings/ci-rules`, { provider: 'github', repository: 'acme/billing', ref: '', project: theirProject!.id })).res.status).toBe(303);
+    expect((await stranger.post(`/o/${theirs.orgId}/settings/ci-rules`, { provider: 'github', repository: 'acme/billing', ref: '', scope: 'read', project: theirProject!.id })).res.status).toBe(303);
     // A job that names no project gets nothing: the hub does not pick the one project that trusts the repository,
     // which here would be theirs, and the job's report would follow the token.
     expect((await exchange(github(), { project: undefined })).status).toBe(400);

@@ -21,8 +21,8 @@ import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
-import type { Db } from './db.js';
-import { errorText, type Logger } from './log.js';
+import { isDbBusy, type Db } from './db.js';
+import { errorText, thrownAt, type Logger } from './log.js';
 import type { Mailer } from './mail.js';
 import { safeEqual, uuid } from './crypto.js';
 import { CSS, CSS_BR, CSS_GZIP, CSS_VERSION, FAVICON_SVG, FONTS, LACE_SVG } from './assets.js';
@@ -112,9 +112,13 @@ export interface HubConfig {
  * Which request limit (ratelimit.ts) a signed-in page request falls under, and whose count it is ("user" or the organization in the path),
  * or null for requests that are not limited here (pages, sign-in, the API, which limits itself).
  */
-export function classifyRequest(method: string, path: string): { limit: 'export' | 'admin' | 'account' | 'write'; by: 'user' } | { limit: 'scan'; by: 'org' } | null {
+export function classifyRequest(method: string, path: string, query = ''): { limit: 'export' | 'admin' | 'account' | 'write'; by: 'user' } | { limit: 'scan'; by: 'org' } | null {
   if (path.startsWith('/api/') || path.startsWith('/static/')) return null;
-  if (method === 'GET') {
+  // Hono answers a HEAD by running the GET route and dropping the body: the same work, so the same limit.
+  if (method === 'GET' || method === 'HEAD') {
+    // The audit log with ?full=1 recomputes every hash in the organization's chain from its first entry: as heavy
+    // as exporting it, and counted as one.
+    if (/^\/o\/[^/]+\/audit$/.test(path) && new URLSearchParams(query).get('full') === '1') return { limit: 'export', by: 'user' };
     if (/^\/o\/[^/]+\/(p\/[^/]+\/[^/]+\.csv|audit\.csv|settings\/export)$/.test(path)) return { limit: 'export', by: 'user' };
     if (/^\/o\/[^/]+\/p\/[^/]+\/evidence\/[^/]+\/(pack\.md|events\.csv)$/.test(path)) return { limit: 'export', by: 'user' };
     return null;
@@ -125,12 +129,6 @@ export function classifyRequest(method: string, path: string): { limit: 'export'
   if (/^\/(account|confirm|logout-all)(\/|$)/.test(path)) return { limit: 'account', by: 'user' };
   if (/^\/o\//.test(path) || path === '/onboarding') return { limit: 'write', by: 'user' };
   return null;
-}
-
-/** The first stack frame in the hub's own code, as file:line:column. */
-function thrownAt(err: Error): string | undefined {
-  const frame = err.stack?.split('\n').slice(1).find((l) => !l.includes('node_modules') && !l.includes('node:'));
-  return /([^/\\(\s]+:\d+:\d+)\)?$/.exec(frame ?? '')?.[1];
 }
 
 /**
@@ -217,7 +215,10 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     c.set('user', null);
     c.set('session', null);
     c.set('sessionInfo', null);
-    if (!c.req.path.startsWith('/api/')) {
+    // Nor for the stylesheet, fonts, script and icon: they are the same for everyone, a page asks for several, and
+    // each lookup is a database transaction.
+    const path = c.req.path;
+    if (!path.startsWith('/api/') && !path.startsWith('/static/') && path !== '/favicon.ico') {
       const secret = getCookie(c, SESSION_COOKIE);
       if (secret && /^kbs_[0-9A-Za-z]{43}$/.test(secret)) {
         const found = await sessionUser(db, secret, now());
@@ -262,7 +263,7 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
   // Sign-in and the API keep their own limits (routes/auth.ts, routes/api.ts).
   app.use('*', async (c, next) => {
     const user = c.get('user');
-    const kind = user ? classifyRequest(c.req.method, c.req.path) : null;
+    const kind = user ? classifyRequest(c.req.method, c.req.path, new URL(c.req.url).search) : null;
     if (user && kind) {
       // A limit per organization (scans) is counted by orgAccess, once the route has checked that this person may do
       // this there: counted here, from the path, anyone signed in could use up another organization's allowance.
@@ -287,7 +288,7 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
       c.set('scripts', true);
       const session = c.get('session');
       return c.html(layout({ title: 'Sign-in required', scripts: true, ...(c.get('user') ? { user: { email: c.get('user')!.email } } : {}), ...(session ? { csrf: h.csrfFor(session) } : {}) },
-        signInRequiredPage({ orgName: err.orgName, orgId: err.orgId, policy: err.policy, owner: err.owner, sso: h.ssoAvailable && err.ssoIncluded, awaitingApproval: err.awaitingApproval, csrf: session ? h.csrfFor(session) : '' })), 403);
+        signInRequiredPage({ orgName: err.orgName, orgId: err.orgId, policy: err.policy, owner: err.owner, sso: h.ssoAvailable && err.ssoIncluded, approval: err.approval === null ? null : err.approval.requested ? 'requested' : 'needed', csrf: session ? h.csrfFor(session) : '' })), 403);
     }
     if (err instanceof HubError) {
       if (err.status === 401) c.header('WWW-Authenticate', 'Bearer');
@@ -297,6 +298,27 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
       }
       if (c.req.path.startsWith('/api/')) return c.json({ error: err.message }, err.status);
       return c.html(layout({ title: 'Error' }, errorPage(err.status, err.message)), err.status);
+    }
+    // The database refused a value as not being of its column's type (SQLSTATE 22P02): an id in the address or a form
+    // that is not an id. The request's mistake, answered as one; left as a fault, anyone could fill the error log and
+    // set off its alerts by typing junk into an address. Logged all the same, with the route, in case the value was
+    // the hub's own.
+    // The same for a date the database cannot read or that is no date (22007, 22008: "2026-02-31"). The routes check
+    // the dates they take; this is what is left if one does not.
+    const sqlState = (err as { code?: unknown }).code;
+    if (sqlState === '22P02' || sqlState === '22007' || sqlState === '22008') {
+      log.warn('a value the database refused as malformed', { id: c.get('requestId'), route: c.req.routePath, status: 400 });
+      const message = sqlState === '22P02' ? 'That address or form names something by an id that is not one.' : 'That address or form holds a date that is not one.';
+      if (c.req.path.startsWith('/api/')) return c.json({ error: message }, 400);
+      return c.html(layout({ title: 'Error' }, errorPage(400, message)), 400);
+    }
+    // No database connection in time, or a statement the database cancelled at its time limit (db.ts): the hub is
+    // overloaded or its database is not answering. The transaction was rolled back; the client is told to come back.
+    if (isDbBusy(err)) {
+      log.error('database busy', { id: c.get('requestId'), route: c.req.routePath, status: 503, error: err.name, message: errorText(err) });
+      c.header('Retry-After', '5');
+      if (c.req.path.startsWith('/api/')) return c.json({ error: `${SERVER_FAULTS.busy} Reference: ${c.get('requestId')}`, requestId: c.get('requestId') }, 503);
+      return c.html(layout({ title: 'Error' }, serverErrorPage('busy', c.get('requestId'))), 503);
     }
     // The message with addresses and URLs taken out (errorText), and where it was thrown: enough to find the bug,
     // without report contents or secrets.

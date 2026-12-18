@@ -10,7 +10,8 @@ import { fake3scale } from '../../providers/test/fake3scale.js';
  * 3scale-shaped records with planted billing faults. Four developer accounts on one plan, 0.01 EUR per hit:
  *   7  Acme   counted 12,000 hits, invoiced 10,000         (invoice quantity short)
  *   8  Bolt   sent 5,000 hits, 3scale counted only 4,000   (hits lost before 3scale counted them)
- *   9  Dune   counted 3,000 hits, no usage line at all     (3scale skips usage for applications in a trial)
+ *   9  Dune   counted 3,000 hits,  no usage line at all     (its plan has no trial: hits nobody billed)
+ *   12 Gale   counted 1,500 hits, no usage line at all     (in a free trial all month: 3scale bills none of it)
  *   10 Echo   2,000 hits, counted and invoiced right       (the control)
  *   11 Fern   2,000 hits, counted right, invoiced 2,500    (overbilled: a refund case, never sent automatically)
  * The ledger is the API's own record of each customer's hits, e.g. from gateway access logs.
@@ -26,17 +27,19 @@ plans:
 assure: { ledger: ledger.csv, period: 2026-01, usage: threescale, invoices: threescale, allowLiveRead: true, failOn: confirmed }
 `);
 writeFileSync(join(d, 'ledger.csv'), ['transaction_id,customer,quantity,timestamp',
-  'a1,7,12000,2026-01-10T00:00:00Z', 'b1,8,5000,2026-01-11T00:00:00Z', 'c1,9,3000,2026-01-12T00:00:00Z', 'e1,10,2000,2026-01-13T00:00:00Z', 'f1,11,2000,2026-01-14T00:00:00Z'].join('\n') + '\n');
+  'a1,7,12000,2026-01-10T00:00:00Z', 'b1,8,5000,2026-01-11T00:00:00Z', 'c1,9,3000,2026-01-12T00:00:00Z', 'e1,10,2000,2026-01-13T00:00:00Z', 'f1,11,2000,2026-01-14T00:00:00Z', 'g1,12,1500,2026-01-15T00:00:00Z'].join('\n') + '\n');
 
-const counted: Record<string, number> = { 7: 12000, 8: 4000, 9: 3000, 10: 2000, 11: 2000 };
-const billed: Record<string, number | null> = { 7: 10000, 8: 4000, 9: null, 10: 2000, 11: 2500 };
+const counted: Record<string, number> = { 7: 12000, 8: 4000, 9: 3000, 10: 2000, 11: 2000, 12: 1500 };
+const billed: Record<string, number | null> = { 7: 10000, 8: 4000, 9: null, 10: 2000, 11: 2500, 12: null };
 const routes: Record<string, (q: URLSearchParams) => unknown> = {
   '/admin/api/services.json': () => ({ services: [{ service: { id: 1, system_name: 'api' } }] }),
+  '/admin/api/services/1/application_plans/4.json': () => ({ application_plan: { id: 4, trial_period_days: 0 } }),
+  '/admin/api/services/1/application_plans/5.json': () => ({ application_plan: { id: 5, trial_period_days: 60 } }),
   '/admin/api/services/1/metrics.json': () => ({ metrics: [{ metric: { id: 5, system_name: 'hits' } }] }),
 };
 for (const acct of Object.keys(counted)) {
   const app = Number(acct) * 100;
-  routes[`/admin/api/accounts/${acct}/applications.json`] = () => ({ applications: [{ application: { id: app, state: 'live', service_id: 1, account_id: Number(acct) } }] });
+  routes[`/admin/api/accounts/${acct}/applications.json`] = () => ({ applications: [{ application: { id: app, state: 'live', created_at: '2025-12-20T00:00:00Z', plan_id: acct === '12' ? 5 : 4, service_id: 1, account_id: Number(acct) } }] });
   routes[`/stats/applications/${app}/usage.json`] = () => ({ metric: { id: 5, system_name: 'hits' }, total: counted[acct], values: [] });
   routes[`/api/accounts/${acct}/invoices.json`] = () => ({ invoices: [{ invoice: { id: app, friendly_id: `2026-01-000000${acct}`, state: 'paid', currency: 'EUR', period: '2026-01' } }] });
   const q = billed[acct];
@@ -57,17 +60,19 @@ describe('kirbege assure with 3scale', () => {
   it('finds the planted faults and leaves the control alone', async () => {
     const { code, out, err } = await cli(['assure', '-c', join(d, 'kirbege.yml'), '--json']);
     expect(err).toContain('Reading 3scale data, read-only.');
-    expect(code).toBe(1);
+    expect(code).toBe(0); // failOn: confirmed, which nothing read from 3scale is: it shows neither credit nor credit notes
     const r = JSON.parse(out) as AssuranceReport;
     // Customers sort as text, so account 11 comes first.
     expect(r.discrepancies.map((x) => [x.customer, x.category, x.confidence, x.impact.amount])).toEqual([
-      ['11', 'invoice_quantity', 'confirmed', '-5.00'], // 500 hits invoiced that were never used
-      ['7', 'invoice_quantity', 'confirmed', '20.00'], // 2,000 hits counted but not invoiced, at 0.01
-      ['8', 'missing_usage', 'confirmed', '10.00'], // 1,000 hits 3scale never counted
-      ['9', 'invoice_quantity', 'confirmed', '30.00'], // 3,000 counted hits with no usage line
+      ['11', 'invoice_quantity', 'potential', '-5.00'], // 500 hits invoiced that were never used
+      ['12', 'unexplained_difference', 'investigate', '15.00'], // 1,500 hits in a trial: nobody owes them
+      ['7', 'invoice_quantity', 'potential', '20.00'], // 2,000 hits counted but not invoiced, at 0.01
+      ['8', 'missing_usage', 'potential', '10.00'], // 1,000 hits 3scale never counted
+      ['9', 'invoice_quantity', 'potential', '30.00'], // 3,000 counted hits with no usage line
     ]);
     expect(r.discrepancies.some((x) => x.customer === '10')).toBe(false);
-    expect(r.summary).toMatchObject({ customers: 5, ledgerUnits: '24000', confirmedUnderBilledMinor: 6000, confirmedOverBilledMinor: 500 });
+    expect(r.summary).toMatchObject({ customers: 6, ledgerUnits: '25500', potentialUnderBilledMinor: 6000, potentialOverBilledMinor: 500 });
+    expect(r.discrepancies.filter((x) => x.confidence === 'potential').map((x) => x.notKnown)).toEqual([['discount', 'given_back', 'reader'], ['discount', 'credit', 'reader'], ['discount', 'credit', 'reader'], ['discount', 'credit', 'reader']]);
     expect(r.compared.join(' ')).toContain('3scale');
     expect(api.calls.every((c) => c.method === 'GET' && !c.query.has('access_token'))).toBe(true);
   });

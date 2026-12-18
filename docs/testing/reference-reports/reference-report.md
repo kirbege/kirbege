@@ -15,7 +15,7 @@ Seed 20261201, period 2026-11-01T00:00:00Z – 2026-12-01T00:00:00Z (UTC).
 
 - Defects injected (one per single-fault scenario): **13**; detected: **13** (detection rate 100.0%); detected with the right customer, amount, confidence and evidence: **13**; detected by a confirmed or potential finding (the rest only flagged to investigate): **12**.
 - False positives across all 17 scenarios, the fault-free control included: **0**.
-- Kirbege reconciliation runtime, all scenarios × 6 meters: **12.8 s**.
+- Kirbege reconciliation runtime, all scenarios × 6 meters: **14.2 s**.
 - Writes that reached the billing provider: **0**.
 
 Oracle (ground truth): 8120 usage emissions, 158 retried emissions suppressed, 149 non-billable, 18 outside the period, 12 arriving after the period but before the invoice closed; expected revenue $610.17.
@@ -24,23 +24,23 @@ Oracle (ground truth): 8120 usage emissions, 158 retried emissions suppressed, 1
 
 | Scenario | Events generated | Processed | Never sent | Rejected or dropped | Late, not billed | Misattributed | Wrong quantity | Duplicates suppressed | Duplicates or extra billed | Incorrect amounts | Simulated leakage (under) | Over-billed | Detected | False positives | Runtime |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| clean | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 0 | $0.00 | $0.00 | 0/0 | 0 | 0.95 s |
-| missing_events | 8120 | 7783 | 12 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.12 | $0.00 | 1/1 | 0 | 0.80 s |
-| duplicate_events | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 8 | 1 | $0.00 | $0.08 | 1/1 | 0 | 0.75 s |
-| wrong_customer | 8120 | 7790 | 0 | 0 | 0 | 5 | 0 | 155 | 0 | 2 | $0.43 | $0.21 | 1/1 | 0 | 0.79 s |
-| wrong_price | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $3.71 | 1/1 | 0 | 0.72 s |
-| wrong_quantity | 8120 | 7792 | 0 | 0 | 0 | 0 | 3 | 155 | 0 | 1 | $0.00 | $292.89 | 1/1 | 0 | 0.76 s |
-| missing_credit | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $1.50 | 1/1 | 0 | 0.72 s |
-| late_events | 8120 | 7789 | 0 | 0 | 6 | 0 | 0 | 155 | 0 | 1 | $0.30 | $0.00 | 1/1 | 0 | 0.78 s |
-| unexpected_charge | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $25.00 | 1/1 | 0 | 0.73 s |
-| failed_job_billed | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 5 | 1 | $0.00 | $0.40 | 1/1 | 0 | 0.74 s |
-| too_old_backfill | 8120 | 7791 | 0 | 4 | 0 | 0 | 0 | 155 | 0 | 1 | $1.62 | $0.00 | 1/1 | 0 | 0.71 s |
-| clock_skew | 8120 | 7789 | 0 | 6 | 0 | 0 | 0 | 155 | 0 | 1 | $0.61 | $0.00 | 1/1 | 0 | 0.75 s |
-| shared_identifier | 8120 | 7791 | 0 | 4 | 0 | 0 | 0 | 155 | 0 | 1 | $0.31 | $0.00 | 1/1 | 0 | 0.70 s |
-| wrong_tier_mode | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $9.50 | 1/1 | 0 | 0.73 s |
-| combined | 8120 | 7755 | 12 | 14 | 6 | 5 | 3 | 155 | 13 | 14 | $3.18 | $333.08 | 13/13 | 0 | 0.74 s |
-| clean_requests_only | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 0 | $0.00 | $0.00 | 0/0 | 0 | 0.71 s |
-| combined_requests_only | 8120 | 7755 | 12 | 14 | 6 | 5 | 3 | 155 | 13 | 14 | $3.18 | $333.08 | 13/13 | 0 | 0.77 s |
+| clean | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 0 | $0.00 | $0.00 | 0/0 | 0 | 1.09 s |
+| missing_events | 8120 | 7783 | 12 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.12 | $0.00 | 1/1 | 0 | 0.86 s |
+| duplicate_events | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 8 | 1 | $0.00 | $0.08 | 1/1 | 0 | 0.89 s |
+| wrong_customer | 8120 | 7790 | 0 | 0 | 0 | 5 | 0 | 155 | 0 | 2 | $0.43 | $0.21 | 1/1 | 0 | 0.81 s |
+| wrong_price | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $3.71 | 1/1 | 0 | 0.84 s |
+| wrong_quantity | 8120 | 7792 | 0 | 0 | 0 | 0 | 3 | 155 | 0 | 1 | $0.00 | $292.89 | 1/1 | 0 | 0.87 s |
+| missing_credit | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $1.50 | 1/1 | 0 | 0.78 s |
+| late_events | 8120 | 7789 | 0 | 0 | 6 | 0 | 0 | 155 | 0 | 1 | $0.30 | $0.00 | 1/1 | 0 | 0.83 s |
+| unexpected_charge | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $25.00 | 1/1 | 0 | 0.78 s |
+| failed_job_billed | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 5 | 1 | $0.00 | $0.40 | 1/1 | 0 | 0.77 s |
+| too_old_backfill | 8120 | 7791 | 0 | 4 | 0 | 0 | 0 | 155 | 0 | 1 | $1.62 | $0.00 | 1/1 | 0 | 0.81 s |
+| clock_skew | 8120 | 7789 | 0 | 6 | 0 | 0 | 0 | 155 | 0 | 1 | $0.61 | $0.00 | 1/1 | 0 | 0.79 s |
+| shared_identifier | 8120 | 7791 | 0 | 4 | 0 | 0 | 0 | 155 | 0 | 1 | $0.31 | $0.00 | 1/1 | 0 | 0.77 s |
+| wrong_tier_mode | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 1 | $0.00 | $9.50 | 1/1 | 0 | 0.83 s |
+| combined | 8120 | 7755 | 12 | 14 | 6 | 5 | 3 | 155 | 13 | 14 | $3.18 | $333.08 | 13/13 | 0 | 0.82 s |
+| clean_requests_only | 8120 | 7795 | 0 | 0 | 0 | 0 | 0 | 155 | 0 | 0 | $0.00 | $0.00 | 0/0 | 0 | 0.82 s |
+| combined_requests_only | 8120 | 7755 | 12 | 14 | 6 | 5 | 3 | 155 | 13 | 14 | $3.18 | $333.08 | 13/13 | 0 | 0.84 s |
 
 ## Defects
 
@@ -58,7 +58,7 @@ Expected impact is the oracle's (what should have been billed minus what was, pe
 | unexpected_charge | ✓ | unexpected_charge (investigate) | acct_dune | dune −$25.00 | dune −$25.00 | ✓ | ✓ | ✓ | ✓ |
 | failed_job_billed | ✓ | non_billable_usage (confirmed) | acct_aurora | aurora −$0.40 | aurora −$0.40 | ✓ | ✓ | ✓ | ✓ |
 | too_old_backfill | ✓ | missing_usage (confirmed) | acct_fjord | fjord $1.62 | fjord $1.62 | ✓ | ✓ | ✓ | ✓ |
-| clock_skew | ✓ | missing_usage (confirmed) | acct_ember | ember $0.61 | ember $0.61 | ✓ | ✓ | ✓ | ✓ |
+| clock_skew | ✓ | missing_usage (potential) | acct_ember | ember $0.61 | ember $0.61 | ✓ | ✓ | ✓ | ✓ |
 | shared_identifier | ✓ | missing_usage (confirmed) | acct_fjord | fjord $0.31 | fjord $0.31 | ✓ | ✓ | ✓ | ✓ |
 | wrong_tier_mode | ✓ | pricing (confirmed) | acct_dune | dune −$9.50 | dune −$9.50 | ✓ | ✓ | ✓ | ✓ |
 
@@ -85,7 +85,7 @@ None: every finding in every scenario is explained by an injected defect.
 | unexpected_charge | 1 | $0.00 | $0.00 | $0.00 | $0.00 | $25.00 |
 | failed_job_billed | 5 | $0.00 | $0.40 | $0.00 | $0.00 | $0.00 |
 | too_old_backfill | 4 | $1.62 | $0.00 | $0.00 | $0.00 | $0.00 |
-| clock_skew | 6 | $0.61 | $0.00 | $0.00 | $0.00 | $0.00 |
+| clock_skew | 6 | $0.00 | $0.00 | $0.61 | $0.00 | $0.00 |
 | shared_identifier | 4 | $0.31 | $0.00 | $0.00 | $0.00 | $0.00 |
 | wrong_tier_mode | 1 | $0.00 | $9.50 | $0.00 | $0.00 | $0.00 |
 | combined | 62 | $3.39 | $306.71 | $0.00 | $1.58 | $25.00 |

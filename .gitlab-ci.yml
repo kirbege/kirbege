@@ -17,8 +17,10 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
 
 default:
+  # Images are pinned by digest, here and in ci/security.gitlab-ci.yml, compose.yaml and the hub's Dockerfile: a tag
+  # can be moved to other content, a digest cannot. Renovate proposes each new digest (renovate.json, docker:pinDigests).
   # Not -slim: the Python demo app's tests need python3.
-  image: docker.io/library/node:24-bookworm
+  image: docker.io/library/node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
   interruptible: true
   cache:
     key:
@@ -85,10 +87,18 @@ test:
     reports:
       junit: kirbege-*.xml
 
+# The oldest Node the packages accept ("engines": ">=22"). Every other job runs on 24, so nothing checked that the
+# CLI and the hub still run on the version their package.json promises.
+test-node-22:
+  image: docker.io/library/node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
+  script:
+    - npm run typecheck
+    - npm test
+
 # The hub on a real Postgres (the test job uses the embedded PGlite): drivers differ (bigint as string, for one).
 hub-postgres:
   services:
-    - name: docker.io/library/postgres:17-alpine
+    - name: docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
       alias: postgres
   variables:
     POSTGRES_PASSWORD: pw
@@ -101,7 +111,7 @@ hub-postgres:
 # a wrong passphrase and a non-empty target refused. BACKUP_DRILL=1: a missing prerequisite fails the job.
 backup-drill:
   services:
-    - name: docker.io/library/postgres:17-alpine
+    - name: docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
       alias: postgres
   variables:
     POSTGRES_PASSWORD: pw
@@ -125,11 +135,13 @@ hub-browser:
 # and talks to it on 127.0.0.1, so it needs a runner whose jobs use the host's Docker (a shell executor, or a Docker
 # executor with the host socket mounted), tagged docker-host; docker-in-docker does not work (the ports would be on
 # the dind service's loopback). Optional and by hand: it never blocks a pipeline.
+# Protected branches only, never a merge request: a job that can reach the host's Docker can take over the host, so a
+# branch anyone can push to must not get one. Register any docker-host runner as protected too.
 integration:
-  image: docker.io/library/node:24-bookworm
+  image: docker.io/library/node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
   tags: [docker-host]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "push")
       when: manual
   allow_failure: true
   timeout: 20m
@@ -140,7 +152,12 @@ integration:
     paths: [reports/integration/]
 
 # Mutation testing of the money code (stryker.config.mjs): each small change to the code must make a test fail.
-# The pricing engine on every pipeline (a few minutes); the whole engine weekly and by hand (about half an hour).
+# The pricing engine on every pipeline, against its own tests (about a minute). The whole engine weekly and by hand, in
+# seven parts that each keep their results in the cache: a run tests only the mutants whose code or tests changed since.
+# Each part holds 980 to 1,900 mutants. Testing every one took 8 to 35 minutes a part on a 12-thread machine
+# (2026-12-18), so about 12 to 55 on the NAS (an estimate, at 1.35 to 1.5 times slower); the seven, about four hours.
+# A change outside those files (proof.ts, a test helper) is not noticed: run the pipeline by hand with MUTATION_FORCE=1
+# after one, and before a release, to test every mutant again.
 mutation-pricing:
   script:
     - npm run mutation:pricing
@@ -148,11 +165,24 @@ mutation-pricing:
 mutation:
   <<: *weekly
   timeout: 90m
+  parallel:
+    matrix:
+      - MUTATION_PART: [invoices-read, invoices-check, invoices-terms, events, totals, layers, rest]
+  cache:
+    - key:
+        files: [package-lock.json]
+      paths: [.npm/]
+      policy: pull
+    # v1: raise it when the files a part holds change, or the part's report keeps the results of files it no longer holds.
+    - key: mutation-v1-$MUTATION_PART
+      paths: [reports/mutation/incremental-*.json]
+      when: always
   script:
-    - npm run mutation
+    - npm run mutation -- --incremental ${MUTATION_FORCE:+--force}
   artifacts:
     when: always
     paths: [reports/mutation/]
+    exclude: [reports/mutation/incremental-*.json]
 
 # Read the real provider sandboxes and check the response shapes Kirbege depends on. Read-only.
 live-providers:

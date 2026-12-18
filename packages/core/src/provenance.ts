@@ -7,7 +7,8 @@
  * departs from carries `model_gap`, and a value set per account says `verified: account`.
  */
 import { stringify } from 'yaml';
-import { BEHAVIOR_FIELD, BEHAVIOR_LABEL, BEHAVIORS, PROVIDER_MATRIX, type Basis, type Behavior, type ProviderId } from './providers-matrix.js';
+import { BEHAVIOR_FIELD, BEHAVIOR_LABEL, BEHAVIORS, PROVIDER_MATRIX, type Basis, type Behavior } from './providers-matrix.js';
+import type { ProviderId } from './provider-registry.js';
 import { METER_PROFILES, type MeterConfig } from './meter.js';
 
 /** The rule's stable name, after the provider: `stripe.future_skew`. */

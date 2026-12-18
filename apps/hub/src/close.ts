@@ -10,8 +10,8 @@ import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { audit, HubError } from './orgs.js';
 import { formatMinor } from './money.js';
-import { addMinor, csvCell, exactMinor } from '@kirbege/core';
-import { ACTIVE_STATUS_SQL, CREDITED_SQL, RECOVERED_SQL, UNEVIDENCED_SQL } from './queries.js';
+import { addMinor, csvCell } from '@kirbege/core';
+import { ACTIVE_SQL as ACTIVE, BELOW_SQL, BILLING_PERIOD_RUN, CREDITED_SQL, FOUND_SQL, mainCurrency, NO_THRESHOLD, OPEN_SUMS, otherCurrencies, OVER_PREVENTED_SQL, PERIOD_END_SQL, PERIOD_START_SQL, RECOVERED_SQL, sumFindings, UNEVIDENCED_SQL, type Materiality, type OtherCurrency } from './totals.js';
 
 export interface PeriodKey { start: Date; end: Date }
 
@@ -40,16 +40,21 @@ export const percent = (bp: number) => `${Math.trunc(bp / 100)}.${String(Math.ab
 export interface CloseCustomer {
   customer: string;
   name: string | null;
-  /** Your plan's price of the usage you recorded. */
-  expectedMinor: number;
+  /** Your plan's price of the usage you recorded; null when the plan the customer is on could not be told. */
+  expectedMinor: number | null;
   /** What the provider's invoices charged for the period; null when invoices were not read. */
   invoicedMinor: number | null;
+  /** Other currencies their invoices for the period are in, which invoicedMinor leaves out: compared with nothing. */
+  otherCurrencies: string[];
   open: number;
   confirmedUnderMinor: number;
   confirmedOverMinor: number;
   potentialUnderMinor: number;
   potentialOverMinor: number;
 }
+
+/** Whether what a customer was invoiced can be held against their plan: both are known, and all of it is in the run's currency. */
+export const comparable = (c: CloseCustomer): c is CloseCustomer & { invoicedMinor: number; expectedMinor: number } => c.invoicedMinor !== null && c.expectedMinor !== null && c.otherCurrencies.length === 0;
 
 /** Open findings by how long ago they were first found. Not billed and over-billed are kept apart, never added. */
 export interface AgeBucket { label: string; count: number; confirmedUnderMinor: number; confirmedOverMinor: number }
@@ -61,11 +66,19 @@ export interface CloseSnapshot {
   invoicedMinor: number | null;
   confirmedUnderOpenMinor: number;
   confirmedOverOpenMinor: number;
-  potentialOpenMinor: number;
+  potentialUnderOpenMinor: number;
+  potentialOverOpenMinor: number;
   openCount: number;
   recoveredMinor: number;
   creditedMinor: number;
   writtenOffMinor: number;
+  /** Not billed, and settled with less than its amount. */
+  notRecoveredMinor: number;
+  /** Over-billed, and settled with less than its amount. */
+  notCreditedMinor: number;
+  /** Billed by hand, and credited, beyond what the finding is worth now. */
+  billedBeyondMinor: number;
+  creditedBeyondMinor: number;
 }
 
 export const SNAPSHOT_LABELS: Record<keyof CloseSnapshot, string> = {
@@ -74,11 +87,16 @@ export const SNAPSHOT_LABELS: Record<keyof CloseSnapshot, string> = {
   invoicedMinor: 'invoiced',
   confirmedUnderOpenMinor: 'confirmed, not billed',
   confirmedOverOpenMinor: 'confirmed, over-billed',
-  potentialOpenMinor: 'potential',
+  potentialUnderOpenMinor: 'potential, not billed',
+  potentialOverOpenMinor: 'potential, over-billed',
   openCount: 'open issues',
   recoveredMinor: 'recovered',
   creditedMinor: 'credited back',
   writtenOffMinor: 'written off',
+  notRecoveredMinor: 'settled, and not recovered',
+  notCreditedMinor: 'settled, and not credited',
+  billedBeyondMinor: 'billed beyond what is found now',
+  creditedBeyondMinor: 'credited beyond what is found now',
 };
 
 /** signed: one person, no second approval required; prepared: waiting for a second person; approved: by that person. */
@@ -87,12 +105,19 @@ export interface Signoff { id: string; kind: SignoffKind; email: string | null; 
 
 export interface CloseSummary {
   period: PeriodKey;
+  /** Every amount is in this currency; what is open in any other is in `others`. Counts are of findings in every currency. */
   currency: string;
   digits: number;
+  others: OtherCurrency[];
   run: { id: string; generated_at: Date; uploaded_at: Date; provider: string | null; closesAt: string | null; invoiceState: string | null };
   customers: number;
   /** Customers whose invoices the run read. */
   invoicedCustomers: number;
+  /** Customers whose plan could not be told: in no expected total, and compared with nothing. */
+  unpricedCustomers: number;
+  /** Customers invoiced in another currency, whether or not in this one too: compared with nothing. */
+  otherCurrencyCustomers: number;
+  /** Of the customers whose plan is known. */
   expectedMinor: number;
   invoicedMinor: number | null;
   /** Customers invoiced less, and more, than expected: kept apart, never netted. */
@@ -100,13 +125,22 @@ export interface CloseSummary {
   /** Confirmed findings for the period in either direction, whatever their status, except false positives. */
   found: { underMinor: number; overMinor: number };
   open: { count: number; confirmedCount: number; confirmedUnderMinor: number; confirmedOverMinor: number; potentialUnderMinor: number; potentialOverMinor: number; investigate: number };
-  outcomes: { preventedMinor: number; billedAfterMinor: number; creditedMinor: number; writtenOffMinor: number; unevidencedMinor: number; falsePositives: number };
-  /** Basis points of invoiced revenue: confirmed under-billing found, and what of it is still open or written off. */
+  /**
+   * Of the confirmed findings, so each side adds up, with what is open, to what was found. prevented: usage not billed,
+   * corrected in time. overPrevented: over-billing stopped in time, which is not revenue. notRecovered and notCredited:
+   * what is left of findings settled with less than their amount, or without the document that shows it.
+   * billedBeyond and creditedBeyond: what was billed or credited for a finding that a later run found to be worth less.
+   * The side then adds up to that much more than was found. (These two, unevidenced and falsePositives are of every finding.)
+   */
+  outcomes: { preventedMinor: number; overPreventedMinor: number; billedAfterMinor: number; creditedMinor: number; writtenOffUnderMinor: number; writtenOffOverMinor: number; notRecoveredMinor: number; notCreditedMinor: number; billedBeyondMinor: number; creditedBeyondMinor: number; unevidencedMinor: number; falsePositives: number };
+  /** The same of findings that were not confirmed (potential, or to investigate), settled all the same: shown apart. */
+  unconfirmed: { recoveredMinor: number; overPreventedMinor: number; creditedMinor: number };
+  /** Basis points of invoiced revenue: confirmed under-billing found, and what of it nobody recovered: still open, written off, or settled with less. */
   rates: { foundBp: number | null; unrecoveredBp: number | null; overBp: number | null };
   ageing: AgeBucket[];
   /** Open findings below the project's materiality threshold. */
-  small: { count: number; minor: number };
-  materialityMinor: number;
+  small: { count: number };
+  materiality: Materiality;
   byCustomer: CloseCustomer[];
   snapshot: CloseSnapshot;
   signoff: Signoff | null;
@@ -120,37 +154,37 @@ export interface PeriodRow {
   signed_at: Date | null; signed_by: string | null; changed: boolean; kind: SignoffKind | null;
 }
 
-type RunCustomer = { customer: string; customerName?: string; expectedChargeMinor: number; invoicedTotalMinor: number | null };
+type RunCustomer = { customer: string; customerName?: string; expectedChargeMinor: number; invoicedTotalMinor: number | null; priceUnknown?: boolean; otherInvoiceCurrencies?: string[] };
 type PeriodRun = { id: string; currency: string; minor_unit_digits: number; generated_at: Date; uploaded_at: Date; customers: RunCustomer[]; close: { provider?: string; closesAt?: string; state?: string } | null };
 
 const latestRun = async (tx: Tx, projectId: string, p: PeriodKey) => (await tx.query<PeriodRun>(
-  'select id, currency, minor_unit_digits, generated_at, uploaded_at, customers, close from runs where project_id = $1 and period_start = $2 and period_end = $3 order by generated_at desc, uploaded_at desc limit 1',
-  [projectId, p.start, p.end],
+  // In the project's own currency where the period has a run in it: a period's numbers do not change currency with the upload.
+  `select id, currency, minor_unit_digits, generated_at, uploaded_at, customers, close from runs where project_id = $1 and period_start = $2 and period_end = $3 and ${BILLING_PERIOD_RUN} order by (lower(currency) = $4) desc, generated_at desc, uploaded_at desc limit 1`,
+  [projectId, p.start, p.end, (await mainCurrency(tx, projectId))?.currency ?? ''],
 ))[0] ?? null;
 
-/** Expected and invoiced per customer, with several rows (one per dimension value) added up. */
-function chargesByCustomer(run: PeriodRun): Map<string, { name: string | null; expected: number; invoiced: number | null }> {
-  const out = new Map<string, { name: string | null; expected: number; invoiced: number | null }>();
+/** Expected and invoiced per customer, with several rows (one per dimension value) added up. Expected is null when any of them is at a plan that could not be told. */
+interface Charges { name: string | null; expected: number | null; invoiced: number | null; otherCurrencies: string[] }
+function chargesByCustomer(run: PeriodRun): Map<string, Charges> {
+  const out = new Map<string, Charges>();
   for (const c of run.customers) {
-    const cur = out.get(c.customer) ?? { name: null, expected: 0, invoiced: null };
+    const cur = out.get(c.customer) ?? { name: null, expected: 0, invoiced: null, otherCurrencies: [] };
     cur.name ??= c.customerName ?? null;
-    cur.expected = addMinor(cur.expected, c.expectedChargeMinor);
+    cur.expected = c.priceUnknown || cur.expected === null ? null : addMinor(cur.expected, c.expectedChargeMinor);
     if (c.invoicedTotalMinor !== null) cur.invoiced = addMinor(cur.invoiced ?? 0, c.invoicedTotalMinor);
+    cur.otherCurrencies = [...new Set([...cur.otherCurrencies, ...(c.otherInvoiceCurrencies ?? [])])].sort();
     out.set(c.customer, cur);
   }
   return out;
 }
 
-/** A count or a sum of minor units from Postgres (BIGINT arrives as digits): exact, or an error; never a rounded number. */
-const n = (v: string | number | null | undefined) => exactMinor(v ?? 0);
-
-/** Periods with runs, newest first, each with its headline numbers and sign-off state. */
+/** Billing periods with runs, newest first, each with its headline numbers and sign-off state. A scan's window is not one. */
 export async function closePeriods(tx: Tx, projectId: string): Promise<PeriodRow[]> {
   const periods = await tx.query<{ period_start: Date; period_end: Date }>(
-    'select distinct period_start, period_end from runs where project_id = $1 order by period_start desc, period_end desc limit 24', [projectId]);
+    `select distinct period_start, period_end from runs where project_id = $1 and ${BILLING_PERIOD_RUN} order by period_start desc, period_end desc limit 24`, [projectId]);
   const out: PeriodRow[] = [];
   for (const p of periods) {
-    const s = await closeSummary(tx, projectId, { start: p.period_start, end: p.period_end }, new Date(), 0);
+    const s = await closeSummary(tx, projectId, { start: p.period_start, end: p.period_end }, new Date(), NO_THRESHOLD);
     if (!s) continue;
     out.push({
       period_start: p.period_start, period_end: p.period_end, currency: s.currency, minor_unit_digits: s.digits,
@@ -161,6 +195,10 @@ export async function closePeriods(tx: Tx, projectId: string): Promise<PeriodRow
   return out;
 }
 
+/** Whether a Stripe scan has run in this project: the close page then says where what it found is. */
+export const hasScans = async (tx: Tx, projectId: string): Promise<boolean> =>
+  (await tx.query(`select 1 from runs where project_id = $1 and not (${BILLING_PERIOD_RUN}) limit 1`, [projectId])).length > 0;
+
 const AGE_BUCKETS: { label: string; maxDays: number }[] = [
   { label: 'Up to 7 days', maxDays: 7 },
   { label: '8 to 30 days', maxDays: 30 },
@@ -168,107 +206,107 @@ const AGE_BUCKETS: { label: string; maxDays: number }[] = [
   { label: 'Over 90 days', maxDays: Infinity },
 ];
 
-export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now: Date, materialityMinor: number): Promise<CloseSummary | null> {
+export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now: Date, materiality: Materiality): Promise<CloseSummary | null> {
   const run = await latestRun(tx, projectId, p);
   if (!run) return null;
   const charges = chargesByCustomer(run);
   const values = [...charges.values()];
-  const expectedMinor = values.reduce((t, c) => addMinor(t, c.expected), 0);
+  const expectedMinor = values.reduce((t, c) => addMinor(t, c.expected ?? 0), 0);
+  const compared = values.filter((c): c is typeof c & { expected: number; invoiced: number } => c.invoiced !== null && c.expected !== null && c.otherCurrencies.length === 0);
   const invoicedCustomers = values.filter((c) => c.invoiced !== null).length;
   const invoicedMinor = invoicedCustomers ? values.reduce((t, c) => addMinor(t, c.invoiced ?? 0), 0) : null;
-  const params = [projectId, p.start, p.end];
-  const inPeriod = 'project_id = $1 and period_start = $2 and period_end = $3';
-  const ACTIVE = `${ACTIVE_STATUS_SQL} and still_detected`;
-  const NOT_FALSE = "not (status = 'resolved' and coalesce(resolution, '') = 'not_an_issue')";
-  const [t] = await tx.query<Record<string, string | number>>(
-    `select
-       coalesce(sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor > 0 and ${NOT_FALSE}), 0)::bigint as found_under,
-       coalesce(-sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor < 0 and ${NOT_FALSE}), 0)::bigint as found_over,
-       count(*) filter (where ${ACTIVE})::int as open,
-       count(*) filter (where ${ACTIVE} and confidence = 'confirmed')::int as open_confirmed,
-       coalesce(sum(impact_minor) filter (where ${ACTIVE} and confidence = 'confirmed' and impact_minor > 0), 0)::bigint as cu,
-       coalesce(-sum(impact_minor) filter (where ${ACTIVE} and confidence = 'confirmed' and impact_minor < 0), 0)::bigint as co,
-       coalesce(sum(impact_minor) filter (where ${ACTIVE} and confidence = 'potential' and impact_minor > 0), 0)::bigint as pu,
-       coalesce(-sum(impact_minor) filter (where ${ACTIVE} and confidence = 'potential' and impact_minor < 0), 0)::bigint as po,
-       count(*) filter (where ${ACTIVE} and confidence = 'investigate')::int as inv,
-       coalesce(sum(recovered_minor) filter (where status = 'resolved' and resolution = 'usage_corrected'), 0)::bigint as prevented,
-       coalesce(sum(recovered_minor) filter (where status = 'resolved' and ${RECOVERED_SQL} and resolution = 'invoiced'), 0)::bigint as billed_after,
-       coalesce(sum(recovered_minor) filter (where status = 'resolved' and ${CREDITED_SQL}), 0)::bigint as credited,
-       coalesce(sum(recovered_minor) filter (where status = 'resolved' and ${UNEVIDENCED_SQL}), 0)::bigint as unevidenced,
-       coalesce(sum(abs(impact_minor)) filter (where confidence = 'confirmed' and (status = 'ignored' or (status = 'resolved' and resolution = 'written_off'))), 0)::bigint as written_off,
-       coalesce(sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor > 0 and (status = 'ignored' or (status = 'resolved' and resolution = 'written_off'))), 0)::bigint as written_off_under,
-       count(*) filter (where status = 'resolved' and resolution = 'not_an_issue')::int as false_positives,
-       count(*) filter (where ${ACTIVE} and impact_minor is not null and impact_minor <> 0 and abs(impact_minor) < $4)::int as small,
-       coalesce(sum(abs(impact_minor)) filter (where ${ACTIVE} and impact_minor is not null and impact_minor <> 0 and abs(impact_minor) < $4), 0)::bigint as small_minor
-     from discrepancies where ${inPeriod}`,
-    [...params, materialityMinor],
-  );
-  const ages = await tx.query<{ bucket: number; count: number; cu: string | number; co: string | number }>(
-    `select case ${AGE_BUCKETS.slice(0, -1).map((b, i) => `when first_detected_at > $4::timestamptz - interval '${b.maxDays} days' then ${i}`).join(' ')} else ${AGE_BUCKETS.length - 1} end as bucket,
-       count(*)::int as count,
-       coalesce(sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor > 0), 0)::bigint as cu,
-       coalesce(-sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor < 0), 0)::bigint as co
-     from discrepancies where ${inPeriod} and ${ACTIVE} group by 1`,
-    [...params, now.toISOString()],
-  );
-  const perCustomer = await tx.query<{ customer: string; name: string | null; open: number; cu: string | number; co: string | number; pu: string | number; po: string | number }>(
-    `select customer, min(customer_name) as name, count(*)::int as open,
-       coalesce(sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor > 0), 0)::bigint as cu,
-       coalesce(-sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor < 0), 0)::bigint as co,
-       coalesce(sum(impact_minor) filter (where confidence = 'potential' and impact_minor > 0), 0)::bigint as pu,
-       coalesce(-sum(impact_minor) filter (where confidence = 'potential' and impact_minor < 0), 0)::bigint as po
-     from discrepancies where ${inPeriod} and ${ACTIVE} group by customer`,
-    params,
-  );
-  const openBy = new Map(perCustomer.map((r) => [r.customer, r]));
-  const names = new Set([...charges.keys(), ...openBy.keys()]);
+  const currency = run.currency.toLowerCase();
+  const period = [p.start, p.end];
+  const inPeriod = `${PERIOD_START_SQL} = $2 and ${PERIOD_END_SQL} = $3`;
+  const CONFIRMED = "confidence = 'confirmed'";
+  const WRITTEN_OFF = `${CONFIRMED} and (status = 'ignored' or (status = 'resolved' and resolution = 'written_off'))`;
+  const SETTLED = `${CONFIRMED} and status = 'resolved' and coalesce(resolution, '') not in ('written_off', 'not_an_issue')`;
+  const totals = await sumFindings(tx, projectId, {
+    where: inPeriod, params: [...period, materiality.minor, materiality.currency ?? ''],
+    sums: {
+      found_under: ['under', `${CONFIRMED} and ${FOUND_SQL}`], found_over: ['over', `${CONFIRMED} and ${FOUND_SQL}`],
+      cu: ['under', `${ACTIVE} and ${CONFIRMED}`], co: ['over', `${ACTIVE} and ${CONFIRMED}`],
+      pu: ['under', `${ACTIVE} and confidence = 'potential'`], po: ['over', `${ACTIVE} and confidence = 'potential'`],
+      prevented: ['recovered', `${CONFIRMED} and status = 'resolved' and ${RECOVERED_SQL} and resolution = 'usage_corrected'`],
+      over_prevented: ['recovered', `${CONFIRMED} and status = 'resolved' and ${OVER_PREVENTED_SQL}`],
+      billed_after: ['recovered', `${CONFIRMED} and status = 'resolved' and ${RECOVERED_SQL} and resolution = 'invoiced'`],
+      credited: ['recovered', `${CONFIRMED} and status = 'resolved' and ${CREDITED_SQL}`],
+      other_recovered: ['recovered', `not (${CONFIRMED}) and status = 'resolved' and ${RECOVERED_SQL}`],
+      other_prevented: ['recovered', `not (${CONFIRMED}) and status = 'resolved' and ${OVER_PREVENTED_SQL}`],
+      other_credited: ['recovered', `not (${CONFIRMED}) and status = 'resolved' and ${CREDITED_SQL}`],
+      unevidenced: ['recovered', `status = 'resolved' and ${UNEVIDENCED_SQL}`],
+      billed_beyond: ['beyond', "status = 'resolved' and resolution = 'invoiced'"], credited_beyond: ['beyond', "status = 'resolved' and resolution = 'credited'"],
+      written_off: ['size', WRITTEN_OFF], written_off_under: ['under', WRITTEN_OFF], written_off_over: ['over', WRITTEN_OFF],
+      not_recovered: ['left_under', SETTLED], not_credited: ['left_over', SETTLED],
+    },
+    counts: {
+      open: ACTIVE, open_confirmed: `${ACTIVE} and ${CONFIRMED}`, inv: `${ACTIVE} and confidence = 'investigate'`,
+      false_positives: "status = 'resolved' and resolution = 'not_an_issue'", small: `${ACTIVE} and ${BELOW_SQL('$4::bigint', '$5')}`,
+    },
+  });
+  const t = totals.find((x) => x.currency === currency);
+  const counted = (k: 'open' | 'open_confirmed' | 'inv' | 'false_positives' | 'small') => totals.reduce((s, x) => s + x[k], 0);
+  const ages = await sumFindings(tx, projectId, {
+    where: `${inPeriod} and ${ACTIVE}`, params: [...period, now.toISOString()], counts: { count: 'true' },
+    by: `case ${AGE_BUCKETS.slice(0, -1).map((b, i) => `when first_detected_at > $4::timestamptz - interval '${b.maxDays} days' then ${i}`).join(' ')} else ${AGE_BUCKETS.length - 1} end`,
+    sums: { cu: ['under', CONFIRMED], co: ['over', CONFIRMED] },
+  });
+  const perCustomer = await sumFindings(tx, projectId, { where: `${inPeriod} and ${ACTIVE}`, params: period, by: 'customer', sums: OPEN_SUMS, counts: { open: 'true' } });
+  const named = new Map((await tx.query<{ customer: string; name: string | null }>(`select customer, min(customer_name) as name from discrepancies where project_id = $1 and ${inPeriod} and ${ACTIVE} group by customer`, [projectId, ...period])).map((r) => [r.customer, r.name]));
+  const openBy = new Map(perCustomer.filter((r) => r.currency === currency).map((r) => [r.key!, r]));
+  const openCount = new Map<string, number>();
+  for (const r of perCustomer) openCount.set(r.key!, (openCount.get(r.key!) ?? 0) + r.open);
+  const names = new Set([...charges.keys(), ...openCount.keys()]);
   const byCustomer: CloseCustomer[] = [...names].map((customer) => {
     const ch = charges.get(customer);
     const o = openBy.get(customer);
     return {
-      customer, name: ch?.name ?? o?.name ?? null, expectedMinor: ch?.expected ?? 0, invoicedMinor: ch?.invoiced ?? null,
-      open: o?.open ?? 0, confirmedUnderMinor: n(o?.cu), confirmedOverMinor: n(o?.co), potentialUnderMinor: n(o?.pu), potentialOverMinor: n(o?.po),
+      customer, name: ch?.name ?? named.get(customer) ?? null, expectedMinor: ch?.expected ?? null, invoicedMinor: ch?.invoiced ?? null, otherCurrencies: ch?.otherCurrencies ?? [],
+      open: openCount.get(customer) ?? 0, confirmedUnderMinor: o?.cu ?? 0, confirmedOverMinor: o?.co ?? 0, potentialUnderMinor: o?.pu ?? 0, potentialOverMinor: o?.po ?? 0,
     };
   });
-  const gap = (c: CloseCustomer) => (c.invoicedMinor === null ? 0 : Math.abs(c.invoicedMinor - c.expectedMinor));
+  const gap = (c: CloseCustomer) => (!comparable(c) ? 0 : Math.abs(c.invoicedMinor - c.expectedMinor));
   byCustomer.sort((a, b) => (b.confirmedUnderMinor + b.confirmedOverMinor) - (a.confirmedUnderMinor + a.confirmedOverMinor)
     || gap(b) - gap(a) || (b.potentialUnderMinor + b.potentialOverMinor) - (a.potentialUnderMinor + a.potentialOverMinor) || a.customer.localeCompare(b.customer));
 
-  const r = t!;
+  const v = (k: Exclude<keyof NonNullable<typeof t>, 'currency' | 'digits' | 'key'>) => t?.[k] ?? 0;
   const snapshot: CloseSnapshot = {
     runId: run.id, expectedMinor, invoicedMinor,
-    confirmedUnderOpenMinor: n(r.cu), confirmedOverOpenMinor: n(r.co), potentialOpenMinor: addMinor(n(r.pu), -n(r.po)), openCount: n(r.open),
-    recoveredMinor: addMinor(n(r.prevented), n(r.billed_after)), creditedMinor: n(r.credited), writtenOffMinor: n(r.written_off),
+    confirmedUnderOpenMinor: v('cu'), confirmedOverOpenMinor: v('co'), potentialUnderOpenMinor: v('pu'), potentialOverOpenMinor: v('po'), openCount: counted('open'),
+    recoveredMinor: addMinor(addMinor(v('prevented'), v('billed_after')), v('other_recovered')), creditedMinor: addMinor(v('credited'), v('other_credited')), writtenOffMinor: v('written_off'),
+    notRecoveredMinor: v('not_recovered'), notCreditedMinor: v('not_credited'), billedBeyondMinor: v('billed_beyond'), creditedBeyondMinor: v('credited_beyond'),
   };
   const [so] = await tx.query<Signoff>(
     `select s.id, s.kind, u.email, s.signed_by, s.signed_at, s.note, s.snapshot, pu.email as prepared_by_email, ps.signed_at as prepared_at
      from period_signoffs s left join users u on u.id = s.signed_by
        left join period_signoffs ps on ps.id = s.approves left join users pu on pu.id = ps.signed_by
      where s.project_id = $1 and s.period_start = $2 and s.period_end = $3 order by s.signed_at desc, s.id limit 1`,
-    params,
+    [projectId, ...period],
   );
   const changed = so ? (Object.keys(SNAPSHOT_LABELS) as (keyof CloseSnapshot)[]).filter((k) => so.snapshot[k] !== snapshot[k]).map((k) => SNAPSHOT_LABELS[k]) : [];
   return {
-    period: p, currency: run.currency, digits: run.minor_unit_digits,
+    period: p, currency: run.currency, digits: run.minor_unit_digits, others: otherCurrencies(perCustomer, currency),
     run: { id: run.id, generated_at: run.generated_at, uploaded_at: run.uploaded_at, provider: run.close?.provider ?? null, closesAt: run.close?.closesAt ?? null, invoiceState: run.close?.state ?? null },
-    customers: charges.size, invoicedCustomers, expectedMinor, invoicedMinor,
+    customers: charges.size, invoicedCustomers, unpricedCustomers: values.filter((c) => c.expected === null).length, otherCurrencyCustomers: values.filter((c) => c.otherCurrencies.length > 0).length, expectedMinor, invoicedMinor,
     differences: {
-      lessMinor: values.reduce((t, c) => (c.invoiced !== null && c.invoiced < c.expected ? t + c.expected - c.invoiced : t), 0),
-      lessCustomers: values.filter((c) => c.invoiced !== null && c.invoiced < c.expected).length,
-      moreMinor: values.reduce((t, c) => (c.invoiced !== null && c.invoiced > c.expected ? t + c.invoiced - c.expected : t), 0),
-      moreCustomers: values.filter((c) => c.invoiced !== null && c.invoiced > c.expected).length,
+      lessMinor: compared.reduce((t, c) => (c.invoiced < c.expected ? addMinor(t, c.expected - c.invoiced) : t), 0),
+      lessCustomers: compared.filter((c) => c.invoiced < c.expected).length,
+      moreMinor: compared.reduce((t, c) => (c.invoiced > c.expected ? addMinor(t, c.invoiced - c.expected) : t), 0),
+      moreCustomers: compared.filter((c) => c.invoiced > c.expected).length,
     },
-    found: { underMinor: n(r.found_under), overMinor: n(r.found_over) },
-    open: { count: n(r.open), confirmedCount: n(r.open_confirmed), confirmedUnderMinor: n(r.cu), confirmedOverMinor: n(r.co), potentialUnderMinor: n(r.pu), potentialOverMinor: n(r.po), investigate: n(r.inv) },
-    outcomes: { preventedMinor: n(r.prevented), billedAfterMinor: n(r.billed_after), creditedMinor: n(r.credited), writtenOffMinor: n(r.written_off), unevidencedMinor: n(r.unevidenced), falsePositives: n(r.false_positives) },
+    found: { underMinor: v('found_under'), overMinor: v('found_over') },
+    open: { count: counted('open'), confirmedCount: counted('open_confirmed'), confirmedUnderMinor: v('cu'), confirmedOverMinor: v('co'), potentialUnderMinor: v('pu'), potentialOverMinor: v('po'), investigate: counted('inv') },
+    outcomes: { preventedMinor: v('prevented'), overPreventedMinor: v('over_prevented'), billedAfterMinor: v('billed_after'), creditedMinor: v('credited'), writtenOffUnderMinor: v('written_off_under'), writtenOffOverMinor: v('written_off_over'),
+      notRecoveredMinor: v('not_recovered'), notCreditedMinor: v('not_credited'), billedBeyondMinor: v('billed_beyond'), creditedBeyondMinor: v('credited_beyond'), unevidencedMinor: v('unevidenced'), falsePositives: counted('false_positives') },
+    unconfirmed: { recoveredMinor: v('other_recovered'), overPreventedMinor: v('other_prevented'), creditedMinor: v('other_credited') },
     rates: {
-      foundBp: basisPoints(n(r.found_under), invoicedMinor),
-      unrecoveredBp: basisPoints(addMinor(n(r.cu), n(r.written_off_under)), invoicedMinor),
-      overBp: basisPoints(n(r.found_over), invoicedMinor),
+      foundBp: basisPoints(v('found_under'), invoicedMinor),
+      unrecoveredBp: basisPoints(addMinor(addMinor(v('cu'), v('written_off_under')), v('not_recovered')), invoicedMinor),
+      overBp: basisPoints(v('found_over'), invoicedMinor),
     },
-    ageing: AGE_BUCKETS.map((b, i) => { const a = ages.find((x) => Number(x.bucket) === i); return { label: b.label, count: a?.count ?? 0, confirmedUnderMinor: n(a?.cu), confirmedOverMinor: n(a?.co) }; }),
-    small: { count: n(r.small), minor: n(r.small_minor) },
-    materialityMinor,
+    ageing: AGE_BUCKETS.map((b, i) => { const of = ages.filter((x) => x.key === String(i)); const a = of.find((x) => x.currency === currency); return { label: b.label, count: of.reduce((s, x) => s + x.count, 0), confirmedUnderMinor: a?.cu ?? 0, confirmedOverMinor: a?.co ?? 0 }; }),
+    small: { count: counted('small') },
+    materiality,
     byCustomer,
     snapshot,
     signoff: so ?? null,
@@ -276,12 +314,12 @@ export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now:
   };
 }
 
-/** Open confirmed findings at or above the materiality threshold: a sign-off then needs a note saying why. */
-async function materialOpen(tx: Tx, projectId: string, p: PeriodKey, materialityMinor: number): Promise<number> {
+/** Open confirmed findings at or above the materiality threshold, or in another currency than it: a sign-off then needs a note saying why. */
+async function materialOpen(tx: Tx, projectId: string, p: PeriodKey, materiality: Materiality): Promise<number> {
   const [m] = await tx.query<{ k: number }>(
-    `select count(*)::int as k from discrepancies where project_id = $1 and period_start = $2 and period_end = $3 and ${ACTIVE_STATUS_SQL} and still_detected
-       and confidence = 'confirmed' and impact_minor is not null and abs(impact_minor) >= $4 and impact_minor <> 0`,
-    [projectId, p.start, p.end, materialityMinor],
+    `select count(*)::int as k from discrepancies where project_id = $1 and ${PERIOD_START_SQL} = $2 and ${PERIOD_END_SQL} = $3 and ${ACTIVE}
+       and confidence = 'confirmed' and amount_minor is not null and amount_minor <> 0 and not ${BELOW_SQL('$4::bigint', '$5')}`,
+    [projectId, p.start, p.end, materiality.minor, materiality.currency ?? ''],
   );
   return m!.k;
 }
@@ -291,12 +329,12 @@ async function materialOpen(tx: Tx, projectId: string, p: PeriodKey, materiality
  * confirmed findings at or above the materiality threshold are still open, so the sign-off says why. When the
  * organization requires a second approval, this prepares the sign-off; a different member then approves it.
  */
-export async function signOffPeriod(tx: Tx, orgId: string, projectId: string, userId: string, p: PeriodKey, note: string, now: Date, materialityMinor: number, requireSecond = false): Promise<void> {
+export async function signOffPeriod(tx: Tx, orgId: string, projectId: string, userId: string, p: PeriodKey, note: string, now: Date, materiality: Materiality, requireSecond = false): Promise<void> {
   const text = note.trim();
   if (text.length > 2000) throw new HubError('The note is at most 2000 characters');
-  const s = await closeSummary(tx, projectId, p, now, materialityMinor);
+  const s = await closeSummary(tx, projectId, p, now, materiality);
   if (!s) throw new HubError('No run for this period', 404);
-  const k = await materialOpen(tx, projectId, p, materialityMinor);
+  const k = await materialOpen(tx, projectId, p, materiality);
   if (k > 0 && !text) throw new HubError(`${k} confirmed issue${k === 1 ? ' is' : 's are'} still open for this period: add a note saying why you are signing off anyway`);
   const kind: SignoffKind = requireSecond ? 'prepared' : 'signed';
   await tx.query(
@@ -310,10 +348,10 @@ export async function signOffPeriod(tx: Tx, orgId: string, projectId: string, us
  * Approves a prepared sign-off. Only a different member may approve, only the latest sign-off for the period, and
  * only while the numbers are still the ones that were prepared: otherwise it is prepared again.
  */
-export async function approvePeriod(tx: Tx, orgId: string, projectId: string, userId: string, p: PeriodKey, signoffId: string, note: string, now: Date, materialityMinor: number): Promise<void> {
+export async function approvePeriod(tx: Tx, orgId: string, projectId: string, userId: string, p: PeriodKey, signoffId: string, note: string, now: Date, materiality: Materiality): Promise<void> {
   const text = note.trim();
   if (text.length > 2000) throw new HubError('The note is at most 2000 characters');
-  const s = await closeSummary(tx, projectId, p, now, materialityMinor);
+  const s = await closeSummary(tx, projectId, p, now, materiality);
   if (!s) throw new HubError('No run for this period', 404);
   const so = s.signoff;
   if (!so || so.id !== signoffId || so.kind !== 'prepared') throw new HubError('There is no sign-off waiting for approval for this period (it may have been approved or prepared again)', 409);
@@ -326,16 +364,22 @@ export async function approvePeriod(tx: Tx, orgId: string, projectId: string, us
   await audit(tx, orgId, { type: 'user', id: userId }, 'period.sign_off_approved', periodParam(p), { preparedBy: so.signed_by });
 }
 
-/** CSV for the close file: one row per customer, then a total row. Amounts in major units. */
+/**
+ * CSV for the close file: one row per customer, then a total row. Amounts in major units. What customers were invoiced
+ * below and above their plan are two columns, each added up apart, over the customers whose invoices were read: one
+ * netted total read 0.00 for 50.00 too little on one customer and 50.00 too much on another, and counted a customer
+ * with no invoice read as invoiced 0.00. A customer whose plan could not be told has no expected amount, and is in
+ * neither; nor is one who was invoiced in another currency.
+ */
 export function closeCsv(s: CloseSummary): string {
   const esc = csvCell; // formulas neutralized (core)
   const m = (minor: number | null) => (minor === null ? '' : formatMinor(minor, s.digits));
-  const head = ['period_start', 'period_end', 'currency', 'customer', 'customer_name', 'expected', 'invoiced', 'invoiced_minus_expected', 'open_findings', 'confirmed_not_billed_open', 'confirmed_over_billed_open', 'potential_not_billed_open', 'potential_over_billed_open'];
+  const head = ['period_start', 'period_end', 'currency', 'customer', 'customer_name', 'expected', 'invoiced', 'invoiced_below_expected', 'invoiced_above_expected', 'open_findings', 'confirmed_not_billed_open', 'confirmed_over_billed_open', 'potential_not_billed_open', 'potential_over_billed_open'];
   const ps = new Date(s.period.start).toISOString().slice(0, 10);
   const pe = new Date(s.period.end).toISOString().slice(0, 10);
   const row = (c: CloseCustomer) => [ps, pe, s.currency.toUpperCase(), c.customer, c.name ?? '', m(c.expectedMinor), m(c.invoicedMinor),
-    c.invoicedMinor === null ? '' : m(c.invoicedMinor - c.expectedMinor), c.open, m(c.confirmedUnderMinor), m(c.confirmedOverMinor), m(c.potentialUnderMinor), m(c.potentialOverMinor)];
-  const total = [ps, pe, s.currency.toUpperCase(), 'TOTAL', '', m(s.expectedMinor), m(s.invoicedMinor), s.invoicedMinor === null ? '' : m(s.invoicedMinor - s.expectedMinor),
+    ...(!comparable(c) ? ['', ''] : [m(Math.max(0, c.expectedMinor - c.invoicedMinor)), m(Math.max(0, c.invoicedMinor - c.expectedMinor))]), c.open, m(c.confirmedUnderMinor), m(c.confirmedOverMinor), m(c.potentialUnderMinor), m(c.potentialOverMinor)];
+  const total = [ps, pe, s.currency.toUpperCase(), 'TOTAL', '', m(s.expectedMinor), m(s.invoicedMinor), ...(s.invoicedMinor === null ? ['', ''] : [m(s.differences.lessMinor), m(s.differences.moreMinor)]),
     s.open.count, m(s.open.confirmedUnderMinor), m(s.open.confirmedOverMinor), m(s.open.potentialUnderMinor), m(s.open.potentialOverMinor)];
   return [head, ...s.byCustomer.map(row), total].map((r) => r.map(esc).join(',')).join('\n') + '\n';
 }

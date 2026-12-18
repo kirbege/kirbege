@@ -10,3 +10,6 @@
 # A fake ID token in a test ({"alg":"RS256"}.{"iss":"https://token"}, signature "signature-signature"). Approved by
 # the owner, 2026-12-14.
 959f298b730c13637bd54fced7315f5b402d05c8:packages/cli/test/hub-client.test.ts:jwt:8
+# A fake Stripe key in a test, renamed in the next commit (351ec74) to the rk_live_51LiveRest… pattern .gitleaks.toml
+# allows. Approved by the owner, 2026-12-15.
+b7f765895b85192c4b8b139304b69ecdf83fa67b:packages/providers/test/redirects.test.ts:stripe-access-token:12

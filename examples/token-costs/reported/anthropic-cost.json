@@ -1,0 +1,127 @@
+{
+  "data": [
+    {
+      "starting_at": "2026-11-09T00:00:00Z",
+      "ending_at": "2026-11-10T00:00:00Z",
+      "group": {
+        "model": "claude-sonnet-4-5-20250929",
+        "workspace_id": null,
+        "service_tier": null,
+        "context_window": null,
+        "api_key_id": null,
+        "product": null,
+        "cost_type": "tokens",
+        "token_type": null
+      },
+      "cost": {
+        "currency": "USD",
+        "amount": "1305.000000",
+        "list_amount": "1305.000000",
+        "requests": null
+      }
+    },
+    {
+      "starting_at": "2026-11-10T00:00:00Z",
+      "ending_at": "2026-11-11T00:00:00Z",
+      "group": {
+        "model": "claude-sonnet-4-5-20250929",
+        "workspace_id": null,
+        "service_tier": null,
+        "context_window": null,
+        "api_key_id": null,
+        "product": null,
+        "cost_type": "tokens",
+        "token_type": null
+      },
+      "cost": {
+        "currency": "USD",
+        "amount": "225.000000",
+        "list_amount": "225.000000",
+        "requests": null
+      }
+    },
+    {
+      "starting_at": "2026-11-15T00:00:00Z",
+      "ending_at": "2026-11-16T00:00:00Z",
+      "group": {
+        "model": "claude-sonnet-4-5-20250929",
+        "workspace_id": null,
+        "service_tier": null,
+        "context_window": null,
+        "api_key_id": null,
+        "product": null,
+        "cost_type": "tokens",
+        "token_type": null
+      },
+      "cost": {
+        "currency": "USD",
+        "amount": "2400.000000",
+        "list_amount": "2400.000000",
+        "requests": null
+      }
+    },
+    {
+      "starting_at": "2026-11-20T00:00:00Z",
+      "ending_at": "2026-11-21T00:00:00Z",
+      "group": {
+        "model": "claude-sonnet-4-5-20250929",
+        "workspace_id": null,
+        "service_tier": null,
+        "context_window": null,
+        "api_key_id": null,
+        "product": null,
+        "cost_type": "tokens",
+        "token_type": null
+      },
+      "cost": {
+        "currency": "USD",
+        "amount": "600.000000",
+        "list_amount": "600.000000",
+        "requests": null
+      }
+    },
+    {
+      "starting_at": "2026-11-22T00:00:00Z",
+      "ending_at": "2026-11-23T00:00:00Z",
+      "group": {
+        "model": "claude-sonnet-4-5-20250929",
+        "workspace_id": null,
+        "service_tier": null,
+        "context_window": null,
+        "api_key_id": null,
+        "product": null,
+        "cost_type": "tokens",
+        "token_type": null
+      },
+      "cost": {
+        "currency": "USD",
+        "amount": "320.000000",
+        "list_amount": "320.000000",
+        "requests": null
+      }
+    },
+    {
+      "starting_at": "2026-11-22T00:00:00Z",
+      "ending_at": "2026-11-23T00:00:00Z",
+      "group": {
+        "model": null,
+        "workspace_id": null,
+        "service_tier": null,
+        "context_window": null,
+        "api_key_id": null,
+        "product": null,
+        "cost_type": "web_search",
+        "token_type": null
+      },
+      "cost": {
+        "currency": "USD",
+        "amount": "12.000000",
+        "list_amount": "12.000000",
+        "requests": null
+      }
+    }
+  ],
+  "has_more": false,
+  "next_page": null,
+  "data_refreshed_at": "2026-12-02T06:00:00Z"
+}

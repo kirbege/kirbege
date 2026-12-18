@@ -4,7 +4,8 @@
  * one, or a "last value" meter summed instead, passed unnoticed.
  */
 import { describe, expect, it } from 'vitest';
-import { reconcileRevenue, type AssuranceInput, type NormalizedInvoice } from '../src/index.js';
+import type { AssuranceInput, NormalizedInvoice } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const period = { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' };
 const perUnit = { name: 'p', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
@@ -88,6 +89,17 @@ describe('order and wording', () => {
     expect(basis({ provider: 'stripe', verified: true })).toBe('outcome predicted by Stripe\'s rules, as confirmed in test mode');
     expect(basis({ provider: 'metronome' })).toBe('outcome predicted by Metronome\'s documented rules (not verified against a live account)');
     expect(basis()).toBe('outcome predicted by Kirbege\'s model of the provider\'s rules');
+  });
+
+  it("leaves another run's report as it was", () => {
+    // That evidence was one object for every finding that cites the model, and each run rewrote it in place: a report
+    // kept while another run was made said that run's basis (2026-12-17).
+    const sent = [{ id: 'r1', customer: 'r', quantity: '10', timestamp: '2026-02-02T00:00:00Z', receivedAt: '2026-02-02T00:00:01Z', status: 'rejected' as const, message: 'rejected' }];
+    const run = (rules?: AssuranceInput['rules']) => reconcileRevenue(base([ev('r1', 'r', 10)], [inv('r', 0)], { submitted: sent, submittedSource: 'send.jsonl', providerTotals: undefined, providerSource: undefined, ...(rules ? { rules } : { rules: undefined }) }));
+    const model = (r: ReturnType<typeof run>) => r.discrepancies.flatMap((d) => d.evidence).filter((e) => e.kind === 'model' && e.ref === 'meter model').map((e) => e.detail);
+    const first = run({ provider: 'stripe', verified: true });
+    const second = run();
+    expect([model(first), model(second)]).toEqual([['outcome predicted by Stripe\'s rules, as confirmed in test mode'], ['outcome predicted by Kirbege\'s model of the provider\'s rules']]);
   });
 });
 

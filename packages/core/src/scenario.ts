@@ -1,4 +1,4 @@
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import { calculateInvoice, type Invoice } from '@kirbege/pricing-engine';
 import { ConfigError, meterNames, resolveMeter, resolvePlan, type ScenarioDef, type TestFile } from './config.js';
 import { processEvents, type EventOutcome, type EventStatus, type UsageEvent } from './meter.js';
@@ -6,7 +6,7 @@ import { processEvents, type EventOutcome, type EventStatus, type UsageEvent } f
 /** An event's quantity as an exact decimal, or null when it is not a finite number (the meter refuses those). */
 function quantityOf(q: unknown): Decimal | null {
   try {
-    const d = new Decimal(q as Decimal.Value);
+    const d = new Decimal(q as string | number | Decimal);
     return d.isFinite() ? d : null;
   } catch {
     return null;

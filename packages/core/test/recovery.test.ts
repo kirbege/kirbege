@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatAssurance, parseLedger, parseTestFile, reconcileRevenue, recoveryFor, submittedFromRecording, type RecordedEvent } from '../src/index.js';
+import { formatAssurance, parseLedger, parseTestFile, recoveryFor, submittedFromRecording, type RecordedEvent } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const STRIPE = { provider: 'stripe', maxEventAgeDays: 35, cancelWindowHours: 24, lateArrivalGraceSeconds: 0 };
 const day = 86_400_000;

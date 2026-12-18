@@ -1,0 +1,967 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kirbege report, version 1",
+  "description": "What `kirbege assure -o`, `--json` and `kirbege scan --json` write, and what the hub accepts. Generated from packages/core/src/report-schema.ts, which also says what a version 1 report may gain without a new version: read a value you do not know (a category, a cause, an evidence kind, a recovery action) by its name, and ignore a field you do not know.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "generatedAt": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "period": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "end": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "plan": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[a-z]{3}$"
+    },
+    "minorUnitDigits": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "sources": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "customers": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "ledgerRecords": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "ledgerUnits": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "billedUnits": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "discrepancies": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "byConfidence": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "byCategory": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "confirmedUnderBilledMinor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "confirmedOverBilledMinor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "potentialUnderBilledMinor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "potentialOverBilledMinor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "investigateMinor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "customers",
+        "ledgerRecords",
+        "ledgerUnits",
+        "billedUnits",
+        "discrepancies",
+        "byConfidence",
+        "byCategory",
+        "confirmedUnderBilledMinor",
+        "confirmedOverBilledMinor",
+        "potentialUnderBilledMinor",
+        "potentialOverBilledMinor",
+        "investigateMinor"
+      ]
+    },
+    "customers": {
+      "maxItems": 100000,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "customerName": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "dimension": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          },
+          "plan": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "ledgerUsage": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "billedUsage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "billedSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoicedUsage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedChargeMinor": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "priceUnknown": {
+            "type": "boolean"
+          },
+          "invoicedTotalMinor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "otherInvoiceCurrencies": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z]{3}$"
+            }
+          },
+          "discrepancies": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "customer",
+          "ledgerUsage",
+          "billedUsage",
+          "invoicedUsage",
+          "expectedChargeMinor",
+          "invoicedTotalMinor"
+        ],
+        "additionalProperties": {}
+      }
+    },
+    "discrepancies": {
+      "maxItems": 50000,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^disc_[0-9a-f]{16}$"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "potential",
+              "investigate"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "customer": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "period": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "end": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "expected": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "actual": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "measure": {
+            "type": "string",
+            "enum": [
+              "units",
+              "amount_minor"
+            ]
+          },
+          "units": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "impact": {
+            "type": "object",
+            "properties": {
+              "amountMinor": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "under_billed",
+                  "over_billed",
+                  "none",
+                  "unknown"
+                ]
+              },
+              "method": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "belowMinorUnit": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "amountMinor",
+              "amount",
+              "currency",
+              "direction",
+              "method"
+            ]
+          },
+          "evidence": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "kind",
+                "ref",
+                "detail"
+              ]
+            }
+          },
+          "notKnown": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "unit",
+                "time",
+                "subscribed",
+                "counted",
+                "elsewhere",
+                "charged",
+                "invoiced",
+                "final",
+                "plan",
+                "discount",
+                "credit",
+                "given_back",
+                "whole",
+                "reader",
+                "pricing"
+              ]
+            }
+          },
+          "detectedAt": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "investigating",
+              "resolved",
+              "ignored"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "dimension": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          },
+          "cause": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "group": {
+            "type": "string",
+            "pattern": "^grp_[0-9a-f]{16}$"
+          },
+          "customerName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "recovery": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "deadline": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "action",
+              "text"
+            ]
+          },
+          "resolution": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "invoiced",
+                  "credited",
+                  "usage_corrected",
+                  "written_off",
+                  "not_an_issue"
+                ]
+              },
+              "recoveredMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "settledMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "reference": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9_.:/-]+$"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "reopened": {
+            "type": "object",
+            "properties": {
+              "resolution": {
+                "type": "string",
+                "enum": [
+                  "invoiced",
+                  "credited",
+                  "usage_corrected",
+                  "written_off",
+                  "not_an_issue"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "resolution",
+              "reason"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "confidence",
+          "severity",
+          "customer",
+          "period",
+          "title",
+          "expected",
+          "actual",
+          "measure",
+          "impact",
+          "evidence",
+          "detectedAt",
+          "status"
+        ]
+      }
+    },
+    "noLongerDetected": {
+      "default": [],
+      "maxItems": 50000,
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "newSincePrevious": {
+      "default": [],
+      "maxItems": 50000,
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reopened": {
+      "maxItems": 50000,
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "warnings": {
+      "maxItems": 1000,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    },
+    "notChecked": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    },
+    "partlyChecked": {
+      "maxItems": 100000,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "notLookedAt": {
+      "maxItems": 100000,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "findings": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^disc_[0-9a-f]{16}$"
+            }
+          }
+        },
+        "required": [
+          "customer",
+          "findings"
+        ]
+      }
+    },
+    "lookedAtAgain": {
+      "maxItems": 200000,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^disc_[0-9a-f]{16}$"
+      }
+    },
+    "compared": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "unit": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "close": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "closesAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "graceSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 315360000
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "period_open",
+            "grace",
+            "closed"
+          ]
+        },
+        "fixable": {
+          "maxItems": 50000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^disc_[0-9a-f]{16}$"
+              },
+              "customer": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "resend",
+                  "cancel"
+                ]
+              },
+              "deadline": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "confidence": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "potential"
+                ]
+              },
+              "amountMinor": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cause": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "id",
+              "customer",
+              "action",
+              "deadline",
+              "confidence",
+              "amountMinor"
+            ]
+          }
+        },
+        "fixableUnderMinor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fixableOverMinor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "notYetSent": {
+          "type": "object",
+          "properties": {
+            "events": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "amountMinor": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "events",
+            "amountMinor"
+          ]
+        },
+        "delivery": {
+          "type": "object",
+          "properties": {
+            "events": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "p50Seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "p95Seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "slowest": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "customer": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "customer",
+                  "seconds"
+                ]
+              }
+            },
+            "afterClose": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "events",
+            "p50Seconds",
+            "p95Seconds",
+            "maxSeconds",
+            "slowest",
+            "afterClose"
+          ]
+        },
+        "notes": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "required": [
+        "closesAt",
+        "graceSeconds",
+        "state",
+        "fixable",
+        "fixableUnderMinor",
+        "fixableOverMinor",
+        "notYetSent",
+        "notes"
+      ]
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "enum": [
+                  "sent",
+                  "counted",
+                  "invoiced",
+                  "close"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "checked",
+                  "partial",
+                  "not_checked"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "state",
+              "detail"
+            ]
+          }
+        },
+        "checked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "partial": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "of": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "checks",
+        "checked",
+        "partial",
+        "of"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "generatedAt",
+    "period",
+    "plan",
+    "currency",
+    "minorUnitDigits",
+    "sources",
+    "summary",
+    "customers",
+    "discrepancies",
+    "warnings",
+    "notChecked"
+  ]
+}

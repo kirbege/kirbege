@@ -48,7 +48,7 @@ These are applied in arrival order (`receivedAt`, which defaults to `timestamp`)
 | Reject when the timestamp is more than `maxFutureSkewMinutes` ahead of arrival | 5 min | Stripe |
 | Reject non-numeric quantities; subtract negatives if `allowNegative`, else reject; reject fractions if `integerOnly` | `stripe`, `metronome`: negatives subtracted | Stripe: verified in test mode. Metronome: verified in a sandbox (a sum metric) |
 | Billing period is `[start, end)` | — | — |
-| Events arriving after `end + lateArrivalGraceSeconds` are `late` and not billed | 0s; `stripe`: 1h | Stripe's documented finalization grace period (1 hour by default, up to 72); set it to your account's |
+| Events arriving after `end + lateArrivalGraceSeconds` are `late` and not billed | 0s; `stripe` and `openmeter`: 1h; `orb`: 12h; `metronome`: 24h | Stripe's documented finalization grace period (1 hour by default, up to 72); set it to your account's |
 | `batchAtomic`: one invalid event (bad timestamp, too old, too far ahead, identifier too long) refuses every event with the same `batch` label | off | Metronome: 400 for the whole request |
 | `maxIdLength`: reject identifiers longer than this | none; `stripe`: 100 | Stripe: 100 characters (documented); Metronome: 128 |
 | `eventTimeWindow: hour` or `day`: the meter keeps one event per customer in each UTC hour or day, the last to arrive, and adds those up. `sum` meters only | unset (every event counts) | Stripe meter `event_time_window`: measured in test mode ([stripe-verification.md](stripe-verification.md)). `import --from stripe` writes it and `drift` checks it |
@@ -211,6 +211,6 @@ Money math uses an isolated `decimal.js` instance and never uses floats. Every i
 
 ## Not yet supported
 
-- **Mid-cycle plan changes on Stripe (upgrade/downgrade proration).** Deliberately deferred: proration and metered-usage behavior on price changes is platform-specific, so it will be modeled after verifying against a Stripe sandbox instead of guessing. Metronome rate changes are supported (`priceChanges`).
-- **Prepaid commitments** are not checked against a balance (a true-up to a plan's minimum is recognised). Prepaid credit balances are: `assure --credits` (see [Revenue assurance](revenue-assurance.md#several-meters-price-changes-and-discounts)).
-- **Carrying tiers across meters or price periods:** each part is priced on its own.
+- **Mid-cycle plan changes in scenario files.** `kirbege run` prices a scenario with one plan. Price changes are reconciled by `assure` (`priceChanges`, Stripe and Metronome), measured in a Stripe sandbox: each event is billed at the price in force at its timestamp, several changes in one period included, and tiers start again after a change ([stripe-verification.md](stripe-verification.md#billing-window-edges-2026-12-14)).
+- **Prepaid credit and commitments from a provider, in scenario files.** A scenario takes a credit balance per customer (`credits`). `assure` checks invoices against balances you give (`--credits`) or that it reads from Stripe credit grants and Metronome contracts (see [Revenue assurance](revenue-assurance.md#several-meters-price-changes-and-discounts)).
+- **Carrying tiers across meters or price periods:** each part is priced on its own, which is what Stripe does across a price change (measured 2026-12-14).

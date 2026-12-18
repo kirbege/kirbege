@@ -45,8 +45,10 @@ export function registerAuthRoutes(h: HubContext): void {
     if (!email) return login(c, { error: 'Enter a valid email address.', next, email: typed.trim() }, 400);
     const ip = clientAddress(c, Boolean(cfg.trustProxy));
     const t = now();
-    // Same answer whether or not the address exists or was throttled: no account enumeration.
-    if (await perEmail.allow(email, t) && await perEmailDay.allow(email, t) && await perIp.allow(ip, t)) {
+    // Same answer whether or not the address exists or was throttled: no account enumeration. The client's own limit
+    // first: a limiter counts each request it lets through, so a client already over its limit must not go on using up
+    // the links of whichever address it names (and lock its owner out of signing in by email for the day).
+    if (await perIp.allow(ip, t) && await perEmail.allow(email, t) && await perEmailDay.allow(email, t)) {
       const secret = await createLoginToken(db, email, now());
       await cfg.mailer.send({
         to: email,
@@ -74,6 +76,9 @@ export function registerAuthRoutes(h: HubContext): void {
     const deviceHash = deviceHashOf(h, c);
     const result = /^kbl_[0-9A-Za-z]{43}$/.test(token) ? await redeemLoginToken(db, token, now(), { currentSession: c.get('session'), deviceHash, userAgent: userAgentOf(c) }) : null;
     if (!result) return login(c, { error: 'That link has expired or was already used. Ask for a new one.' }, 400);
+    // A confirmation link opened where its session is not: nothing happens and the link still works where it was
+    // asked for. It never signs anyone in; that is what a sign-in link is for.
+    if (result.kind === 'other_browser') return login(c, { error: 'That link confirms a session in the browser it was asked for from. Open it there. To sign in here, ask for a sign-in link below.' }, 400);
     if (result.kind === 'confirmed') {
       // A confirmation link opened in the browser it was sent from: this session is confirmed, nothing else changes.
       await securityEvent(db, result.userId, 'confirmed', { method: 'email' }, now());

@@ -1,0 +1,13 @@
+# The same month with no send log: only your export and the provider's count are compared.
+# `kirbege assure -c totals-only.yml`. Every count above your records is potential here: nothing shows which event it was.
+version: 1
+meter: { eventName: tokens, profile: stripe, unit: tokens }
+plans:
+  ai:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.00001" }   # 10 USD per million tokens
+assure:
+  ledger: ledger.csv
+  period: 2026-03
+  usage: { file: provider-usage.csv }    # or: stripe / metronome (read-only)
+  invoices: { file: invoices.json }      # or: stripe / metronome

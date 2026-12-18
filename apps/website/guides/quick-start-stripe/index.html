@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -45,7 +46,7 @@
       <ul>
         <li><strong>Node.js 22 or later.</strong></li>
         <li><strong>Your usage records</strong> for last month: one row per usage event with the customer, the quantity and when it happened. Ideally also the identifier your app sends to Stripe with each meter event. <a href="/guides/export-your-usage/">How to export it</a>.</li>
-        <li><strong>A restricted Stripe key</strong> (Developers → API keys → Create restricted key) with <b>Read</b> on <em>Billing Meters</em>, <em>Invoices</em>, <em>Prices</em> and <em>Customers</em>, and nothing else. It starts with <code>rk_live_</code>. Kirbege refuses full secret keys for live data, and only ever reads.</li>
+        <li><strong>A restricted Stripe key</strong> (Developers → API keys → Create restricted key) with <b>Read</b> on <em>Billing Meters</em>, <em>Invoices</em>, <em>Prices</em>, <em>Customers</em> and <em>Subscriptions</em> (to tell a free trial from a loss). It starts with <code>rk_live_</code>. If you like, add <b>Read</b> on <em>Balance transaction sources</em>, so refunds made without a credit note are named. Kirbege refuses full secret keys for live data, and only ever reads. If you grant prepaid credit in Stripe, add <b>Read</b> on billing credits (credit grants) so the credit on invoices is compared with the grants; without it the report says credit was not compared, and the rest runs.</li>
       </ul>
 
       <h2 id="scan">Before you start: a five-minute scan</h2>
@@ -61,12 +62,12 @@ Counted by Stripe but not billed, confirmed:
 
   [confirmed] cus_a · 2026-01-01 to 2026-02-01
     counted 1300, billed 1250 · 10.00 USD · in_a</pre>
-      <p>A gap is <b>confirmed</b> only when the line's period starts and ends on whole minutes, because Stripe's meter totals can only be read by the minute. Otherwise it is potential. The scan can't see usage your app never sent, or that Stripe refused; the steps below check that too.</p>
+      <p>A gap is <b>confirmed</b> only when the line's period starts and ends on whole minutes, because Stripe's meter totals can only be read by the minute, and nothing else on the invoice could change what it is worth. A discount or billing credit on the invoice, a line that charges nothing when the key cannot read the subscription, a volume price, or a one-off charge made since for the same amount keeps it potential. A line that bills more than its meter now counts is never confirmed. The scan can't see usage your app never sent, or that Stripe refused; the steps below check that too.</p>
       <p>Trying it in test mode with a test clock? Stripe leaves test-clock invoices out of its invoice list, so pass the clock: <code>npx kirbege scan --test-clock clock_...</code> scans that clock's customers at the clock's time.</p>
 
       <h2 id="init">1. Create the config</h2>
 <pre class="code"><span class="c">$ npx kirbege init</span>
-Billing provider (stripe, metronome, lago, orb)? [stripe]
+Billing provider (stripe, metronome, lago, orb, openmeter, polar, chargebee, threescale)? [stripe]
 Your usage export (CSV or JSON Lines)? [usage.csv]
 What do you meter (tokens, API requests, GPU-hours...)? [units] <b>tokens</b>
 How does your export name customers: provider (cus_...), map:&lt;file.csv&gt;, or stripe-metadata:&lt;key&gt;? [provider]</pre>
@@ -85,7 +86,8 @@ $ npx kirbege import --from stripe --plan standard=price_1Qx... --allow-live-rea
 No drift: the Stripe catalog matches the config.</pre>
 
       <h2 id="export">3. Check your usage export</h2>
-      <p>Put last month's export where the config points (<code>usage.csv</code>) and check it:</p>
+      <p><strong>No export yet?</strong> For a first run, one total per customer is enough. Name your usage table’s columns in <code>kirbege.yml</code> (<code>ledgerColumns: { customer: account_id, quantity: tokens, timestamp: created_at, id: event_id }</code>) and <code>npx kirbege ledger export --table usage_events --totals</code> sums the month in Postgres, BigQuery or Snowflake, read-only, and writes the file: one line per customer, and the rows stay in your database. <a href="/guides/export-your-usage/#export">Export your usage</a> has the details.</p>
+      <p>With an export of rows, put last month's where the config points (<code>usage.csv</code>) and check it:</p>
 <pre class="code"><span class="c">$ npx kirbege ledger check</span>
 usage.csv: 48210 rows (CSV), 48102 billable, 312 customers, 9120443 units
 Columns: customer ← customer, quantity ← tokens, timestamp ← created_at, id ← request_id
@@ -108,7 +110,7 @@ Causes, largest first:
      → ...</pre>
       <p>Each finding has a <b>How to recover</b> line: send the usage again before a deadline, bill it by hand, or credit the customer. <a href="/guides/how-discrepancies-work/">How discrepancies work</a> explains confirmed, potential and investigate, and how amounts are calculated.</p>
       <p>The report ends with its <b>chain coverage</b>: which of the four links it checked (recorded → sent, sent → counted, counted → invoiced, and the invoice close), and what would check the rest.</p>
-      <p>The command exits 1 when there are confirmed findings (<code>failOn: confirmed</code> in the config), which is what a scheduled job needs.</p>
+      <p>The command exits 1 when there are confirmed findings (<code>failOn: confirmed</code>, which <code>init</code> writes), which is what a scheduled job needs: it fails on missing usage your data proves, which can be found before the invoice closes. Over-billing read from Stripe is never confirmed, so set <code>failOn: potential</code> to hear of it too.</p>
 
       <h2 id="next">5. Next</h2>
       <ul>
@@ -133,8 +135,9 @@ Causes, largest first:
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

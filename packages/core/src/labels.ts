@@ -2,9 +2,10 @@
  * Wording and formatting shared by the engine, the CLI and the hub: one copy, so a provider's name, an
  * evidence label or an amount reads the same everywhere.
  */
+import { PROVIDER_LABELS } from './provider-registry.js';
 
 /** Billing providers by their profile name. */
-export const PROVIDER_NAMES: Readonly<Record<string, string>> = { stripe: 'Stripe', metronome: 'Metronome', lago: 'Lago', orb: 'Orb', openmeter: 'OpenMeter', polar: 'Polar', chargebee: 'Chargebee', threescale: '3scale' };
+export const PROVIDER_NAMES: Readonly<Record<string, string>> = PROVIDER_LABELS;
 
 /** A provider's name, or the fallback (lowercase "the provider" by default) for none or an unknown one. */
 export const providerName = (p?: string | null, fallback = 'the provider'): string => PROVIDER_NAMES[p ?? ''] ?? fallback;
@@ -13,7 +14,7 @@ export const providerName = (p?: string | null, fallback = 'the provider'): stri
 export const EVIDENCE_LABELS: Readonly<Record<string, string>> = {
   ledger: 'Your usage records', usage: 'Your usage records', submitted: 'Sent to the provider', landed: 'Received by the provider',
   provider_total: "The provider's usage total", provider_rejected: 'Rejected by the provider', model: "Kirbege's model of the provider's rules",
-  invoice: 'Invoice', charge: 'Charge', still_wrong: 'Still wrong after a correction', unknown: 'Other',
+  invoice: 'Invoice', charge: 'Charge', charge_since: 'Charged since', credit_note: 'Credit note', still_wrong: 'Still wrong after a correction', not_known: 'Not known', unknown: 'Other',
 };
 
 export const evidenceLabel = (k: string): string => EVIDENCE_LABELS[k] ?? k;

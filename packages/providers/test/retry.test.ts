@@ -94,7 +94,7 @@ describe('time limits of the other clients', () => {
       expect(err).toBeInstanceOf(HttpTimeoutError);
       expect((err as Error).message).toMatch(/^Lago GET \/subscriptions (did not answer|started to answer but did not finish) within 0 s\.$/);
       const metronome = new MetronomeClient('metronome-token-123', { allowLiveRead: true, fetch, timeoutMs: 40 });
-      const merr = await metronome.request('POST', '/v1/usage', { body: {} }).catch((e: Error) => e);
+      const merr = await metronome.postQuery('/v1/usage', {}).catch((e: Error) => e);
       expect(merr).toBeInstanceOf(HttpTimeoutError);
       expect((merr as Error).message).not.toContain('metronome-token-123');
     }
@@ -109,7 +109,7 @@ describe('time limits of the other clients', () => {
     const waits: number[] = [];
     const busy = new MetronomeClient('t', { allowLiveRead: true, deadlineMs: 45_000, fetch: async () => ({ status: 429, headers: { get: () => '30' }, text: async () => '{"message":"slow down"}' }),
       retry: { now: () => t, sleep: async (ms) => { waits.push(ms); t += ms; } } });
-    await expect(busy.request('GET', '/v1/customers')).rejects.toMatchObject({ status: 429 });
+    await expect(busy.get('/v1/customers')).rejects.toMatchObject({ status: 429 });
     expect(waits).toEqual([30_000]);
   });
 

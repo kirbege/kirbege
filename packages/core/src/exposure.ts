@@ -16,7 +16,8 @@
  * but carry no money here. Revenue at risk is always the pair (confirmed, potential), never one sum.
  *
  * Outcomes (settled findings), the measures revenue-assurance teams report: what was prevented (fixed in the
- * provider before the invoice), billed after the invoice, credited back, and written off. Recovered and credited
+ * provider before the invoice), billed after the invoice, credited back, and written off. Over-billing stopped before
+ * the invoice is counted apart: it brings in no revenue, so it is never part of recovered. Recovered and credited
  * amounts are what someone recorded as actually recovered; written-off money counts confirmed findings only, so a
  * potential finding never becomes confirmed leakage by being written off.
  *
@@ -58,8 +59,10 @@ export interface PathTotals extends Money {
 
 export interface Outcome { minor: number; count: number }
 export interface Outcomes {
-  /** Resolved as usage corrected: fixed in the provider before the invoice, so no customer was billed wrong. */
+  /** Usage not billed, resolved as usage corrected: fixed in the provider before the invoice, so it was billed. */
   prevented: Outcome;
+  /** Over-billing, resolved as usage corrected: stopped before the invoice. Not revenue, so never in recovered. */
+  overPrevented: Outcome;
   /** Resolved as invoiced: billed by hand after the invoice (invoice item, one-off charge). */
   billedAfter: Outcome;
   /** Resolved as credited: over-billing returned to the customer. */
@@ -142,21 +145,26 @@ export function exposureOf(findings: readonly ExposureFinding[], opts: { currenc
   const cats = new Map<string, { confirmed: Money; potential: Money }>();
   const provs = new Map<string, { confirmed: Money; potential: Money }>();
   let investigateCount = 0, recoveredMinor = 0, refundedMinor = 0, unevidencedMinor = 0, openCount = 0;
-  const outcomes: Outcomes = { prevented: none(), billedAfter: none(), credited: none(), writtenOff: none(), falsePositive: 0, ignored: 0 };
+  const outcomes: Outcomes = { prevented: none(), overPrevented: none(), billedAfter: none(), credited: none(), writtenOff: none(), falsePositive: 0, ignored: 0 };
   for (const f of byId.values()) {
     if (!isOpenStatus(f.status)) {
       // Billed after all and credited count only with the document that shows them; corrected usage needs none.
       const needsDoc = f.resolution === 'invoiced' || f.resolution === 'credited';
       const amount = f.recoveredMinor && f.recoveredMinor > 0 ? f.recoveredMinor : 0;
-      const back = needsDoc && !f.recoveredRef ? 0 : amount;
+      const over = f.amountMinor !== null && f.amountMinor < 0;
+      const under = f.amountMinor !== null && f.amountMinor > 0;
+      // A credit does not settle usage nobody billed, nor an invoice over-billing: the finding was settled as the other.
+      // One with no amount is not known to be either, and what was recorded for it counts as it was settled.
+      const wrongWay = (f.resolution === 'credited' && under) || (f.resolution === 'invoiced' && over);
+      const back = (needsDoc && !f.recoveredRef) || wrongWay ? 0 : amount;
       if (needsDoc && !f.recoveredRef) unevidencedMinor = addMinor(unevidencedMinor, amount);
       if (back) {
-        if (f.resolution && RECOVERED.has(f.resolution)) recoveredMinor = addMinor(recoveredMinor, back);
+        if (f.resolution && RECOVERED.has(f.resolution) && !over) recoveredMinor = addMinor(recoveredMinor, back);
         else if (f.resolution === 'credited') refundedMinor = addMinor(refundedMinor, back);
       }
       if (f.status === 'ignored') outcomes.ignored++;
       else if (f.status === 'resolved') {
-        const o = f.resolution === 'usage_corrected' ? outcomes.prevented : f.resolution === 'invoiced' ? outcomes.billedAfter : f.resolution === 'credited' ? outcomes.credited : f.resolution === 'written_off' ? outcomes.writtenOff : null;
+        const o = f.resolution === 'usage_corrected' ? (over ? outcomes.overPrevented : outcomes.prevented) : f.resolution === 'invoiced' ? outcomes.billedAfter : f.resolution === 'credited' ? outcomes.credited : f.resolution === 'written_off' ? outcomes.writtenOff : null;
         if (f.resolution === 'not_an_issue') outcomes.falsePositive++;
         if (o) {
           o.count++;

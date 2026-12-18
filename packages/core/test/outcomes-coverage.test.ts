@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  coverageOf, coverageSummary, exposureFromReport, exposureOf, formatAssurance, formatAssuranceMarkdown, parseLedger, parseTestFile, reconcileRevenue, submittedFromRecording,
-  type AssuranceInput, type ExposureFinding, type NormalizedInvoice, type RecordedEvent,
-} from '../src/index.js';
+import { coverageOf, coverageSummary, exposureFromReport, exposureOf, formatAssurance, formatAssuranceMarkdown, parseLedger, parseTestFile, submittedFromRecording, type AssuranceInput, type ExposureFinding, type NormalizedInvoice, type RecordedEvent } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const now = new Date('2026-02-03T00:00:00Z');
@@ -17,6 +15,9 @@ describe('outcomes of settled findings', () => {
     f({ status: 'resolved', resolution: 'usage_corrected', amountMinor: 4_000, recoveredMinor: 4_000 }),
     f({ status: 'resolved', resolution: 'usage_corrected', amountMinor: 1_000, recoveredMinor: 900 }),
     f({ status: 'resolved', resolution: 'invoiced', amountMinor: 2_500, recoveredMinor: 2_500, recoveredRef: 'ii_1' }),
+    // Over-billing cancelled before the invoice: nobody was billed for it, and it is no revenue.
+    f({ status: 'resolved', resolution: 'usage_corrected', amountMinor: -5_000, recoveredMinor: 5_000 }),
+    f({ status: 'resolved', resolution: 'invoiced', amountMinor: -60, recoveredMinor: 60, recoveredRef: 'in_9' }),
     f({ status: 'resolved', resolution: 'credited', amountMinor: -700, recoveredMinor: 700, recoveredRef: 'cn_1' }),
     f({ status: 'resolved', resolution: 'written_off', amountMinor: 300 }),
     // A potential finding written off is never counted as confirmed money.
@@ -29,7 +30,8 @@ describe('outcomes of settled findings', () => {
   it('reports prevented, billed after, credited and written off separately, in exact minor units', () => {
     expect(e.outcomes).toEqual({
       prevented: { minor: 4_900, count: 2 },
-      billedAfter: { minor: 2_500, count: 1 },
+      overPrevented: { minor: 5_000, count: 1 },
+      billedAfter: { minor: 2_500, count: 2 },
       credited: { minor: 700, count: 1 },
       writtenOff: { minor: 300, count: 2 },
       falsePositive: 1,
@@ -37,7 +39,7 @@ describe('outcomes of settled findings', () => {
     });
   });
 
-  it('keeps the existing totals: recovered is prevented plus billed after', () => {
+  it('recovered is prevented plus billed after, and never over-billing that was stopped', () => {
     expect(e.recoveredMinor).toBe(4_900 + 2_500);
     expect(e.refundedMinor).toBe(700);
     expect(e.openCount).toBe(1);

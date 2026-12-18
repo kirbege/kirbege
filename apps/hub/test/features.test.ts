@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { reconcileRevenue } from '../../../packages/core/test/known.js';
 import { compareUsage } from '../src/anomalies.js';
 import { BASE, startHub } from './helpers.js';
 import { causeTitle } from '../src/views/parts.js';
@@ -76,7 +77,7 @@ describe('unusual usage', () => {
     const b = await new hub.Browser().signIn('ops@usage.test');
     const org = await b.setUp('Usage Co');
     // December: everyone used a lot. January (the example): cus_cove's usage is gone from the ledger.
-    const { reconcileRevenue, parseLedger } = await import('../../../packages/core/src/index.js');
+    const { parseLedger } = await import('../../../packages/core/src/index.js');
     const upload = async (period: { start: string; end: string }, csv: string) => {
       const r = reconcileRevenue({ period, aggregation: 'sum', detectedAt: new Date().toISOString(), plan: { name: 'p', model: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '0.01' } } }, usage: parseLedger(csv, 'l') });
       return hub.app.request('http://hub.test/api/v1/reports', { method: 'POST', headers: { Authorization: `Bearer ${org.token}` }, body: JSON.stringify(r) });
@@ -122,7 +123,7 @@ describe('unusual usage against the usual, reviewed by a person', () => {
   it('uses the project\'s thresholds, and a member reviews each flag once, with a reason, in the audit log', async () => {
     const b = await new hub.Browser().signIn('ops@review.test');
     const org = await b.setUp('Review Co');
-    const { reconcileRevenue, parseLedger } = await import('../../../packages/core/src/index.js');
+    const { parseLedger } = await import('../../../packages/core/src/index.js');
     const upload = async (period: { start: string; end: string }, csv: string) => {
       const r = reconcileRevenue({ period, aggregation: 'sum', detectedAt: new Date().toISOString(), plan: { name: 'p', model: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '0.01' } } }, usage: parseLedger(csv, 'l') });
       return (await (await hub.app.request('http://hub.test/api/v1/reports', { method: 'POST', headers: { Authorization: `Bearer ${org.token}` }, body: JSON.stringify(r) })).json()) as { unusualUsage: number };
@@ -274,8 +275,8 @@ describe('fixes that did not take', () => {
     hub.mailer.sent.length = 0;
     // The next run: the example's provider usage still lacks evt_3's 500 units.
     const second = await hub.assure(org.token);
-    expect(second.err).toMatch(/1 reopened: marked fixed but still not billed/);
-    expect(second.out).toMatch(/Marked fixed, but still not billed \(1\):\n {2}cus_acme · 100\.00 USD · Marked resolved \(usage corrected\), but the provider still counts 1300 API requests against 1800/);
+    expect(second.err).toMatch(/1 reopened: marked fixed, but the bill is still wrong/);
+    expect(second.out).toMatch(/Marked fixed, but the bill is still wrong \(1\):\n {2}cus_acme · 100\.00 USD not billed · Marked resolved \(usage corrected\), but the provider still counts 1300 API requests against 1800/);
     const all = (await (await hub.api(org.token, '/api/v1/discrepancies?limit=100')).json()) as { data: { id: string; status: string; note: string; resolution: string | null }[] };
     const after = all.data.find((d) => d.id === missing.id)!;
     expect(after).toMatchObject({ status: 'open', resolution: null, note: expect.stringMatching(/has not reached the bill/) });
@@ -286,7 +287,7 @@ describe('fixes that did not take', () => {
     expect(page).not.toMatch(/Set to New[^<]*by /);
     const mail = hub.mailer.sent.find((m) => m.subject.includes('did not take'))!;
     expect(mail.subject).toBe('1 billing fix did not take in Production billing');
-    expect(mail.text).toContain('- cus_acme (100.00 USD): Marked resolved (usage corrected)');
+    expect(mail.text).toContain('- cus_acme (100.00 USD not billed): Marked resolved (usage corrected)');
     // Reopened, it is an ordinary open finding: a third run does not reopen or alert again.
     hub.mailer.sent.length = 0;
     expect((await hub.assure(org.token)).err).not.toMatch(/reopened/);
@@ -313,20 +314,59 @@ describe('charges to bill', () => {
     await b.post(`${org.base}/discrepancies/${acme}/status`, { status: 'resolved', resolution: 'invoiced', reference: 'ii_1QxAcme' });
     expect((await b.get(`${org.base}/charges.csv`)).text).not.toContain(acme);
   });
+
+  it('a credit is left out, and the customer named, while credit notes already issued to them are undecided', async () => {
+    const b = await new hub.Browser().signIn('credited@charges.test');
+    const org = await b.setUp('Credited Co');
+    await hub.assure(org.token);
+    const bolt = async () => (await b.get(`${org.base}/charges.csv?preamble=0`)).text.includes(',cus_bolt,');
+    expect(await bolt()).toBe(true);
+    // Their invoice was credited after it was issued: the finding assure makes of it (apart from the over-billing).
+    const cols = (await hub.db.tenant(org.orgId, (tx) => tx.query<{ column_name: string }>("select column_name from information_schema.columns where table_name = 'discrepancies' and is_generated = 'NEVER'"))).map((c) => c.column_name);
+    const same = cols.filter((c) => !['id', 'cause', 'confidence', 'customer', 'recovery_action'].includes(c)).join(', ');
+    await hub.db.tenant(org.orgId, (tx) => tx.query(`insert into discrepancies (id, cause, confidence, customer, recovery_action, ${same}) select 'disc_' || left(md5('credit' || id), 16), 'credit_note', 'investigate', customer, 'investigate', ${same} from discrepancies where customer in ('cus_bolt', 'cus_cove')`));
+    // Before: the file asked for a second credit of 120.00.
+    expect(await bolt()).toBe(false);
+    const full = (await b.get(`${org.base}/charges.csv`)).text;
+    expect(full).toContain('Credits left out for 1 customer (cus_bolt): credit notes were already issued on their invoices');
+    expect(full).toContain(',cus_cove,,,charge,200.00,USD'); // usage not billed is not what a credit note gave back
+    // Decided (they were for something else): the credit is listed again.
+    await hub.db.tenant(org.orgId, (tx) => tx.query("update discrepancies set status = 'resolved', resolution = 'not_an_issue' where cause = 'credit_note' and customer = 'cus_bolt'"));
+    expect(await bolt()).toBe(true);
+  });
 });
 
 describe('before the invoice closes', () => {
+  it('the alert names what was not billed and what was billed too much, each apart', async () => {
+    const { alertClosing } = await import('../src/alerts.js');
+    let lines: string[] = [];
+    const told = async (...amounts: [number, string][]) => {
+      let text = '';
+      await alertClosing({ send: async (_org: string, m: { text: string }) => { text = m.text; } } as never, { orgId: 'o', projectName: 'P', url: 'u', currency: 'usd', digits: 2 }, {
+        duplicate: false, closing: { closesAt: '2026-03-01T01:00:00Z', provider: 'stripe', fixable: amounts.map(([amountMinor, confidence], i) => ({ id: `d${i}`, customer: 'c', action: amountMinor < 0 ? 'cancel' : 'resend', deadline: '2026-03-01T01:00:00Z', confidence, amountMinor })) },
+      } as never);
+      lines = text.split('\n').filter((l) => l.startsWith('- '));
+      return /normal way(.*?); after it/.exec(text)![1];
+    };
+    expect(await told([5000, 'confirmed'], [-1200, 'confirmed'], [-900, 'potential'])).toBe(' (50.00 USD not billed and 12.00 USD over-billed, confirmed)');
+    expect(await told([-1200, 'confirmed'])).toBe(' (12.00 USD over-billed, confirmed)');
+    expect(await told([-900, 'potential'])).toBe('');
+    // Less than a cent: no amount, and above all none that reads as over-billing (2026-12-16 review).
+    expect(await told([0, 'confirmed'])).toBe('');
+    expect(lines).toEqual(['- by 2026-03-01 01:00 UTC: c, send the usage']);
+  });
+
   it('alerts once per finding that can still be fixed the normal way, and shows it on the overview and the run', async () => {
-    const { closeWindow, parseLedger, reconcileRevenue } = await import('@kirbege/core');
+    const { closeWindow, parseLedger } = await import('@kirbege/core');
     const at = '2026-03-01T00:20:00Z';
     const closing = await startHub({ now: () => new Date(at) });
     const rules = { provider: 'stripe', maxEventAgeDays: 35, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600 };
     const sent = (id: string, timestamp: string) => ({ id, customer: 'acme', quantity: '100', timestamp, receivedAt: timestamp.replace(':00Z', ':03Z'), status: 'counted' as const, message: 'counted' });
-    const report = (ledger: string) => {
+    const report = (ledger: string, generatedAt = at) => {
       const submitted = [sent('e1', '2026-02-10T10:00:00Z')];
       const r = reconcileRevenue({
         period: { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' }, plan: { name: 'p', model: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '0.10' } } },
-        aggregation: 'sum', usage: parseLedger(`id,customer,quantity,timestamp\n${ledger}`, 'ledger.csv'), submitted, submittedSource: 'send.jsonl', providerTotals: { acme: '100' }, providerSource: 'stripe', detectedAt: at, rules,
+        aggregation: 'sum', usage: parseLedger(`id,customer,quantity,timestamp\n${ledger}`, 'ledger.csv'), submitted, submittedSource: 'send.jsonl', providerTotals: { acme: '100' }, providerSource: 'stripe', detectedAt: generatedAt, rules,
       });
       r.close = closeWindow(r, { rules, submitted, now: new Date(at) });
       return JSON.stringify(r);
@@ -354,10 +394,16 @@ describe('before the invoice closes', () => {
     expect(again).toHaveLength(1);
     expect(again[0]!.subject).toContain('1 billing issue');
     expect(again[0]!.text).toContain('(20.00 USD)');
+    // A report made before those, uploaded after them: what it lists may be fixed since, and nothing is alerted (2026-12-16 review).
+    closing.mailer.sent.length = 0;
+    const late = report('e1,acme,100,2026-02-10T10:00:00Z\ne4,acme,300,2026-02-13T10:00:00Z\n', '2026-03-01T00:10:00Z');
+    expect(JSON.parse(late).close.fixable).toHaveLength(1);
+    expect((await upload(late)).status).toBe(201);
+    expect(closing.mailer.sent.filter((m) => m.subject.startsWith('Fix before'))).toEqual([]);
   });
 
   it('says whether the billed units are the provider\'s own or a prediction from what was sent', async () => {
-    const { closeWindow, coverageOf, parseLedger, reconcileRevenue } = await import('@kirbege/core');
+    const { closeWindow, coverageOf, parseLedger } = await import('@kirbege/core');
     const at = '2026-03-01T00:20:00Z';
     const hub = await startHub({ now: () => new Date(at) });
     const rules = { provider: 'stripe', maxEventAgeDays: 35, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600 };
@@ -393,7 +439,7 @@ describe('before the invoice closes', () => {
 });
 
 describe('a cause\'s title', () => {
-  const row = (cause: string) => ({ group_id: 'grp_1', cause, findings: 24, customers: 3, confirmed: 0, potential: 2675, investigate: 0, one_customer: null, dimension_values: 1 });
+  const row = (cause: string) => ({ group_id: 'grp_1', cause, findings: 24, customers: 3, confirmed: 0, potential: 2675, investigate: 0, confirmed_under: 0, confirmed_over: 0, potential_under: 2675, potential_over: 0, one_customer: null, dimension_values: 1 });
   it('counts events for a cause that has one issue per event, late usage included', () => {
     expect(causeTitle(row('late_not_invoiced'))).toBe('24 events reached the provider after the invoice was finalized: counted, but not billed across 3 customers');
     expect(causeTitle(row('never_sent'))).toMatch(/^24 /);

@@ -89,7 +89,7 @@ describe('customer mapping', () => {
     writeFileSync(config, readFileSync(join(EX, 'billing.yml'), 'utf8').replace('usage:\n      type: graduated', 'stripe: { price: price_usage }\n    usage:\n      type: graduated'));
     const methods: string[] = [];
     const catalog = fakeCatalog([metered()]).fetch;
-    const counted: Record<string, number> = { cus_acme: 1300, cus_bolt: 2200, cus_cove: 0 };
+    const counted: Record<string, number> = { cus_acme: 1300, cus_bolt: 2200, cus_cove: 1200 };
     const fetch: FetchLike = async (url, init) => {
       methods.push(init.method);
       const u = new URL(url);
@@ -106,13 +106,13 @@ describe('customer mapping', () => {
       return catalog(url, init);
     };
     const r = await cli(['assure', '-c', config, '--ledger', appLedger, '--period', '2026-01', '--recording', join(EX, 'recording.jsonl'),
-      '--stripe-usage', '--stripe-customer-metadata', 'app_account', '--json'], { env: { STRIPE_SECRET_KEY: KEY }, fetch });
+      '--usage-from', 'stripe', '--stripe-customer-metadata', 'app_account', '--json'], { env: { STRIPE_SECRET_KEY: KEY }, fetch });
     expect(r.err).toBe('');
     const report = JSON.parse(r.out) as AssuranceReport;
     expect(report.discrepancies.map((d) => [d.customer, d.category, d.confidence])).toEqual([
-      ['acct_acme', 'missing_usage', 'confirmed'],
+      ['acct_acme', 'missing_usage', 'potential'], // no invoices were read
       ['acct_bolt', 'duplicate_usage', 'potential'],
-      ['acct_cove', 'delayed_usage', 'confirmed'],
+      ['acct_cove', 'delayed_usage', 'potential'],
       ['acct_dune', 'unmapped_customer', 'investigate'],
     ]);
     expect(report.discrepancies[3]!.title).toContain('no Stripe customer in Stripe customer metadata "app_account"');
@@ -126,7 +126,7 @@ describe('kirbege ledger check', () => {
     const r = await cli(['ledger', 'check', '-c', CONFIG]);
     expect(r.code).toBe(0);
     expect(r.out).toContain('Columns: customer ← customer, quantity ← quantity, timestamp ← timestamp, id ← id, billable ← billable');
-    expect(r.out).toContain('Matched to the recording: 83% of ledger IDs were sent');
+    expect(r.out).toContain('Matched to the recording: 86% of ledger IDs were sent');
     expect(r.out).toContain('✓ Ready');
   });
 
@@ -158,7 +158,11 @@ describe('kirbege init', () => {
       expect(text).toContain('ledger: exports/usage.csv');
       expect(text).toContain('customers: { file: customers.csv }');
       expect(text).toContain('usage: metronome');
+      expect(text).toMatch(/^ {2}failOn: confirmed$/m);
       expect(r.out).toContain('npx kirbege ledger check');
+      // With no export yet, the shortest way to one: totals summed in the database, once the columns are named.
+      expect(r.out).toContain('No export yet? Fill in ledgerColumns in kirbege.yml, then: npx kirbege ledger export --table <table> --totals');
+      expect(text).toContain('# ledgerColumns: { customer: customer_id, quantity: quantity, timestamp: created_at, id: event_id }');
       // The values init leaves for a person are refused by line, so a made-up price never prices a real run.
       const refused = await cli(['assure']);
       expect(refused.code).toBe(2);
@@ -187,6 +191,8 @@ describe('kirbege init', () => {
       expect(orb).toContain('  usage: orb ');
       expect(orb).toContain('    orb: { billableMetric: your_id }');
       expect(orb).toContain('  profile: orb');
+      // Nothing read from Orb is confirmed: a job that fails only on confirmed findings would never fail.
+      expect(orb).toMatch(/^ {2}failOn: potential +# nothing read from Orb is confirmed yet: docs\/providers\.md$/m);
       const chargebee = await cli(['init', '--provider', 'chargebee', '--force']);
       expect(chargebee.out).toContain('set CHARGEBEE_API_KEY and CHARGEBEE_SITE');
       expect(readFileSync('kirbege.yml', 'utf8')).not.toContain('profile:'); // no known event rules for Chargebee

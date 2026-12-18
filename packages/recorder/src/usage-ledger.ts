@@ -1,7 +1,8 @@
 /**
  * The usage ledger, written by your app: one line per billable event, at the moment it happens, before it is sent.
  * With the send log (createSendLog) beside it, `kirbege assure` has your records and what was sent, matched by
- * identifier, with no export query and no customer mapping to maintain.
+ * identifier, with no export query. Record the customer ID you send to the provider; with an ID of your own, give
+ * `assure` a customer map, or it cannot tell that the two are one customer.
  *
  *   const ledger = createUsageLedger({ file: 'logs/ledger-{month}.jsonl' });
  *   const id = randomUUID();                                   // once, when the usage happens
@@ -42,7 +43,7 @@ import { dirname } from 'node:path';
 export interface UsageRecord {
   /** The identifier your app sends to the provider for this event. */
   id: string;
-  /** Your customer ID, or the provider's (match `assure.customers`). */
+  /** The provider's customer ID, as you send it; or your own, with a customer map (`assure.customers`). */
   customer: string;
   /** A number or decimal string. Use a string for anything a float cannot hold exactly. */
   quantity: number | string | bigint;

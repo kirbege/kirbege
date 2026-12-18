@@ -11,6 +11,7 @@
  * - unknown:  not documented and not measured; the model's value is a placeholder, stated as such
  */
 import { METER_PROFILES, type MeterConfig, type MeterProfile } from './meter.js';
+import type { ProviderId } from './provider-registry.js';
 
 export type Basis = 'verified' | 'source' | 'docs' | 'account' | 'unknown';
 export const BASES: readonly Basis[] = ['verified', 'source', 'docs', 'account', 'unknown'];
@@ -31,8 +32,6 @@ export const BASIS_MEANING: Record<Basis, string> = {
   unknown: 'neither documented nor measured; the model\'s value is a placeholder',
 };
 
-export const PROVIDER_IDS = ['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'] as const;
-export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const BEHAVIORS = [
   'dedupeKey', 'identifierScope', 'dedupeWindow', 'maxAge', 'futureSkew', 'batch', 'negatives', 'idLength', 'cancellation', 'invoiceClose', 'lateEvents', 'reads',
@@ -153,7 +152,7 @@ export const PROVIDER_MATRIX: readonly ProviderMatrix[] = [
       cancellation: { value: 'None: a sent event cannot be changed or deleted (DELETE, PUT and PATCH on an event give 404). Correct it with a new event; a negative one subtracts', basis: 'verified', checked: '2026-12-09', doc: 'docs/open-source-verification.md', note: 'Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md). Lago\'s guide says the same for the Postgres event store ("Use a new transaction_id to correct an event"); with the ClickHouse store, an event sent again with the same transaction_id and timestamp replaces the first.', ref: 'https://getlago.com/docs/guide/events/ingesting-usage', model: null },
       invoiceClose: { value: 'Invoices stay in draft for the grace period: a number of days set on the billing entity or the customer (a premium feature)', basis: 'account', checked: '2026-12-09', note: 'The profile uses 0, which is what the Lago run locally had; set lateArrivalGraceSeconds to yours.', ref: 'https://getlago.com/docs/guide/invoicing/invoicing-settings/grace-period', model: 0 },
       lateEvents: { value: 'In neither: accepted (200), but the finalized invoice, past_usage and the open period\'s usage all stay as they were. Closed periods are read from the invoiced fees, which are fixed when the invoice is finalized', basis: 'verified', checked: '2026-12-09', doc: 'docs/open-source-verification.md', note: 'Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md): an event dated inside a monthly period that Lago\'s clock had billed, and another after a subscription was ended. Lago\'s guide adds that a late event for a recurring metric affects the next cycle; only a sum metric was run.', ref: 'getlago/lago-api @ 1833318 (app/queries/past_usage_query.rb, invoices/refresh_draft_service.rb)', model: 'not_counted' },
-      reads: { value: 'Customer usage (past_usage is built from invoiced fees, and the report says so), invoices, and plans (for drift and import); GET only, live needs --allow-live-read', basis: 'verified', checked: '2026-12-03', doc: 'docs/open-source-verification.md', note: `Run against ${LAGO_RUN.split(',')[0]}; readers checked against getlago/lago-api @ 1833318.` },
+      reads: { value: 'Customer usage (past_usage is built from invoiced fees, and the report says so; a period that has ended and has no invoice yet is in neither past_usage nor current_usage, so it is reported as not read, never as 0), invoices, and plans (for drift and import); GET only, live needs --allow-live-read', basis: 'verified', checked: '2026-12-03', doc: 'docs/open-source-verification.md', note: `Run against ${LAGO_RUN.split(',')[0]}; readers checked against getlago/lago-api @ 1833318.` },
     },
   },
   {

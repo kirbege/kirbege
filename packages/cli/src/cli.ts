@@ -1,12 +1,12 @@
-import { spawn } from 'node:child_process';
+import { runChild } from './child.js';
 import { existsSync, writeFileSync } from 'node:fs';
 import { Command, CommanderError, Option } from 'commander';
 import { calculateInvoice, PricingError } from '@kirbege/pricing-engine';
-import { compareBaseline, ConfigError, createBaseline, formatBaselineText, formatInvoice, formatJson, formatJunit, formatMarkdown, formatText, loadBaseline, loadTestFile, resolvePlan, runTestFile, serializeBaseline, STARTER_TEMPLATE, METER_PROFILE_NAMES, PROVIDER_IDS, formatProviderMatrix, type ProviderId, type Baseline, type BaselineComparison } from '@kirbege/core';
+import { compareBaseline, ConfigError, readerTried, createBaseline, formatBaselineText, formatInvoice, formatJson, formatJunit, formatMarkdown, formatText, loadBaseline, loadTestFile, resolvePlan, runTestFile, serializeBaseline, STARTER_TEMPLATE, METER_PROFILE_NAMES, PROVIDER_IDS, formatProviderMatrix, type ProviderId, type Baseline, type BaselineComparison } from '@kirbege/core';
 import { FAULT_PRESET_NAMES, isLoopbackHost, RecorderExposureError, startRecordingServer, type FaultPreset, type Outage } from '@kirbege/recorder';
 import { runAssure, type AssureCliOptions } from './assure.js';
 import { assureCommanderOptions } from './assure-options.js';
-import { GENERIC_PROVIDERS, PROVIDERS, isGenericProvider } from './providers.js';
+import { PROVIDERS, isGenericProvider } from './providers.js';
 import { HubUploadError, } from './hub-client.js';
 import { LedgerExportError } from './ledger-export.js';
 import { registerPricingCommands } from './pricing-commands.js';
@@ -17,12 +17,13 @@ import { registerCheckCommand } from './check-command.js';
 import { registerDrillCommand } from './drill-command.js';
 import { registerCustomersCommand } from './customers-command.js';
 import { registerMigrateCommand } from './migrate-command.js';
+import { registerCostsCommand } from './costs-command.js';
 import { defaultIo, EXIT, VERSION, type Io, } from './io.js';
 
 export { EXIT, VERSION, type Io } from './io.js';
 export { HubUploadError, redactSecrets, type HubFetch } from './hub-client.js';
 import { ProviderApiError, ProviderSafetyError } from '@kirbege/providers';
-import { MetronomeApiError, MetronomeReconcileError, MetronomeSafetyError } from '@kirbege/metronome';
+import { MetronomeReconcileError } from '@kirbege/metronome';
 import { WebhookTargetError, StripeReconcileError, StripeImportError, StripeApiError, StripeSafetyError } from '@kirbege/stripe';
 
 
@@ -34,7 +35,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
   const defaultConfig = existsSync('kirbege.yml') || !existsSync('billing-tests.yml') ? 'kirbege.yml' : 'billing-tests.yml';
   const program = new Command()
     .name('kirbege')
-    .description('Find usage you did not bill, and test your usage reporting before you ship. On Stripe, start with `kirbege scan` (no setup); with your own usage export, `kirbege init`.')
+    .description('Compare the usage you recorded with what your billing provider counted and invoiced: customers billed for too much, and usage never billed. Check a switch of billing providers, and test your usage reporting before you ship. On Stripe, start with `kirbege scan` (no setup); with your own usage export, `kirbege init`; before a switch, `kirbege migrate compare`.')
     .version(VERSION)
     .exitOverride()
     .configureOutput({ writeOut: io.stdout, writeErr: io.stderr });
@@ -77,7 +78,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
     .description('Set up kirbege.yml for revenue assurance, asking a few questions (or give a file name, or --tests, for starter test scenarios)')
     .argument('[file]', 'write starter test scenarios to this file instead')
     .option('--tests', 'write starter test scenarios (billing-tests.yml)')
-    .option('--provider <name>', `stripe, metronome, ${GENERIC_PROVIDERS.join(', ')}`)
+    .option('--provider <name>', PROVIDER_IDS.join(', '))
     .option('--ledger <file>', 'your usage export')
     .option('--unit <name>', 'what you meter: tokens, API requests, GPU-hours...')
     .option('--customers <how>', 'how your usage names customers: provider (their IDs), map:<file.csv>, or stripe-metadata:<key>')
@@ -100,7 +101,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
           io.stdout('  Please answer with one of the choices.\n');
         }
       };
-      const choices = ['stripe', 'metronome', ...GENERIC_PROVIDERS];
+      const choices: string[] = [...PROVIDER_IDS];
       const provider = opts.provider ?? await ask(`Billing provider (${choices.join(', ')})?`, 'stripe', (a) => choices.includes(a));
       if (!choices.includes(provider)) throw new ConfigError(`--provider must be one of ${choices.join(', ')}`);
       const generic = isGenericProvider(provider) ? PROVIDERS[provider] : null;
@@ -126,19 +127,23 @@ plans:
   standard:
     currency: usd
     usage: { type: per_unit, unitPrice: "0.01" }   # PLACEHOLDER: your price
-${planLink}assure:
+${planLink}# No export yet? Name your usage table's columns here, and \`npx kirbege ledger export --table <table> --totals\` sums
+# the period per customer in your database (Postgres, BigQuery or Snowflake, read-only) and writes ${ledger}:
+# ledgerColumns: { customer: customer_id, quantity: quantity, timestamp: created_at, id: event_id }
+assure:
   ledger: ${ledger}
   period: last-month
   usage: ${provider.padEnd(28)} # what ${label} counted (read-only)
   invoices: ${provider}
   allowLiveRead: true                 # consent to read live data, read-only; remove for test mode
-${customersLine}  failOn: confirmed
+${customersLine}  failOn: ${readerTried(provider as ProviderId) === true ? 'confirmed' : `potential                   # nothing read from ${label} is confirmed yet: docs/providers.md`}
 `);
       io.stdout([
         `Created ${file}. Next:`,
         '  1. Replace every line marked PLACEHOLDER: meter.eventName and your plan' + (provider === 'stripe' ? ' (npx kirbege import --from stripe --plan standard=price_...)' : ''),
         ...(generic ? [`     and where ${label} counts its usage: ${generic.linkName}`] : []),
         `  2. npx kirbege ledger check     # is ${ledger} ready?`,
+        `     No export yet? Fill in ledgerColumns in ${file}, then: npx kirbege ledger export --table <table> --totals`,
         `  3. ${provider === 'stripe' ? 'STRIPE_SECRET_KEY=rk_live_... npx kirbege assure' : provider === 'metronome' ? 'METRONOME_API_TOKEN=... npx kirbege assure' : `set ${generic!.env}, then: npx kirbege assure`}`,
         '',
       ].join('\n'));
@@ -194,7 +199,6 @@ kirbege.yml's assure: section, where \`kirbege init\` writes them.
   --previous <file>    carry statuses from an earlier report     --markdown <file>  write a Markdown summary
   --tolerance <units>  --critical-amount <amount>  --customer-plans <file>  --currency <code>  --meter <id>  --metronome-metric <id>
   --customer-key <key>  --value-key <key>  --quantity-property <name>  --hub-url <url>
-  --stripe-usage --stripe-invoices --metronome-usage --metronome-invoices   older spellings of --usage-from/--invoices-from
   --stripe-meter-errors <file|stripe>  Stripe's reports of refused events
   --customer-terms <file>  agreed discounts (customer,discount_percent), checked against invoice discounts
   --credits <file>     prepaid credit (customer,balance[,expires_at]), checked against credit lines on invoices
@@ -215,6 +219,7 @@ Start with \`kirbege init\`, then \`kirbege ledger check\`.`)
   registerPricingCommands(program, io, defaultConfig, (c) => { code = c; });
   registerCustomersCommand(program, io, defaultConfig, (c) => { code = c; });
   registerMigrateCommand(program, io, defaultConfig, (c) => { code = c; });
+  registerCostsCommand(program, io, defaultConfig, (c) => { code = c; });
 
   program
     .command('providers')
@@ -232,12 +237,15 @@ Start with \`kirbege init\`, then \`kirbege ledger check\`.`)
 
   registerStripeCommands(program, io, defaultConfig, (c) => { code = c; });
 
-  // The first screen of help: three groups, one short line a command, the two jobs first. Each command's own
-  // --help keeps its full description.
+  // The first screen of help: five groups, one short line a command, the jobs first. Each command's own
+  // --help keeps its full description. `migrate` has a group of its own: it reads two providers and a customer map,
+  // with no usage export and no plans, so it is the shortest way to a first answer for someone switching providers.
   const layout: [group: string, name: string, summary: string][] = [
-    ['Find usage you did not bill:', 'scan', 'No setup: read a Stripe account (GET only) and find usage the meters counted and no invoice billed'],
-    ['Find usage you did not bill:', 'assure', 'With your own usage export: reconcile it with what was sent, what the provider counted and what was invoiced'],
-    ['Find usage you did not bill:', 'explain', 'Explain one finding of a saved report: what happened, how sure, the amount, the evidence, what to do'],
+    ['Compare your usage with the bill:', 'scan', 'No setup: read a Stripe account (GET only) and find usage the meters counted and no invoice billed'],
+    ['Compare your usage with the bill:', 'assure', 'With your own usage export: reconcile it with what was sent, what the provider counted and what was invoiced'],
+    ['Compare your usage with the bill:', 'explain', 'Explain one finding of a saved report: what happened, how sure, the amount, the evidence, what to do'],
+    ['Switch billing providers:', 'migrate', 'Compare what the old and the new provider bill each customer before cutting over: two read-only keys and a customer map, no usage export'],
+    ['Know what usage costs:', 'costs', 'Estimate what the AI usage in your export cost at the model provider, with your own price book: files only, no key'],
     ['Test usage reporting before you ship:', 'drill', 'Run your reporting through outages, lost answers and rate limits at the end of a billing period'],
     ['Test usage reporting before you ship:', 'record', 'Stand in for your billing provider while your tests run, and record what your app sends'],
     ['Test usage reporting before you ship:', 'run', 'Run billing scenarios from a file and compare expected with actual'],
@@ -247,7 +255,6 @@ Start with \`kirbege init\`, then \`kirbege ledger check\`.`)
     ['Setup and tools:', 'customers', 'Suggest the map between your customer IDs and the provider\'s, or between two providers'],
     ['Setup and tools:', 'import', 'Write plans into the config from the provider\'s prices'],
     ['Setup and tools:', 'drift', 'Check that the provider\'s prices still match the config'],
-    ['Setup and tools:', 'migrate', 'Switching providers: compare both sides before cutting over'],
     ['Setup and tools:', 'simulate', 'Price a quantity with a plan'],
     ['Setup and tools:', 'providers', 'What Kirbege knows about each provider, and on what evidence'],
     ['Setup and tools:', 'stripe', 'Stripe test mode: probe how Stripe treats edge-case meter events'],
@@ -268,7 +275,7 @@ Start with \`kirbege init\`, then \`kirbege ledger check\`.`)
       return err.exitCode === 0 ? EXIT.ok : EXIT.usage;
     }
     if (err instanceof StripeSafetyError || err instanceof StripeApiError || err instanceof StripeImportError || err instanceof StripeReconcileError
-      || err instanceof MetronomeSafetyError || err instanceof MetronomeApiError || err instanceof MetronomeReconcileError || err instanceof ProviderSafetyError || err instanceof ProviderApiError || err instanceof HubUploadError
+      || err instanceof MetronomeReconcileError || err instanceof ProviderSafetyError || err instanceof ProviderApiError || err instanceof HubUploadError
       || err instanceof WebhookTargetError || err instanceof LedgerExportError) {
       io.stderr(`kirbege: ${err.message}\n`);
       return EXIT.usage;
@@ -417,14 +424,6 @@ async function recordCommand(command: string[], opts: RecordOptions, io: Io): Pr
     if (exit === EXIT.ok) exit = EXIT.failed;
   }
   return exit;
-}
-
-function runChild(command: string[], env: Record<string, string | undefined>): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command[0]!, command.slice(1), { stdio: 'inherit', env, shell: process.platform === 'win32' });
-    child.on('error', (err) => reject(new ConfigError(`cannot run ${command[0]}: ${err.message}`)));
-    child.on('exit', (status, signal) => resolve(status ?? (signal ? 1 : 0)));
-  });
 }
 
 function waitForStop(signal?: AbortSignal): Promise<void> {

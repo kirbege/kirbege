@@ -80,6 +80,15 @@ describe('ledger export from Snowflake', () => {
     expect(sf.destroyed()).toBe(true);
   });
 
+  it('passes the passphrase of an encrypted key file to the driver, and never prints it', async () => {
+    const env = { SNOWFLAKE_ACCOUNT: 'a', SNOWFLAKE_USER: 'reader', SNOWFLAKE_PRIVATE_KEY_PATH: '/k.p8', SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: 'open-sesame-42' };
+    expect(snowflakeSettings(env)).toMatchObject({ authenticator: 'SNOWFLAKE_JWT', privateKeyPath: '/k.p8', privateKeyPass: 'open-sesame-42' });
+    expect(snowflakeSettings({ ...env, SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: undefined })).not.toHaveProperty('privateKeyPass');
+    const sf = fakeSnowflake('could not decrypt the key with open-sesame-42');
+    const err = await exportWarehouse({ dialect: 'snowflake', sql: 'select 1', env, write: () => {}, snowflake: sf.factory }).catch((e) => e);
+    expect(err.message).toBe('The Snowflake export failed: could not decrypt the key with [REDACTED]');
+  });
+
   it('needs credentials from the environment and never prints the password', async () => {
     expect(() => snowflakeSettings({ SNOWFLAKE_ACCOUNT: 'a' })).toThrow(/SNOWFLAKE_USER, SNOWFLAKE_PRIVATE_KEY_PATH \(or SNOWFLAKE_PASSWORD\)/);
     const sf = fakeSnowflake('login failed for reader with hunter2-secret');

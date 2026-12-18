@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Daily billing reconciliation in CI · Kirbege</title>
-  <meta name="description" content="Schedule revenue assurance in GitHub Actions, GitLab CI or cron, and get alerts through the Kirbege hub.">
+  <meta name="description" content="Schedule revenue assurance in GitHub Actions, GitLab CI or cron with nothing else deployed, and add the Kirbege hub when several people work the findings.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -45,7 +46,7 @@
       <ol>
         <li>Exports your usage for the current month so far (or last month, early in the month).</li>
         <li>Runs <code>npx kirbege assure</code>, which reads what the provider counted and invoiced, read-only.</li>
-        <li>Tells someone when there is something new: through the hub, an issue, or your CI’s failure email.</li>
+        <li>Tells someone when there is something new: your CI’s failure email, an issue, or, later, the hub.</li>
       </ol>
       <p>Use <code>period: closing</code>: the month whose invoice closes next. It is last month until the provider closes last month’s invoice (Stripe: one hour after the month ends, by default), then this month. Problems are caught while usage can still be sent the normal way, and nobody has to switch the period at the start of a month.</p>
       <h3 id="close">Around the close</h3>
@@ -56,7 +57,8 @@ schedule:
   - cron: '*/15 23 28-31 * *'
   - cron: '*/15 0 1 * *'</pre>
       <p>Each report says when the invoice closes, what can still be fixed before then (events to send, duplicates to cancel, with deadlines), which events aren’t in the send log yet, and how long events take to reach the provider.</p>
-      <p>With the hub, each finding that can still be fixed is emailed once, with its deadline, and the overview shows a banner until the invoice closes. <code>--corrections out/</code> writes the events to send as files; Kirbege sends nothing itself.</p>
+      <p><code>--corrections out/</code> writes the events to send as files; Kirbege sends nothing itself.</p>
+      <p>The jobs below need nothing deployed: a scheduled job and a read-only key. <a href="#hub">The hub</a> comes later, when several people work the findings.</p>
 
       <h2 id="github">GitHub Actions</h2>
       <p>Save as <code>.github/workflows/revenue-assurance.yml</code> in a <strong>private</strong> repository, and add the secrets it names.</p>
@@ -76,12 +78,11 @@ jobs:
         run: ./scripts/export-usage.sh &gt; usage.csv     <span class="c"># your export</span>
         env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
       - name: Reconcile
-        run: npx --yes kirbege assure --period closing --upload --fail-on never
+        run: npx --yes kirbege assure --period closing
         env:
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_READ_ONLY_KEY }}   <span class="c"># rk_live_...</span>
-          KIRBEGE_HUB_URL: ${{ vars.KIRBEGE_HUB_URL }}
-          KIRBEGE_HUB_TOKEN: ${{ secrets.KIRBEGE_HUB_TOKEN }}</pre>
-      <p>No hub? Drop <code>--upload</code> and use <code>--fail-on confirmed</code>: the job fails, and GitHub emails you, when there is a confirmed finding. For a version that opens an issue for each new finding and keeps statuses between runs without the hub, copy <code>examples/revenue-assurance/scheduled-reconciliation.yml</code> from the Kirbege repository.</p>
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_READ_ONLY_KEY }}   <span class="c"># rk_live_...</span></pre>
+      <p>The job fails, and GitHub emails you, when there is a finding at the config’s <code>failOn</code> level. That is the whole setup. <code>kirbege init</code> writes <code>failOn: confirmed</code> for Stripe, Metronome and Lago: the job then fails on missing usage your data proves, which can be found before the invoice closes, when it is cheapest to fix. Over-billing read from a provider is never confirmed, so to hear of it, set <code>failOn: potential</code> (the default when the config sets none) or add <code>--fail-on potential</code> to this job.</p>
+      <p>For a version that also opens an issue when a run finds new confirmed discrepancies, and keeps each finding’s status between runs, copy <a href="https://github.com/Kirbege/kirbege/blob/main/examples/revenue-assurance/scheduled-reconciliation.yml"><code>examples/revenue-assurance/scheduled-reconciliation.yml</code></a>. It keeps the last report in the workflow’s cache and passes it to the next run with <code>--previous</code>, so a finding you marked resolved stays resolved. Use it in a private repository only: the job summary, the issue and the cached report hold customer IDs, usage and amounts.</p>
 
       <h2 id="gitlab">GitLab CI</h2>
       <p>Add a job, then create a pipeline schedule (Build → Pipeline schedules) and the variables as masked CI/CD variables.</p>
@@ -90,22 +91,22 @@ jobs:
   rules: [{ if: '$CI_PIPELINE_SOURCE == "schedule"' }]
   script:
     - ./scripts/export-usage.sh &gt; usage.csv
-    - npx --yes kirbege assure --period closing --upload --fail-on never</pre>
+    - npx --yes kirbege assure --period closing</pre>
 
       <h2 id="cron">cron on a server</h2>
 <pre class="code"><span class="c"># /etc/cron.d/kirbege: 06:00 UTC daily</span>
-0 6 * * * app cd /srv/kirbege &amp;&amp; . ./env &amp;&amp; ./export-usage.sh &gt; usage.csv &amp;&amp; npx --yes kirbege assure --period closing --upload --fail-on never &gt;&gt; assure.log 2&gt;&amp;1</pre>
+0 6 * * * app cd /srv/kirbege &amp;&amp; . ./env &amp;&amp; ./export-usage.sh &gt; usage.csv &amp;&amp; npx --yes kirbege assure --period closing &gt;&gt; assure.log 2&gt;&amp;1</pre>
       <p>Keep keys in <code>env</code>, readable only by that user (<code>chmod 600</code>).</p>
 
-      <h2 id="hub">With the hub</h2>
-      <p>The hub keeps every run, tracks each finding’s status, and tells the right people:</p>
+      <h2 id="hub">Later: with the hub</h2>
+      <p>A scheduled job is enough for one person watching one account. When several people work the findings, the hub keeps every run, tracks each finding’s status, and tells the right people:</p>
       <ul>
         <li><strong>Alerts</strong> by email or Slack when new confirmed findings appear, when a finding can still be fixed before the invoice closes, when a run fails or doesn’t arrive.</li>
         <li><strong>A weekly digest</strong> on Monday morning: new findings, what’s open, what was recovered, deadlines this week.</li>
         <li><strong>Statuses</strong>: move a finding from New through Acknowledged, Investigating and Correction prepared to Recovered (with how much), Accepted risk or False positive, and the next run keeps it.</li>
         <li><strong>Customer pages and a trend</strong> of revenue found against revenue recovered.</li>
       </ul>
-      <p>To connect: create a project, open <b>Connect</b>, create a token, and set <code>KIRBEGE_HUB_URL</code> and <code>KIRBEGE_HUB_TOKEN</code> where the job runs. Only the report is uploaded: never your keys, and never your usage file (evidence packs, which hold one customer's events each, only with <code>--upload-evidence</code>). The hub is free to run yourself; the hosted one is the paid plan.</p>
+      <p>To connect: create a project, open <b>Connect</b>, create a token, and set <code>KIRBEGE_HUB_URL</code> and <code>KIRBEGE_HUB_TOKEN</code> where the job runs. Then change the job’s last line to <code>kirbege assure --period closing --upload --fail-on never</code>: the hub sends the alerts, so the job no longer needs to fail. Only the report is uploaded: never your keys, and never your usage file (evidence packs, which hold one customer's events each, only with <code>--upload-evidence</code>). The hub is free to run yourself; the hosted one is the paid plan.</p>
 
       <h2 id="exit">Exit codes</h2>
       <div class="table-scroll"><table>
@@ -132,8 +133,9 @@ jobs:
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

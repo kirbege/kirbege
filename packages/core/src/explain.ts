@@ -47,9 +47,12 @@ export interface FindingExplanation {
 
 const CERTAINTY: Record<Confidence, string> = {
   confirmed: 'Confirmed: your own data proves this difference.',
-  potential: "Potential: this rests on Kirbege's model of the provider's rules, so it is not a confirmed loss until checked with the provider.",
+  potential: "Potential: this rests on Kirbege's model of the provider's rules, on a match, or on your records being complete (the evidence says which), so it is not a confirmed loss until checked.",
   investigate: 'Investigate: Kirbege cannot explain this difference, so it is not counted as money lost or owed.',
 };
+
+/** The same, where what stands behind the finding holds and something a confirmed loss needs was not shown (proof.ts). */
+const NOT_ALL_KNOWN = 'Potential: the records disagree, but not everything a confirmed loss needs is known (the evidence says what is not), so it is not counted as one.';
 
 const STATUS_WORDS: Record<string, string> = {
   acknowledged: 'Someone has acknowledged it.', investigating: 'It is being investigated.', correction_prepared: 'A correction is prepared.',
@@ -82,7 +85,7 @@ export function explainFinding(f: ExplainInput): FindingExplanation {
     ? `${f.recovery.text}${f.recovery.deadline ? ` Deadline: ${f.recovery.deadline}.` : ''}`
     : 'Kirbege gives no recovery step for this finding.';
   const status = f.status && STATUS_WORDS[f.status] ? ` ${STATUS_WORDS[f.status]}` : '';
-  const certainty = `${CERTAINTY[f.confidence]}${status}`;
+  const certainty = `${f.confidence === 'potential' && f.evidence.some((e) => e.kind === 'not_known') ? NOT_ALL_KNOWN : CERTAINTY[f.confidence]}${status}`;
   const text = [summary, certainty, money, evidence.length ? `Evidence:\n${evidence.map((e) => `- ${e}`).join('\n')}` : 'No evidence recorded.', `Next: ${next}`].join('\n');
   return { id: f.id, summary, certainty, money, evidence, next, caveats: [...EXPLANATION_CAVEATS], text };
 }

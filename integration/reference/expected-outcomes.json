@@ -62,7 +62,8 @@
         "wrong_customer": {
           "detected": true,
           "as": [
-            "customer_attribution (confirmed)"
+            "customer_attribution (confirmed)",
+            "customer_attribution (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -84,7 +85,7 @@
         "wrong_price": {
           "detected": true,
           "as": [
-            "pricing (confirmed)"
+            "pricing (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -105,7 +106,7 @@
         "wrong_quantity": {
           "detected": true,
           "as": [
-            "quantity_mismatch (confirmed)"
+            "quantity_mismatch (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -147,7 +148,7 @@
         "late_events": {
           "detected": true,
           "as": [
-            "delayed_usage (confirmed)"
+            "delayed_usage (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -189,7 +190,7 @@
         "failed_job_billed": {
           "detected": true,
           "as": [
-            "non_billable_usage (confirmed)"
+            "non_billable_usage (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -231,7 +232,7 @@
         "clock_skew": {
           "detected": true,
           "as": [
-            "missing_usage (confirmed)"
+            "missing_usage (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -273,7 +274,7 @@
         "wrong_tier_mode": {
           "detected": true,
           "as": [
-            "pricing (confirmed)"
+            "pricing (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -320,7 +321,8 @@
         "wrong_customer": {
           "detected": true,
           "as": [
-            "customer_attribution (confirmed)"
+            "customer_attribution (confirmed)",
+            "customer_attribution (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -334,7 +336,7 @@
         "wrong_price": {
           "detected": true,
           "as": [
-            "pricing (confirmed)"
+            "pricing (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -347,7 +349,7 @@
         "wrong_quantity": {
           "detected": true,
           "as": [
-            "quantity_mismatch (confirmed)"
+            "quantity_mismatch (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -373,7 +375,7 @@
         "late_events": {
           "detected": true,
           "as": [
-            "delayed_usage (confirmed)"
+            "delayed_usage (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -399,7 +401,7 @@
         "failed_job_billed": {
           "detected": true,
           "as": [
-            "non_billable_usage (confirmed)"
+            "non_billable_usage (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -451,7 +453,7 @@
         "wrong_tier_mode": {
           "detected": true,
           "as": [
-            "pricing (confirmed)"
+            "pricing (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -505,7 +507,8 @@
         "wrong_customer": {
           "detected": true,
           "as": [
-            "customer_attribution (confirmed)"
+            "customer_attribution (confirmed)",
+            "customer_attribution (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -519,7 +522,7 @@
         "wrong_price": {
           "detected": true,
           "as": [
-            "pricing (confirmed)"
+            "pricing (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -532,7 +535,7 @@
         "wrong_quantity": {
           "detected": true,
           "as": [
-            "quantity_mismatch (confirmed)"
+            "quantity_mismatch (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -558,7 +561,7 @@
         "late_events": {
           "detected": true,
           "as": [
-            "delayed_usage (confirmed)"
+            "delayed_usage (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -584,7 +587,7 @@
         "failed_job_billed": {
           "detected": true,
           "as": [
-            "non_billable_usage (confirmed)"
+            "non_billable_usage (potential)"
           ],
           "customer": true,
           "amount": true,
@@ -636,7 +639,7 @@
         "wrong_tier_mode": {
           "detected": true,
           "as": [
-            "pricing (confirmed)"
+            "pricing (potential)"
           ],
           "customer": true,
           "amount": true,

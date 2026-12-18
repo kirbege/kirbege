@@ -9,6 +9,7 @@ import { createContext, D, type Draft } from '../src/engine/context.js';
 import { checkInvoices, collectInvoices } from '../src/engine/invoices.js';
 import type { AssuranceInput, NormalizedInvoice, NormalizedInvoiceLine } from '../src/assurance.js';
 import type { Decimal } from 'decimal.js';
+import { decided } from './known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const perUnit = { name: 'pu', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
@@ -16,14 +17,14 @@ const base = (over: Partial<AssuranceInput> = {}): AssuranceInput => ({ period, 
 const line = (over: Partial<NormalizedInvoiceLine>): NormalizedInvoiceLine => ({ id: 'il_1', kind: 'usage', quantity: '10', amountMinor: 100, ...over });
 const inv = (over: Partial<NormalizedInvoice>): NormalizedInvoice => ({ id: 'in_1', customer: 'a', period, currency: 'usd', status: 'paid', lines: [line({})], totalMinor: 0, source: 'test', ...over });
 const m = (o: Record<string, number>) => new Map(Object.entries(o).map(([k, v]) => [k, new D(v)] as [string, Decimal]));
-const plain = (d: Draft) => ({ ...d, ...(d.units ? { units: d.units.toString() } : {}) });
+const plain = (draft: Draft) => { const d = decided(draft); return { ...d, ...(d.units ? { units: d.units.toString() } : {}) }; };
 
 function check(input: AssuranceInput, o: { customers?: string[]; ledger?: Record<string, number>; billedSource?: 'provider' | 'invoice' | 'model' | null; billed?: Record<string, number>; late?: Map<string, Draft[]> } = {}) {
   const ctx = createContext(input);
   const billedSource = o.billedSource === undefined ? 'provider' : o.billedSource;
   const layer = collectInvoices(ctx, billedSource);
   const customers = o.customers ?? [...new Set([...Object.keys(o.ledger ?? {}), ...layer.invoicesFor.keys()])].sort();
-  const totals = checkInvoices(ctx, customers, m(o.ledger ?? {}), billedSource, m(o.billed ?? {}), layer, o.late);
+  const { invoiceTotals: totals } = checkInvoices(ctx, customers, m(o.ledger ?? {}), billedSource, m(o.billed ?? {}), layer, o.late);
   return { ctx, layer, totals };
 }
 const lastNote = (ctx: { notChecked: string[] }) => ctx.notChecked.at(-1);
@@ -134,7 +135,7 @@ describe('checkInvoices: quantities and prices', () => {
 
   it('against the model the same gap is potential; within the tolerance it is nothing; a provider count from the invoice is not compared', () => {
     const model = check(base({ invoices: [inv({})] }), { billedSource: 'model', ledger: { a: 15 }, billed: { a: 15 } });
-    expect(model.ctx.drafts.map((d) => [d.confidence, d.title])).toEqual([['potential', 'The invoice bills 10 units; the model counted 15']]);
+    expect(model.ctx.drafts.map((d) => [decided(d).confidence, d.title])).toEqual([['potential', 'The invoice bills 10 units; the model counted 15']]);
     const tol = check(base({ tolerance: '5', invoices: [inv({})] }), { ledger: { a: 15 }, billed: { a: 15 } });
     expect(tol.ctx.drafts).toEqual([]);
     const self = check(base({ invoices: [inv({})] }), { billedSource: 'invoice', ledger: { a: 15 }, billed: { a: 15 } });
@@ -144,7 +145,7 @@ describe('checkInvoices: quantities and prices', () => {
   it('late events the provider counted explain the invoice being short: confirmed by both, no quantity finding', () => {
     const late = draft(2);
     const { ctx } = check(base({ invoices: [inv({ lines: [line({ quantity: '10', amountMinor: 100 })] })] }), { ledger: { a: 12 }, billed: { a: 12 }, late: new Map([['a', [late]]]) });
-    expect(late.confidence).toBe('confirmed');
+    expect(decided(late).confidence).toBe('confirmed');
     expect(late.evidence).toEqual([{ kind: 'invoice', ref: 'in_1/il_1', detail: 'the invoice bills 10 units; the provider counted 12, which includes this event' }]);
     expect(ctx.drafts).toEqual([]);
     // Against the model they gain the evidence and stay potential; with no usage line the ref is the invoice.
@@ -160,7 +161,7 @@ describe('checkInvoices: quantities and prices', () => {
 
   it('the usage charge disagrees with the plan at the invoice\'s own quantity: confirmed, with the plan\'s lines', () => {
     const { ctx } = check(base({ invoices: [inv({ lines: [line({ quantity: '10', amountMinor: 80 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } });
-    const plan = calculateInvoice(perUnit.model, { usage: '10' }).lines.filter((l) => l.kind === 'usage').map((l) => `${l.description} ${l.amount}`).join(' + ');
+    const plan = calculateInvoice(perUnit.model, { usage: '10' }).lines.filter((l) => l.kind === 'usage').map((l) => `${l.description} = ${l.amount}`).join(' + ');
     expect(ctx.drafts.map(plain)).toEqual([{
       category: 'pricing', confidence: 'confirmed', customer: 'a', key: 'usage-amount', cause: 'usage_price',
       title: 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00', expected: '100', actual: '80', measure: 'amount_minor', amountMinor: 20,
@@ -175,7 +176,7 @@ describe('checkInvoices: quantities and prices', () => {
     const noQty = check(base({ invoices: [inv({ lines: [line({ quantity: undefined, amountMinor: 50 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } });
     expect(noQty.ctx.drafts.map((d) => d.method)).toEqual([expect.stringContaining("plan pu applied to what the provider counted (10; the invoice shows no quantity): ")]);
     const free = check(base({ plan: allowance, invoices: [inv({ lines: [line({ quantity: '0', amountMinor: 5 })] })] }), { ledger: { a: 0 }, billed: { a: 0 } });
-    expect(free.ctx.drafts.map((d) => [d.cause, d.method])).toEqual([['usage_price', "plan inc applied to the invoice's own quantity (0): 0 units × 0.1 0.00; minus the invoiced usage amount"]]);
+    expect(free.ctx.drafts.map((d) => [d.cause, d.method])).toEqual([['usage_price', "plan inc applied to the invoice's own quantity (0): 0 units × 0.1 = 0.00; minus the invoiced usage amount"]]);
   });
 
   it('usage without quantities and no provider count: no check at all', () => {
@@ -195,11 +196,11 @@ describe('checkInvoices: minimum charge and base fee', () => {
     expect(wrong.ctx.drafts.map(plain)).toEqual([{
       category: 'pricing', confidence: 'confirmed', customer: 'a', key: 'minimum', cause: 'minimum',
       title: 'The invoice tops up to the minimum by 15.00; plan min calls for 20.00', expected: '2000', actual: '1500', measure: 'amount_minor', amountMinor: 500,
-      method: "plan minimum charge 50 minus the charges before it, at the invoice's own quantity; minus the invoice's minimum lines",
+      method: "plan minimum charge 50.00 minus the charges before it; minus the invoice's minimum lines",
       evidence: [{ kind: 'invoice', ref: 'in_1/m', detail: 'Minimum top-up: 15.00' }],
     }]);
     const none = check(base({ plan, invoices: [inv({ lines: lines() })] }), { ledger: { a: 10 }, billed: { a: 10 } });
-    expect(none.ctx.drafts.map((d) => [d.confidence, d.title, d.evidence])).toEqual([['potential', 'Plan min calls for a minimum top-up of 20.00 and the invoice has no minimum line', [{ kind: 'invoice', ref: 'in_1/il_1', detail: 'usage: quantity 10, 10.00 USD' }]]]);
+    expect(none.ctx.drafts.map((d) => [decided(d).confidence, d.title, d.evidence])).toEqual([['potential', 'Plan min calls for a minimum top-up of 20.00 and the invoice has no minimum line', [{ kind: 'invoice', ref: 'in_1/il_1', detail: 'usage: quantity 10, 10.00 USD' }]]]);
     expect(check(base({ plan, invoices: [inv({ lines: lines(2000) })] }), { ledger: { a: 10 }, billed: { a: 10 } }).ctx.drafts).toEqual([]);
     const unnamed = check(base({ plan, invoices: [inv({ lines: [...lines(), line({ id: 'm2', kind: 'minimum', amountMinor: 100 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } });
     expect(unnamed.ctx.drafts[0]!.evidence).toEqual([{ kind: 'invoice', ref: 'in_1/m2', detail: 'minimum: 1.00' }]);
@@ -207,13 +208,16 @@ describe('checkInvoices: minimum charge and base fee', () => {
 
   it('a base fee line that differs from the plan is confirmed; no base fee line is not checked here', () => {
     const feePlan = { name: 'fee', model: { currency: 'usd', baseFee: '20', usage: { type: 'per_unit' as const, unitPrice: '1' } } };
-    const wrong = check(base({ plan: feePlan, invoices: [inv({ lines: [line({ quantity: '10', amountMinor: 1000 }), line({ id: 'b', kind: 'base_fee', amountMinor: 1500 }), line({ id: 'b2', kind: 'base_fee', description: 'Platform', amountMinor: 100 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } });
+    const wrong = check(base({ plan: feePlan, invoices: [inv({ lines: [line({ quantity: '10', amountMinor: 1000 }), line({ id: 'b', kind: 'base_fee', quantity: '1', amountMinor: 1600 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } });
     expect(wrong.ctx.drafts.map(plain)).toEqual([{
       category: 'pricing', confidence: 'confirmed', customer: 'a', key: 'base-fee', cause: 'base_fee',
       title: 'The invoice charges a base fee of 16.00; plan fee says 20.00', expected: '2000', actual: '1600', measure: 'amount_minor', amountMinor: 400,
       method: 'plan base fee minus invoiced base fee lines',
-      evidence: [{ kind: 'invoice', ref: 'in_1/b', detail: 'base fee: 15.00' }, { kind: 'invoice', ref: 'in_1/b2', detail: 'Platform: 1.00' }],
+      evidence: [{ kind: 'invoice', ref: 'in_1/b', detail: 'base fee: 16.00' }],
     }]);
+    // Two fee lines: the plan names one fee, so which of them is wrong, if any, is not known.
+    const two = check(base({ plan: feePlan, invoices: [inv({ lines: [line({ quantity: '10', amountMinor: 1000 }), line({ id: 'b', kind: 'base_fee', quantity: '1', amountMinor: 1500 }), line({ id: 'b2', kind: 'base_fee', quantity: '1', description: 'Platform', amountMinor: 100 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } });
+    expect(two.ctx.drafts.map((d) => [decided(d).confidence, d.title, d.amountMinor])).toEqual([['investigate', 'The invoice charges a base fee of 16.00; plan fee says 20.00, and it has 2 fee lines, of which the plan describes one: the others may be charges of their own', 400]]);
     expect(check(base({ plan: feePlan, invoices: [inv({ lines: [line({ quantity: '10', amountMinor: 1000 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } }).ctx.drafts).toEqual([]);
     expect(check(base({ plan: feePlan, invoices: [inv({ lines: [line({ quantity: '10', amountMinor: 1000 }), line({ id: 'b', kind: 'base_fee', amountMinor: 2000 })] })] }), { ledger: { a: 10 }, billed: { a: 10 } }).ctx.drafts).toEqual([]);
   });
@@ -253,7 +257,7 @@ describe('checkInvoices: discounts, credits and what is not compared', () => {
   });
 
   it('prepaid credit: what it should cover, up to the balance; potential either way', () => {
-    const lines = (credit: number) => [line({ quantity: '100', amountMinor: 1000 }), line({ id: 'f', kind: 'base_fee', amountMinor: 500 }), line({ id: 'd', kind: 'discount', amountMinor: -200 }), line({ id: 'c', kind: 'credit', amountMinor: credit })];
+    const lines = (credit: number) => [line({ quantity: '100', amountMinor: 1000 }), line({ id: 'f', kind: 'base_fee', amountMinor: 500 }), line({ id: 'd', kind: 'discount', amountMinor: -200, discountOn: 'usage' }), line({ id: 'c', kind: 'credit', amountMinor: credit })];
     // Usage 10.00 less the 2.00 discount: 8.00 the credit can cover.
     const at = (balance: string, credit: number, extra: Partial<AssuranceInput> = {}) => check(base({ creditBalances: { a: { balance, ...(extra.creditBalances?.a ?? {}) } }, ...extra, invoices: [inv({ lines: lines(credit) })] }), { ledger: { a: 100 }, billed: { a: 100 } }).ctx;
     expect(at('5', -500).drafts).toEqual([]);
@@ -317,7 +321,7 @@ describe('checkInvoices: one-off charges no plan describes', () => {
     const found = drafts([yen]);
     expect(found.filter((d) => d.category === 'unexpected_charge')).toEqual([]);
     // The invoice is still reported, unpriced, as being in another currency.
-    expect(found.filter((d) => d.cause === 'currency').map((d) => [d.confidence, d.amountMinor])).toEqual([['investigate', null]]);
+    expect(found.filter((d) => d.cause === 'currency').map((d) => [decided(d).confidence, d.amountMinor])).toEqual([['investigate', null]]);
   });
 });
 
@@ -329,5 +333,191 @@ describe('the plan counts in the currency\'s minor unit by default', () => {
     expect(ctx.drafts).toEqual([]);
     expect(totals.get('a')).toBe(3000);
     expect(ctx.toMajor(3000)).toBe('3000');
+  });
+});
+
+describe('collectInvoices: which customers\' invoices can stand for the period', () => {
+  const span = (start: string, end: string) => ({ start: `${start}T00:00:00Z`, end: `${end}T00:00:00Z` });
+  const fee = line({ id: 'f', kind: 'base_fee', quantity: undefined, amountMinor: 4900 });
+
+  it('closed: one finalized invoice with usage is enough, whatever else is on it or beside it', () => {
+    const ctx = createContext(base({ invoices: [
+      inv({ id: 'd1', customer: 'mixed', status: 'draft' }), inv({ id: 'p1', customer: 'mixed', lines: [line({ amountMinor: 200, quantity: '20' })] }), inv({ customer: 'fee', lines: [line({}), fee] }),
+    ] }));
+    expect([...collectInvoices(ctx, 'provider').invoiceClosed].sort()).toEqual(['fee', 'mixed']);
+  });
+
+  it('exact: every usage line has a quantity and lies inside the period; other lines do not matter', () => {
+    const ctx = createContext(base({ invoices: [
+      inv({ customer: 'fee', lines: [line({}), { ...fee, period: span('2026-01-15', '2026-02-15') }] }),
+      inv({ customer: 'over', lines: [line({ period: span('2026-01-02', '2026-01-09') }), line({ id: 'u2', period: span('2026-01-15', '2026-02-15') })] }),
+      inv({ customer: 'noqty', lines: [line({}), line({ id: 'u2', quantity: undefined })] }), inv({ customer: 'nousage', lines: [fee] }),
+    ] }));
+    expect([...collectInvoices(ctx, 'provider').invoicedUsageExact]).toEqual(['fee']);
+  });
+
+  it('notes nothing when every usage line has a quantity', () => {
+    const ctx = createContext(base({ invoices: [inv({})] }));
+    collectInvoices(ctx, null);
+    expect(ctx.notChecked).toEqual([]);
+  });
+});
+
+describe('checkInvoices: what a missing invoice is worth, and totals', () => {
+  it('is what the provider counted when that is less than the ledger; what it missed is another finding', () => {
+    const at = (billedSource: 'provider' | 'model', billed: number) => check(base(), { billedSource, ledger: { a: 30 }, billed: { a: billed } }).ctx.drafts[0]!;
+    expect([at('provider', 20).amountMinor, at('provider', 20).method]).toEqual([200, "The plan's charge for 20 units (what the provider counted; the rest of the 30 in the ledger is its own finding), which no invoice for the period bills. Potential: the invoice may not be issued yet."]);
+    expect([at('provider', 40).amountMinor, at('model', 20).amountMinor]).toEqual([300, 300]);
+    expect(at('provider', 20).evidence).toEqual([{ kind: 'ledger', ref: 'ledger', detail: 'a: 30 units' }]);
+  });
+
+  it('is a finding from the moment the period ends', () => {
+    expect(check(base({ detectedAt: period.end }), { ledger: { a: 30 } }).ctx.drafts.map((d) => d.cause)).toEqual(['missing_invoice']);
+  });
+
+  it('an invoice in another currency is not added to the customer\'s total', () => {
+    expect(check(base({ invoices: [inv({}), inv({ id: 'in_2', currency: 'eur', lines: [line({ amountMinor: 999 })] })] })).totals.get('a')).toBe(100);
+  });
+
+  it('a one-off line is reported once it charges something, and only as what no plan prices', () => {
+    const at = (over: Partial<NormalizedInvoiceLine>) => check(base({ invoices: [inv({ lines: [line({}), line({ id: 'x', kind: 'other', quantity: undefined, origin: 'one_off', ...over })] })] }), { billed: { a: 10 } }).ctx.drafts;
+    expect(at({ amountMinor: 0 })).toEqual([]);
+    expect(at({ amountMinor: 700, kind: 'tax' })).toEqual([]);
+    expect(at({ amountMinor: 700 })).toEqual([expect.objectContaining({ title: 'Invoice in_1 carries a one-off charge of 7.00 USD that no plan describes', evidence: [{ kind: 'invoice', ref: 'in_1/x', detail: 'one-off charge: 7.00 USD, not from the subscription' }] })]);
+  });
+});
+
+describe('checkInvoices: usage after billing ended inside the period', () => {
+  it('is stated with what was counted and the lines it follows', () => {
+    const jan15 = '2026-01-15T00:00:00Z';
+    const lines = [line({ description: 'API calls', period: { start: period.start, end: jan15 } }), line({ id: 'il_2', quantity: '0', amountMinor: 0 })];
+    const at = (after: NonNullable<AssuranceInput['providerAfterBillingEnded']>[string], over: Partial<AssuranceInput> = {}) =>
+      check(base({ providerAfterBillingEnded: { a: after }, invoices: [inv({ lines })], ...over }), { billed: { a: 14 } }).ctx.drafts.map(plain);
+    expect(at({ from: jan15, units: '4' }, { providerSource: 'Stripe meter' })).toEqual([{
+      category: 'unexplained_difference', confidence: 'investigate', customer: 'a', key: 'after-billing-ended', cause: 'usage_after_billing_ended',
+      title: `4 units were counted for a after its last billed usage line ended (${jan15}), and no invoice read bills them: the subscription ended, or it renewed then and its next invoice bills them`,
+      expected: '0', actual: '4', measure: 'units', units: '4',
+      evidence: [
+        { kind: 'provider_total', ref: 'Stripe meter', detail: `counted 4 units from ${jan15} to the period's end` },
+        { kind: 'invoice', ref: 'in_1/il_1', detail: `API calls: quantity 10, ${period.start} to ${jan15}` }, { kind: 'invoice', ref: 'in_1/il_2', detail: 'usage: quantity 0' },
+      ],
+    }]);
+    const counted = { start: jan15, end: '2026-01-20T00:00:00Z' };
+    expect(at({ from: jan15, units: '4', counted })[0]!.evidence[0]).toEqual({ kind: 'provider_total', ref: 'provider', detail: `counted 4 units from ${jan15} to 2026-01-20T00:00:00Z` });
+  });
+});
+
+describe('checkInvoices: a usage charge that differs from the plan', () => {
+  const tiers = { name: 'tiers', model: { currency: 'usd', usage: { type: 'graduated' as const, tiers: [{ upTo: 5, unitPrice: '0.10', flatFee: '2' }, { upTo: 'inf' as const, unitPrice: '0.05' }] } } };
+  const inc = { name: 'inc', model: { currency: 'usd', includedUnits: 5, usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
+  const fee = (id: string) => line({ id, kind: 'base_fee', quantity: '100', amountMinor: 4900 });
+  const usageAt = (over: Partial<AssuranceInput>, billed: number) => check(base(over), { billed: { a: billed } }).ctx.drafts.filter((d) => d.key === 'usage-amount').map((d) => [d.cause, decided(d).confidence, d.title, d.amountMinor, d.method]);
+  const planLines = (model: typeof tiers.model | typeof inc.model, usage: string) => calculateInvoice(model, { usage }).lines.filter((l) => l.kind === 'usage' || l.kind === 'tier_flat_fee').map((l) => `${l.description} = ${l.amount}`).join(' + ');
+
+  it('counts a tier\'s flat fee as usage, and names every part of the plan\'s price', () => {
+    // 5 × 0.10 + 2.00 + 5 × 0.05 = 2.75.
+    expect(usageAt({ plan: tiers, invoices: [inv({ lines: [line({ amountMinor: 275 })] })] }, 10)).toEqual([]);
+    expect(planLines(tiers.model, '10').split(' + ')).toHaveLength(3);
+    expect(usageAt({ plan: tiers, invoices: [inv({ lines: [line({ amountMinor: 200 })] })] }, 10)).toEqual([
+      ['usage_price', 'confirmed', 'The invoice charges 2.00 for 10 units; plan tiers prices them at 2.75', 75, `plan tiers applied to the invoice's own quantity (10): ${planLines(tiers.model, '10')}; minus the invoiced usage amount`]]);
+  });
+
+  it('several invoices: the allowance may apply to each or once, whichever fits what was charged', () => {
+    // 8 units twice with 5 included: 0.30 each when every invoice has the allowance, 1.10 together when they share it.
+    const two = (first: number, second: number) => ({ plan: inc, invoices: [
+      inv({ id: 'in_1', lines: [line({ quantity: '8', amountMinor: first }), fee('f1')] }), inv({ id: 'in_2', lines: [line({ quantity: '8', amountMinor: second })] }), inv({ id: 'in_3', lines: [fee('f3')] }),
+    ] });
+    expect(usageAt(two(30, 30), 16)).toEqual([]);
+    expect(usageAt(two(30, 80), 16)).toEqual([]);
+    const why = ' (billed on 2 invoices: a price change or a second subscription may explain it)';
+    // The plan's lines as they were priced: for each invoice's 8, or for the 16 together.
+    const method = (how: string, lines: string) => `plan inc applied to ${how}: ${lines}; minus the invoiced usage amount`;
+    expect(usageAt(two(30, 45), 16)).toEqual([['usage_price', 'potential', `The invoice charges 0.75 for 16 units; plan inc prices them at 0.60${why}`, -15, method("each invoice's own quantity (2 invoices)", `${planLines(inc.model, '8')} + ${planLines(inc.model, '8')}`)]]);
+    expect(usageAt(two(30, 70), 16)).toEqual([['usage_price', 'potential', `The invoice charges 1.00 for 16 units; plan inc prices them at 1.10${why}`, 10, method("the invoice's own quantity (16)", planLines(inc.model, '16'))]]);
+  });
+
+  it('lines for different parts of the period may hold a price change: potential; lines for the same part do not', () => {
+    const part = (id: string, from: string, to: string) => line({ id, quantity: '5', amountMinor: 40, period: { start: `2026-01-${from}T00:00:00Z`, end: `2026-01-${to}T00:00:00Z` } });
+    const at = (second: NormalizedInvoiceLine) => usageAt({ invoices: [inv({ lines: [part('1', '01', '15'), second] })] }, 10).map((d) => d.slice(0, 4));
+    expect(at(part('2', '15', '31'))).toEqual([['usage_price', 'potential', 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00 (billed on 2 lines for different parts of the period: a price change or a second subscription may explain it)', 20]]);
+    expect(at(part('2', '01', '15'))).toEqual([['usage_price', 'confirmed', 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00', 20]]);
+  });
+
+  it('a cent for each price line is how a provider rounds: potential, and said so; one more is a price', () => {
+    const at = (...amounts: number[]) => usageAt({ invoices: [inv({ lines: amounts.map((amountMinor, i) => line({ id: String(i), quantity: String(10 / amounts.length), amountMinor })) })] }, 10).map((d) => d.slice(0, 4));
+    expect(at(99)).toEqual([['rounding', 'potential', 'The invoice charges 0.99 for 10 units; plan pu prices them at 1.00 (a rounding difference)', 1]]);
+    expect(at(98)).toEqual([['usage_price', 'confirmed', 'The invoice charges 0.98 for 10 units; plan pu prices them at 1.00', 2]]);
+    expect(at(49, 49).map((d) => d[0])).toEqual(['rounding']);
+    expect(at(48, 49).map((d) => d[0])).toEqual(['usage_price']);
+    // No charge at all is not rounding, even when it should have been one cent.
+    expect(usageAt({ invoices: [inv({ lines: [line({ quantity: '0.1', amountMinor: 0 })] })] }, 0.1).map((d) => d.slice(0, 2))).toEqual([['unbilled_overage', 'confirmed']]);
+  });
+
+  it('a line without a quantity is shown as one', () => {
+    const { ctx } = check(base({ invoices: [inv({ lines: [line({ quantity: undefined, amountMinor: 50 })] })] }), { billed: { a: 10 } });
+    expect(ctx.drafts.map((d) => d.evidence)).toEqual([[{ kind: 'invoice', ref: 'in_1/il_1', detail: 'usage: quantity ?, 0.50 USD' }]]);
+  });
+});
+
+describe('checkInvoices: minimums, base fees and units that are not money, over several invoices', () => {
+  const two = (a: NormalizedInvoiceLine[], b: NormalizedInvoiceLine[]) => [inv({ id: 'in_1', subscription: 's1', lines: a }), inv({ id: 'in_2', subscription: 's2', lines: b })];
+
+  it('a wrong minimum on one of several usage invoices is potential; a plan with none is not checked', () => {
+    const plan = { name: 'min', model: { currency: 'usd', minimumCharge: '50', usage: { type: 'per_unit' as const, unitPrice: '1' } } };
+    const min = line({ id: 'm', kind: 'minimum', quantity: undefined, amountMinor: 1500 });
+    const minimums = (p: typeof plan | typeof perUnit, amountMinor: number) => check(base({ plan: p, invoices: two([line({ amountMinor }), min], [line({ amountMinor })]) }), { billed: { a: 20 } }).ctx.drafts.filter((d) => d.key === 'minimum').map((d) => [decided(d).confidence, d.amountMinor]);
+    expect(minimums(plan, 1000)).toEqual([['potential', 1500]]);
+    expect(minimums(perUnit, 100)).toEqual([]);
+  });
+
+  it('two subscriptions each charge the base fee once', () => {
+    const plan = { name: 'fee', model: { currency: 'usd', baseFee: '20', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
+    const fee = (amountMinor: number) => line({ id: 'b', kind: 'base_fee', quantity: undefined, amountMinor });
+    const fees = (second: number) => check(base({ plan, invoices: two([line({}), fee(2000)], [line({}), fee(second)]) }), { billed: { a: 20 } }).ctx.drafts.map((d) => [d.key, d.expected, d.actual]);
+    expect(fees(2000)).toEqual([]);
+    expect(fees(1500)).toEqual([['base-fee', '4000', '3500']]);
+  });
+
+  it('late events are confirmed with every usage line they are missing from', () => {
+    const late = draft(2);
+    check(base({ invoices: [inv({ lines: [line({ quantity: '5', amountMinor: 50 }), line({ id: 'il_2', quantity: '5', amountMinor: 50 })] })] }), { billed: { a: 12 }, late: new Map([['a', [late]]]) });
+    expect(late.evidence[0]!.ref).toBe('in_1/il_1, in_1/il_2');
+  });
+
+  it('usage charged in another unit: its charge is not compared, and the note counts the customers and names the units', () => {
+    const note = (units: Record<string, string>) => check(base({ invoices: Object.entries(units).map(([customer, amountUnit]) => inv({ id: customer, customer, lines: [line({ amountMinor: 0, amountUnit })] })) }), { billed: Object.fromEntries(Object.keys(units).map((c) => [c, 10])) }).ctx;
+    const one = note({ a: 'tokens' });
+    expect(one.drafts).toEqual([]);
+    expect(one.notChecked[0]).toMatch(/^Usage charged in "tokens" \(not money\) for 1 customer: .* and neither are that customer's minimum charge, agreed discount/);
+    expect(note({ a: 'tokens', b: 'credits', c: 'tokens' }).notChecked[0]).toMatch(/^Usage charged in "tokens", "credits" \(not money\) for 3 customers: .* and neither are those customers' minimum charge, agreed discount/);
+    expect(check(base({ invoices: [inv({})] }), { billed: { a: 10 } }).ctx.notChecked).toEqual(['Discounts, credits, proration and tax on invoices are not compared with the plan.']);
+  });
+});
+
+describe('checkInvoices: a customer billed on several subscriptions, each priced on its own', () => {
+  // 0.10 a unit up to 100, 0.05 beyond, starting again on each subscription: 150 units are 12.50 on one, 15.00 as 75 and 75.
+  const tiered = { name: 'tiers', model: { currency: 'usd', usage: { type: 'graduated' as const, tiers: [{ upTo: 100, unitPrice: '0.10' }, { upTo: 'inf' as const, unitPrice: '0.05' }] } } };
+  const priced = (lines: NormalizedInvoiceLine[], over: Partial<AssuranceInput> = {}) => {
+    const { ctx } = check(base({ plan: tiered, invoices: [inv({ lines })], billedApart: { a: { parts: ['s1', 's2'] } }, ...over }), { ledger: { a: 150 }, billed: { a: 150 } });
+    return ctx.drafts.filter((d) => d.key === 'usage-amount').map((d) => [plain(d).confidence, d.title, d.amountMinor]);
+  };
+  const unsaid = 'billed on 2 subscriptions, each priced on its own, and the invoice does not say which of them these units are on: priced on each, they may cost more or less';
+
+  it('lines that do not say which subscription they bill: the plan\'s price for the units together is not confirmed', () => {
+    // Priced as one, 13.00 is 0.50 too much; as 75 and 75 it is 2.00 too little.
+    expect(priced([line({ quantity: '150', amountMinor: 1300 })])).toEqual([['potential', `The invoice charges 13.00 for 150 units; plan tiers prices them at 12.50 (${unsaid})`, -50]]);
+    expect(priced([line({ quantity: undefined, amountMinor: 1300 })])).toEqual([['potential', `The invoice charges 13.00 for 150 units; plan tiers prices them at 12.50 (${unsaid})`, -50]]);
+    expect(priced([line({ quantity: undefined, amountMinor: 1300 })], { billedApart: { a: { parts: ['s1', 's2'], counted: { s1: '75', s2: '75' } } } })[0]![0]).toBe('potential');
+    expect(priced([line({ quantity: '100', amountMinor: 1000, subscription: 's1' }), line({ id: 'il_2', quantity: '50', amountMinor: 600 })])[0]![0]).toBe('potential');
+  });
+
+  it('lines that each name theirs: priced on each, and a charge that is the plan\'s says nothing', () => {
+    expect(priced([line({ quantity: '75', amountMinor: 750, subscription: 's1' }), line({ id: 'il_2', quantity: '75', amountMinor: 750, subscription: 's2' })])).toEqual([]);
+    expect(priced([line({ quantity: '100', amountMinor: 1000, subscription: 's1' }), line({ id: 'il_2', quantity: '50', amountMinor: 500, subscription: 's2' })])).toEqual([]);
+  });
+
+  it('one subscription: the lines need not name it', () => {
+    const { ctx } = check(base({ plan: tiered, invoices: [inv({ lines: [line({ quantity: '150', amountMinor: 1300 })] })] }), { ledger: { a: 150 }, billed: { a: 150 } });
+    expect(ctx.drafts.filter((d) => d.key === 'usage-amount').map((d) => [plain(d).confidence, d.title])).toEqual([['confirmed', 'The invoice charges 13.00 for 150 units; plan tiers prices them at 12.50']]);
   });
 });

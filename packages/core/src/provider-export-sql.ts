@@ -123,14 +123,18 @@ export function providerExportSql(o: ProviderExportSqlOptions): ProviderExportSq
     select = [
       'select', `  ${customer} as customer,`, '  sum(l.quantity) as quantity', `from ${tableRef(d, o.table)} as l${join}`,
       `where l.billable_metric_id = ${sqlString(d, o.meter)}`,
-      `  and l.timeframe_start >= ${utc(d, o.period.start)}`, `  and l.timeframe_end <= ${utc(d, o.period.end)}`,
+      `  and l.timeframe_start < ${utc(d, o.period.end)}`, `  and l.timeframe_end > ${utc(d, o.period.start)}`,
       '  and l.voided_at is null',
       `group by ${customer}`,
+      // A line across the period's edge holds usage from both sides of it. Without it, the customer's other lines would
+      // read as everything Orb counted for them; with it, usage of another period would. So the customer gets no row.
+      `having min(l.timeframe_start) >= ${utc(d, o.period.start)}`, `  and max(l.timeframe_end) <= ${utc(d, o.period.end)}`,
     ].join('\n');
     measures = 'the quantity on Orb\'s invoice lines';
     ref = 'https://docs.withorb.com/data-exports/resource-types';
     notes.push(
       'Orb\'s export has no usage table, so this is the quantity Orb put on invoice lines, not a count of events: usage Orb has counted and not yet invoiced is not in it. For the count itself, read Orb\'s API (--usage-from orb).',
+      'A customer with a line that crosses the edge of the period is left out: how much of it belongs to the period is not known, and their other lines alone would read as the whole count. Kirbege then reports their usage as not compared. Run the query on the period they are billed for to compare them.',
       'Orb exports once a day: a line issued since the last run is missing.',
       o.customerTable ? 'Customers are your own IDs (external_customer_id). A customer without one comes out empty: Kirbege refuses the line.' : 'Customers are Orb\'s customer IDs: pass --customer-table to get your own IDs (external_customer_id), or map them (--customer-map).',
     );

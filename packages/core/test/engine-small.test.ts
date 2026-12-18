@@ -57,6 +57,22 @@ describe('layer 1: the ledger', () => {
     expect(totals).toEqual({ a: '3' });
     expect(ctx.warnings).toEqual(['4 ledger rows have no timestamp and were assumed to fall in the period; differences they could explain are reported to investigate, never as confirmed.']);
     expect(ledgerOf([{ customer: 'a', quantity: '1', timestamp: '2026-01-02T00:00:00Z' }]).ctx.warnings).toEqual([]);
+    expect(ledgerOf([{ customer: 'a', quantity: '1' }]).ctx.warnings).toEqual(['1 ledger row has no timestamp and was assumed to fall in the period; differences it could explain are reported to investigate, never as confirmed.']);
+  });
+
+  it('when each customer\'s usage falls, first to last: unknown once any row does not say, whatever comes after', () => {
+    const row = (customer: string, over: Partial<AppUsageRecord> = {}): AppUsageRecord => ({ customer, quantity: '1', ...over });
+    const { out } = ledgerOf([
+      row('a'), row('a', { timestamp: '2026-01-10T00:00:00Z' }),
+      row('b', { timestamp: '2026-01-10T00:00:00Z' }), row('b'),
+      row('c', { timestamp: '2026-01-20T00:00:00Z' }), row('c', { timestamp: '2026-01-05T00:00:00Z' }),
+      row('d', { count: 2, firstTimestamp: '2026-01-03T00:00:00Z', timestamp: '2026-01-09T00:00:00Z' }),
+      row('e', { count: 2, timestamp: '2026-01-09T00:00:00Z' }),
+    ]);
+    const iso = (t: number) => new Date(t).toISOString();
+    expect(Object.fromEntries([...out.usageSpan].map(([c, x]) => [c, x && `${iso(x.first)} to ${iso(x.last)}`]))).toEqual({
+      a: null, b: null, c: '2026-01-05T00:00:00.000Z to 2026-01-20T00:00:00.000Z', d: '2026-01-03T00:00:00.000Z to 2026-01-09T00:00:00.000Z', e: null,
+    });
   });
 
   it('refuses a time it cannot read', () => {
@@ -78,6 +94,47 @@ describe('layer 1: the ledger', () => {
     expect(ledgerOf([at('9', '2026-01-20T00:00:00Z'), at('6', '2026-01-20T00:00:00Z')], { aggregation: 'last' }).totals).toEqual({ a: '6' });
     expect(ledgerOf([at('9'), at('4'), at('7')], { aggregation: 'last' }).totals).toEqual({ a: '7' });
     expect(ledgerOf([at('9'), at('4')], { aggregation: 'count' }).totals).toEqual({ a: '2' });
+  });
+});
+
+describe('layer 1: rows that repeat another exactly', () => {
+  const at = '2026-01-02T00:00:00Z';
+  const repeated = (usage: AppUsageRecord[], over: Partial<AssuranceInput> = {}) => {
+    const { out, ctx } = ledgerOf(usage, over);
+    return { repeated: Object.fromEntries([...out.repeated].map(([c, d]) => [c, [d.rows, d.units.toString()]])), warnings: ctx.warnings };
+  };
+  const row = (id: string | undefined, quantity: string, timestamp: string | undefined = at, customer = 'a') => ({ ...(id === undefined ? {} : { id }), customer, quantity, ...(timestamp ? { timestamp } : {}) });
+
+  it('counts them and their units per customer, whatever way the number and the time are written, and says how many', () => {
+    expect(repeated([row('x', '2'), row('x', '2.0'), row('x', '2', '1767312000'), row('y', '3'), row('z', '4', at, 'b'), row('z', '4', at, 'b')])).toEqual({
+      repeated: { a: [2, '4'], b: [1, '4'] },
+      warnings: ['3 ledger rows repeat another row exactly (same customer, quantity and time, and the same ID or none): an export that repeats rows, or distinct usage that looks the same. What they add is reported as potential, never confirmed. An ID of its own on every event tells the two apart.'],
+    });
+  });
+
+  it('rows with no ID are held to the same (before: they repeated nothing, and a doubled export was a confirmed loss)', () => {
+    const { out } = ledgerOf([row(undefined, '2'), row(undefined, '2'), row('', '2.0'), row('x', '3'), row('x', '3')]);
+    const a = out.repeated.get('a')!;
+    expect([a.rows, a.units.toString(), a.unnamed?.rows, a.unnamed?.units.toString()]).toEqual([3, '7', 2, '4']);
+  });
+
+  it('a row with another quantity, time or customer, or with neither an ID nor a time, repeats nothing', () => {
+    expect(repeated([row('x', '2'), row('x', '3'), row('x', '2', '2026-01-03T00:00:00Z'), row('x', '2', at, 'b'), row(undefined, '2'), row(undefined, '3'), row(undefined, '2', at, 'b')])).toEqual({ repeated: {}, warnings: [] });
+    expect(repeated([row(undefined, '2', ''), row(undefined, '2', '')]).repeated).toEqual({});
+    // Outside the period, a repeat adds nothing to it.
+    expect(repeated([row('x', '2', '2026-02-02T00:00:00Z'), row('x', '2', '2026-02-02T00:00:00Z')]).repeated).toEqual({});
+  });
+
+  it('adds what a compact read counted before its rows were summed', () => {
+    expect(repeated([row('x', '2'), row('x', '2')], { ledgerDuplicates: { a: { rows: 2, units: '5' }, c: { rows: 1, units: '7' } } })).toEqual({
+      repeated: { a: [3, '7'], c: [1, '7'] }, warnings: [expect.stringMatching(/^4 ledger rows repeat another row exactly/)],
+    });
+    expect(repeated([{ ...row('x', '2'), count: 3 }, { ...row('x', '2'), count: 3 }]).repeated).toEqual({ a: [3, '2'] });
+  });
+
+  it("a compact read's placeholder for a customer outside the period stands for no row", () => {
+    const { out, totals, ctx } = ledgerOf([{ customer: 'z', quantity: '0', count: 0 }, { customer: 'a', quantity: '2', timestamp: at }]);
+    expect([totals, out.ledgerRows.length, [...out.undated], ctx.warnings]).toEqual([{ a: '2' }, 1, [], []]);
   });
 });
 

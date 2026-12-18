@@ -1,5 +1,5 @@
 /**
- * Metronome contracts, read (never written) for `kirbege assure --metronome-invoices`: the overrides that change
+ * Metronome contracts, read (never written) for `kirbege assure --invoices-from metronome`: the overrides that change
  * a customer's price, and the prepaid commits and credits their invoices should draw down.
  *
  * Read with POST /v2/contracts/list { customer_id, include_ledgers: true }, a list call ("For a given customer,
@@ -23,7 +23,7 @@
  * invoice deductions; for postpaid commitments, ones counting spend on other products than the plan's. A price that cannot be modelled makes the customer's price unknown, so
  * a contract term is never reported as a confirmed loss.
  */
-import { Decimal } from 'decimal.js';
+import { Decimal } from '@kirbege/core';
 import { minorToMajor } from '@kirbege/core';
 import type { PricingModel, UsagePrice } from '@kirbege/pricing-engine';
 import type { MetronomeClient } from './client.js';
@@ -76,28 +76,36 @@ export interface MetronomeContract {
   credits?: MetronomeCommit[];
 }
 
-/** Each customer's contracts (all pages), keyed by your customer ID. */
-export async function fetchMetronomeContracts(client: MetronomeClient, customers: Record<string, string>): Promise<{ contracts: Record<string, MetronomeContract[]>; warnings: string[] }> {
+/**
+ * Each customer's contracts (all pages), keyed by your customer ID. One that cannot be read is in `unread` with the
+ * reason, and the others are kept: what their contract says about their price is not known, which is not the same as
+ * a contract that says nothing.
+ */
+export async function fetchMetronomeContracts(client: MetronomeClient, customers: Record<string, string>): Promise<{ contracts: Record<string, MetronomeContract[]>; unread: Record<string, string> }> {
   const contracts: Record<string, MetronomeContract[]> = {};
-  const warnings: string[] = [];
+  const unread: Record<string, string> = {};
   for (const [ledgerId, uuid] of Object.entries(customers)) {
-    const out: MetronomeContract[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: { data: MetronomeContract[]; next_page?: string | null } = await client.request('POST', '/v2/contracts/list', {
-        body: { customer_id: uuid, include_ledgers: true, ...(cursor ? { cursor } : {}) },
-      });
-      out.push(...page.data);
-      cursor = page.next_page ?? null;
-    } while (cursor);
-    contracts[ledgerId] = out;
+    try {
+      const out: MetronomeContract[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { data: MetronomeContract[]; next_page?: string | null } = await client.postQuery('/v2/contracts/list', { customer_id: uuid, include_ledgers: true, ...(cursor ? { cursor } : {}) });
+        out.push(...page.data);
+        cursor = page.next_page ?? null;
+      } while (cursor);
+      contracts[ledgerId] = out;
+    } catch (err) {
+      unread[ledgerId] = (err as Error).message;
+    }
   }
-  return { contracts, warnings };
+  return { contracts, unread };
 }
 
 export interface ContractTerms {
   /** The customer's usage price under their contract, when an override changes it and it could be modelled. */
   usage?: UsagePrice;
+  /** The rate replaces the plan's, so the plan's free allowance and cap (includedUnits, maxBillableUnits) go with it. */
+  replacesAllowance?: true;
   /** How it was derived, for the plan's name in the report. */
   label?: string;
   /** Why the customer's price is not known, when an override applies that could not be modelled. */
@@ -140,7 +148,7 @@ const overlaps = (s: string, e: string | null | undefined, start: number, end: n
 /** A multiplier override applied to the plan's list price: every unit price (and tier fee) times the multiplier. */
 function scaleUsage(usage: UsagePrice, m: number): UsagePrice {
   const k = new Decimal(String(m));
-  const times = (p: Decimal.Value) => new Decimal(p).times(k).toString();
+  const times = (p: string | number | Decimal) => new Decimal(p).times(k).toString();
   if (usage.type === 'per_unit') return { ...usage, unitPrice: times(usage.unitPrice) };
   if (usage.type === 'package') return { ...usage, packagePrice: times(usage.packagePrice) };
   return { ...usage, tiers: usage.tiers.map((t) => ({ ...t, ...(t.unitPrice !== undefined ? { unitPrice: times(t.unitPrice) } : {}), ...(t.flatFee !== undefined ? { flatFee: times(t.flatFee) } : {}) })) };
@@ -240,7 +248,7 @@ export function contractTerms(contracts: MetronomeContract[], opts: { period: { 
       try { usage = o.overwrite_rate ? metronomeUsagePrice(o.overwrite_rate) : 'it has no rate'; } catch (err) { usage = (err as Error).message; }
       if (typeof usage === 'string') out.priceUnknown = why(o, `an overwrite Kirbege cannot read (${usage})`);
       else if (usage.currency !== opts.model.currency.toLowerCase()) out.priceUnknown = why(o, `an overwrite in ${usage.currency.toUpperCase()}`);
-      else { out.usage = usage.usage; out.label = `contract ${contract.id} override ${o.id}`; }
+      else { out.usage = usage.usage; out.replacesAllowance = true; out.label = `contract ${contract.id} override ${o.id}`; }
     }
   } else if (!out.priceUnknown && multipliers.length + tiered.length) {
     // One override applies, never several (Metronome: "Overrides don't stack"). Which one depends on the contract's
@@ -258,7 +266,9 @@ export function contractTerms(contracts: MetronomeContract[], opts: { period: { 
       else chosen = ranked[0];
     } else out.priceUnknown = `Metronome contract ${contract.id} has ${all.length} multiplier overrides, and which one applies depends on a prioritization Metronome's API does not return`;
     if (chosen && (chosen.type ?? '').toUpperCase() === 'TIERED') {
-      const t = tieredUsage(opts.model.usage, chosen.override_tiers ?? []);
+      // A free allowance or a cap makes the list price a tiered one, whatever its type says.
+      const limit = opts.model.includedUnits !== undefined ? 'a free allowance' : opts.model.maxBillableUnits !== undefined ? 'a cap on billable units' : undefined;
+      const t = limit ? `a tiered override on a list price with ${limit}` : tieredUsage(opts.model.usage, chosen.override_tiers ?? []);
       if (typeof t === 'string') out.priceUnknown = why(chosen, t);
       else { out.usage = t; out.label = `contract ${contract.id} tiered override ${chosen.id}`; }
     } else if (chosen) { out.usage = scaleUsage(opts.model.usage, chosen.multiplier!); out.label = `contract ${contract.id} override ${chosen.id} (× ${chosen.multiplier})`; }

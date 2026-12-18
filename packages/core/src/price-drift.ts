@@ -7,7 +7,7 @@
  * provider's own invoice arithmetic matches the engine is a separate question (reconciliation answers it).
  * Used by `drift --from stripe` and `kirbege drift --from metronome|lago`.
  */
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import { calculateInvoice, type PricingModel, type UsagePrice } from '@kirbege/pricing-engine';
 
 export type FindingLevel = 'error' | 'warning' | 'note';

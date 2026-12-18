@@ -22,7 +22,7 @@ export function FindingDetail({ id }: { id: string }) {
   const row = findingRows(state.result)[Number(id)]!;
   return (
     <DetailPage
-      title={f.kind === 'silent' ? 'Meter went silent' : 'Counted and billed differ'}
+      title={f.kind === 'silent' ? 'Meter went silent' : f.kind === 'unbilled' ? 'Counted on a meter no line bills' : 'Counted and billed differ'}
       description={`${f.customer} · ${row.period}`}
       breadcrumbs={back}
       primaryColumn={

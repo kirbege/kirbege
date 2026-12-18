@@ -5,7 +5,8 @@
  * invoice quantity that was not the period's usage.
  */
 import { describe, expect, it } from 'vitest';
-import { reconcileRevenue, reconcileRevenueByDimension, type AssuranceInput, type NormalizedInvoice } from '../src/index.js';
+import type { AssuranceInput, NormalizedInvoice } from '../src/index.js';
+import { reconcileRevenue, reconcileRevenueByDimension } from './known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const perUnit = (unitPrice: string) => ({ currency: 'usd', usage: { type: 'per_unit' as const, unitPrice } });
@@ -118,7 +119,9 @@ describe('an invoice as evidence about events absent from the send log', () => {
   it('an invoice for exactly the period that bills all the usage withdraws the finding: the log has a gap', () => {
     const r = run({}, [{ id: 'l1', kind: 'usage', quantity: '30', amountMinor: 3000 }]);
     expect(never(r)).toEqual([]);
-    expect(r.warnings.join('\n')).toMatch(/send log has a gap/);
+    // Said on the one note there is, and no money claimed in either direction: the invoice bills what was recorded.
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.impact.amountMinor])).toEqual([['count_disagrees', 'investigate', null]]);
+    expect(r.discrepancies[0]!.evidence.map((e) => e.detail).join('\n')).toMatch(/send log has a gap/);
   });
 
   it('a month-to-date invoice read for one day does not: its quantity is not that day\'s usage', () => {
@@ -129,9 +132,11 @@ describe('an invoice as evidence about events absent from the send log', () => {
   });
 
   it('an invoice that shows no quantity is not read as billing none', () => {
-    const r = run({}, [{ id: 'l1', kind: 'usage', amountMinor: 3000 }]);
+    const r = run({}, [{ id: 'l1', kind: 'usage', amountMinor: 2000 }]);
     expect(never(r)).toHaveLength(1);
     expect(never(r)[0]!.evidence.map((e) => e.detail).join('\n')).not.toMatch(/the invoice bills 0/);
+    // A charge for all 30 recorded units says e2 was billed, whatever the log lacks.
+    expect(never(run({}, [{ id: 'l1', kind: 'usage', amountMinor: 3000 }]))).toEqual([]);
   });
 
   it('nor is an invoice with no usage line at all (fees billed in advance)', () => {

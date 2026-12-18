@@ -27,7 +27,7 @@ table or column that references a user fails that test until it is added here.
 | Record | On account deletion | Why, and how long what stays is kept |
 |---|---|---|
 | `users.email` | deleted | The account itself. |
-| `memberships.user_id` | deleted | They leave every organization. |
+| `memberships.user_id` | deleted | They leave every organization. With each membership go that organization's approvals of their passkeys and their requests for one (`passkey_approvals`, `passkey_requests`), as when a member is removed. |
 | `sessions.user_id` | deleted | Every session ends. Also holds the browser's user agent. |
 | `passkeys.user_id` | deleted | Public keys only; the private key never left their device. |
 | `user_identities.user_id` | deleted | Linked Google, Microsoft and single sign-on accounts, with the email the provider gave. |
@@ -36,6 +36,7 @@ table or column that references a user fails that test until it is added here.
 | `security_events.user_id` | deleted | Their own sign-in history (otherwise purged after 400 days). |
 | `auth_flows.user_id` | deleted | Sign-ins and passkey registrations in progress (otherwise purged after 10 minutes). |
 | `stripe_oauth_states.user_id` | deleted | "Connect Stripe" started and not finished (otherwise purged once expired). |
+| `notification_outbox.user_id` | deleted | Alerts and invitations still waiting to be emailed to them (otherwise deleted on delivery, or after 24 hours). |
 | `login_tokens.email` | deleted | Sign-in and confirmation links still addressed to them, deleted by email (no foreign key). Otherwise purged daily once expired. |
 | `discrepancies.status_by` | cleared | The finding keeps its status and note: they are the organization's record of a billing decision. |
 | `discrepancies.assignee_id` | cleared | The finding becomes unassigned. |
@@ -51,7 +52,7 @@ table or column that references a user fails that test until it is added here.
 | `ci_trust_rules.created_by` | cleared | CI trust rules belong to the organization and keep letting its CI upload. An admin removes them in Settings if wanted. |
 | `audit_log.actor_id` | kept (random id only) | The audit log is append-only and hash-chained; changing an entry breaks the chain. Entries keep the account's random id, which no longer resolves to an email once the user row is gone. Kept as long as the organization exists; deleted with it. Entries hold ids and settings, never emails (`audit()` callers pass ids). |
 | `audit_log.target` | kept (random id only) | As above (for example `member.added` names the member by id). |
-| `rate_limit_hits.key_hash` | kept until purged | SHA-256 of `email:<address>` for sign-in limits: a hash, not reversible without guessing the address. Purged after 24 hours. |
+| `rate_limit_hits.key_hash` | kept until purged | SHA-256 of `email:<address>` and `email-day:<address>` (sign-in links), `confirm-email:<address>` (links to confirm it is you), `invite-email:<address>` (invitations to them) and `invite:<user id>` (invitations they sent): hashes, not reversible without guessing the address. Purged daily once older than the longest configured limit window, at least 24 hours (with the default limits, 24 hours). |
 | `rate_limit_counters.key_hash` | kept until purged | SHA-256 of `<limit>:user:<id>`. Purged after two of the longest windows (48 hours by default). |
 
 ## Outside the database
@@ -60,7 +61,7 @@ table or column that references a user fails that test until it is added here.
 |---|---|---|
 | Database backups | Not changed. Backups taken before the deletion hold the account until they expire. | Retention is the operator's backup schedule (`docs/security/BACKUP_AND_RECOVERY.md`). The account page says so. |
 | Email provider (Resend, when configured) | Not changed by the hub. | Emails already sent: the provider's own retention (`docs/legal/SUBPROCESSORS.md`). |
-| Request logs | Hold no email address and no user id (`apps/hub/src/log.ts` sanitizes every field). | |
+| Request logs | Hold no email address (`apps/hub/src/log.ts` sanitizes every field). The deletion itself is logged with the account's random id (`account deleted`, `user`), so it can be applied again after a restore from an older backup (`BACKUP_AND_RECOVERY.md`). | Kept as long as the host keeps its logs. |
 | Organization exports already downloaded | Not reachable. | The owner's copy. |
 | Directory sync (WorkOS) | The person may be provisioned again if the identity provider still lists them. | The organization removes them from its directory. |
 

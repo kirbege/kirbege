@@ -13,8 +13,8 @@ var __commonJS = (cb, mod2) => function __require() {
   }
 };
 var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
+  for (var name3 in all)
+    __defProp(target, name3, { get: all[name3], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -307,8 +307,8 @@ var require_directives = __commonJS({
           this.atNextDocument = false;
         }
         const parts = line.trim().split(/[ \t]+/);
-        const name = parts.shift();
-        switch (name) {
+        const name3 = parts.shift();
+        switch (name3) {
           case "%TAG": {
             if (parts.length !== 2) {
               onError(0, "%TAG directive should contain exactly two parts");
@@ -336,7 +336,7 @@ var require_directives = __commonJS({
             }
           }
           default:
-            onError(0, `Unknown directive ${name}`, true);
+            onError(0, `Unknown directive ${name3}`, true);
             return false;
         }
       }
@@ -445,9 +445,9 @@ var require_anchors = __commonJS({
     }
     function findNewAnchor(prefix, exclude) {
       for (let i = 1; true; ++i) {
-        const name = `${prefix}${i}`;
-        if (!exclude.has(name))
-          return name;
+        const name3 = `${prefix}${i}`;
+        if (!exclude.has(name3))
+          return name3;
       }
     }
     function createNodeAnchors(doc, prefix) {
@@ -1000,14 +1000,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text3, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text;
+        return text3;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text.length <= endStep)
-        return text;
+      if (text3.length <= endStep)
+        return text3;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -1024,14 +1024,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text, i, indent.length);
+        i = consumeMoreIndentedLines(text3, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text[i += 1]; ) {
+      for (let ch; ch = text3[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text[i + 1]) {
+          switch (text3[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -1048,12 +1048,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text, i, indent.length);
+            i = consumeMoreIndentedLines(text3, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
+            const next = text3[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -1065,12 +1065,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text[i += 1];
+                ch = text3[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text;
+                return text3;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -1085,39 +1085,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text;
+        return text3;
       if (onFold)
         onFold();
-      let res = text.slice(0, folds[0]);
+      let res = text3.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text.length;
+        const end2 = folds[i2 + 1] || text3.length;
         if (fold === 0)
           res = `
-${indent}${text.slice(0, end2)}`;
+${indent}${text3.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text[fold]}\\`;
+            res += `${text3[fold]}\\`;
           res += `
-${indent}${text.slice(fold + 1, end2)}`;
+${indent}${text3.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text, i, indent) {
+    function consumeMoreIndentedLines(text3, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text[start];
+      let ch = text3[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text[++i];
+          ch = text3[++i];
         } else {
           do {
-            ch = text[++i];
+            ch = text3[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text[start];
+          ch = text3[start];
         }
       }
       return end;
@@ -1484,8 +1484,8 @@ var require_stringify = __commonJS({
         tagObj = tags.find((t) => t.nodeClass && obj instanceof t.nodeClass);
       }
       if (!tagObj) {
-        const name = obj?.constructor?.name ?? (obj === null ? "null" : typeof obj);
-        throw new Error(`Tag not resolved for ${name} value`);
+        const name3 = obj?.constructor?.name ?? (obj === null ? "null" : typeof obj);
+        throw new Error(`Tag not resolved for ${name3} value`);
       }
       return tagObj;
     }
@@ -3484,11 +3484,11 @@ var require_Document = __commonJS({
        * `name` will be used as a prefix for a new unique anchor.
        * If `name` is undefined, the generated anchor will use 'a' as a prefix.
        */
-      createAlias(node2, name) {
+      createAlias(node2, name3) {
         if (!node2.anchor) {
           const prev = anchors.anchorNames(this);
           node2.anchor = // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          !name || prev.has(name) ? anchors.findNewAnchor(name || "a", prev) : name;
+          !name3 || prev.has(name3) ? anchors.findNewAnchor(name3 || "a", prev) : name3;
         }
         return new Alias.Alias(node2.anchor);
       }
@@ -3707,9 +3707,9 @@ var require_errors = __commonJS({
   "../../node_modules/yaml/dist/errors.js"(exports2) {
     "use strict";
     var YAMLError = class extends Error {
-      constructor(name, pos, code, message) {
+      constructor(name3, pos, code, message) {
         super();
-        this.name = name;
+        this.name = name3;
         this.code = code;
         this.message = message;
         this.pos = pos;
@@ -3996,10 +3996,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -4013,7 +4013,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep) {
+          if (!keyProps.anchor && !keyProps.tag && !sep2) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map2.comment)
@@ -4037,7 +4037,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map2.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep ?? [], {
+        const valueProps = resolveProps.resolveProps(sep2 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -4053,7 +4053,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep2, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -4144,7 +4144,7 @@ var require_resolve_end = __commonJS({
       let comment2 = "";
       if (end) {
         let hasSpace = false;
-        let sep = "";
+        let sep2 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -4158,13 +4158,13 @@ var require_resolve_end = __commonJS({
               if (!comment2)
                 comment2 = cb;
               else
-                comment2 += sep + cb;
-              sep = "";
+                comment2 += sep2 + cb;
+              sep2 = "";
               break;
             }
             case "newline":
               if (comment2)
-                sep += source;
+                sep2 += source;
               hasSpace = true;
               break;
             default:
@@ -4207,18 +4207,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep && !value) {
+          if (!props.anchor && !props.tag && !sep2 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -4272,8 +4272,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap2 && !sep && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep, null, props, onError);
+        if (!isMap2 && !sep2 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep2, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -4285,7 +4285,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep ?? [], {
+          const valueProps = resolveProps.resolveProps(sep2 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -4296,8 +4296,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap2 && !props.found && ctx.options.strict) {
-              if (sep)
-                for (const st of sep) {
+              if (sep2)
+                for (const st of sep2) {
                   if (st === valueProps.found)
                     break;
                   if (st.type === "newline") {
@@ -4314,7 +4314,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep2, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -4349,8 +4349,8 @@ var require_resolve_flow_collection = __commonJS({
       if (ce?.source === expectedEnd)
         cePos = ce.offset + ce.source.length;
       else {
-        const name = fcName[0].toUpperCase() + fcName.substring(1);
-        const msg = atRoot ? `${name} must end with a ${expectedEnd}` : `${name} in block collection must be sufficiently indented and end with a ${expectedEnd}`;
+        const name3 = fcName[0].toUpperCase() + fcName.substring(1);
+        const msg = atRoot ? `${name3} must end with a ${expectedEnd}` : `${name3} in block collection must be sufficiently indented and end with a ${expectedEnd}`;
         onError(offset, atRoot ? "MISSING_CHAR" : "BAD_INDENT", msg);
         if (ce && ce.source.length !== 1)
           ee.unshift(ce);
@@ -4494,7 +4494,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep = "";
+      let sep2 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -4511,24 +4511,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep + indent.slice(trimIndent) + content;
-          sep = "\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep === " ")
-            sep = "\n";
-          else if (!prevMoreIndented && sep === "\n")
-            sep = "\n\n";
-          value += sep + indent.slice(trimIndent) + content;
-          sep = "\n";
+          if (sep2 === " ")
+            sep2 = "\n";
+          else if (!prevMoreIndented && sep2 === "\n")
+            sep2 = "\n\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep === "\n")
+          if (sep2 === "\n")
             value += "\n";
           else
-            sep = "\n";
+            sep2 = "\n";
         } else {
-          value += sep + content;
-          sep = " ";
+          value += sep2 + content;
+          sep2 = " ";
           prevMoreIndented = false;
         }
       }
@@ -4711,25 +4711,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep = " ";
+      let sep2 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep === "\n")
-            res += sep;
+          if (sep2 === "\n")
+            res += sep2;
           else
-            sep = "\n";
+            sep2 = "\n";
         } else {
-          res += sep + lm;
-          sep = " ";
+          res += sep2 + lm;
+          sep2 = " ";
         }
         pos = line.lastIndex;
       }
       const last = /[ \t]*(.*)/sy;
       last.lastIndex = pos;
       match = last.exec(source);
-      return res + sep + (match?.[1] ?? "");
+      return res + sep2 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -5539,14 +5539,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep, value }) {
+    function stringifyItem({ start, key, sep: sep2, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
       if (key)
         res += stringifyToken(key);
-      if (sep)
-        for (const st of sep)
+      if (sep2)
+        for (const st of sep2)
           res += st.source;
       if (value)
         res += stringifyToken(value);
@@ -6713,18 +6713,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep;
+          let sep2;
           if (scalar.end) {
-            sep = scalar.end;
-            sep.push(this.sourceToken);
+            sep2 = scalar.end;
+            sep2.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep = [this.sourceToken];
+            sep2 = [this.sourceToken];
           const map2 = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep }]
+            items: [{ start, key: scalar, sep: sep2 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map2;
@@ -6877,15 +6877,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
                   const key = it.key;
-                  const sep = it.sep;
-                  sep.push(this.sourceToken);
+                  const sep2 = it.sep;
+                  sep2.push(this.sourceToken);
                   delete it.key;
                   delete it.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep }]
+                    items: [{ start: start2, key, sep: sep2 }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -7079,13 +7079,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep = fc.end.splice(1, fc.end.length);
-            sep.push(this.sourceToken);
+            const sep2 = fc.end.splice(1, fc.end.length);
+            sep2.push(this.sourceToken);
             const map2 = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep }]
+              items: [{ start, key: fc, sep: sep2 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map2;
@@ -7369,13 +7369,21 @@ var import_node_path2 = require("node:path");
 
 // ../core/dist/http.js
 var MAX_TIMER_MS = 2 ** 31 - 1;
-function timeLimit(value, fallback, name) {
+function timeLimit(value, fallback, name3) {
   const v = value ?? fallback;
   if (typeof v !== "number" || !Number.isFinite(v) || v <= 0)
-    throw new RangeError(`${name} must be a positive number of milliseconds, got ${String(value)}`);
+    throw new RangeError(`${name3} must be a positive number of milliseconds, got ${String(value)}`);
   return Math.min(Math.ceil(v), MAX_TIMER_MS);
 }
 var boundedFetch = (timeoutMs = 3e4) => (url2, init) => globalThis.fetch(url2, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeLimit(timeoutMs, 3e4, "timeoutMs")) });
+
+// ../core/dist/markdown.js
+function mdText(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[\\`*[\]|~]/g, "\\$&").replace(/(^|[^0-9A-Za-z])_|_(?=[^0-9A-Za-z]|$)/g, (_m, before) => before === void 0 ? "\\_" : `${before}\\_`).replace(/(^|[^0-9A-Za-z])@(?=[0-9A-Za-z])/g, "$1@&#8203;").replace(/\s*\r?\n\s*/g, " ");
+}
+function mdCode(s) {
+  return `\`${s.replace(/`/g, "'").replace(/\s*\r?\n\s*/g, " ")}\``;
+}
 
 // ../core/dist/minor.js
 var LIMIT = BigInt(Number.MAX_SAFE_INTEGER);
@@ -9259,17 +9267,17 @@ function cosh(x) {
 }
 function clone(obj) {
   var i, p, ps;
-  function Decimal2(v) {
+  function Decimal3(v) {
     var e, i2, t, x = this;
-    if (!(x instanceof Decimal2)) return new Decimal2(v);
-    x.constructor = Decimal2;
+    if (!(x instanceof Decimal3)) return new Decimal3(v);
+    x.constructor = Decimal3;
     if (isDecimalInstance(v)) {
       x.s = v.s;
       if (external) {
-        if (!v.d || v.e > Decimal2.maxE) {
+        if (!v.d || v.e > Decimal3.maxE) {
           x.e = NaN;
           x.d = null;
-        } else if (v.e < Decimal2.minE) {
+        } else if (v.e < Decimal3.minE) {
           x.e = 0;
           x.d = [0];
         } else {
@@ -9299,10 +9307,10 @@ function clone(obj) {
       if (v === ~~v && v < 1e7) {
         for (e = 0, i2 = v; i2 >= 10; i2 /= 10) e++;
         if (external) {
-          if (e > Decimal2.maxE) {
+          if (e > Decimal3.maxE) {
             x.e = NaN;
             x.d = null;
-          } else if (e < Decimal2.minE) {
+          } else if (e < Decimal3.minE) {
             x.e = 0;
             x.d = [0];
           } else {
@@ -9344,58 +9352,58 @@ function clone(obj) {
     }
     throw Error(invalidArgument + v);
   }
-  Decimal2.prototype = P;
-  Decimal2.ROUND_UP = 0;
-  Decimal2.ROUND_DOWN = 1;
-  Decimal2.ROUND_CEIL = 2;
-  Decimal2.ROUND_FLOOR = 3;
-  Decimal2.ROUND_HALF_UP = 4;
-  Decimal2.ROUND_HALF_DOWN = 5;
-  Decimal2.ROUND_HALF_EVEN = 6;
-  Decimal2.ROUND_HALF_CEIL = 7;
-  Decimal2.ROUND_HALF_FLOOR = 8;
-  Decimal2.EUCLID = 9;
-  Decimal2.config = Decimal2.set = config;
-  Decimal2.clone = clone;
-  Decimal2.isDecimal = isDecimalInstance;
-  Decimal2.abs = abs;
-  Decimal2.acos = acos;
-  Decimal2.acosh = acosh;
-  Decimal2.add = add;
-  Decimal2.asin = asin;
-  Decimal2.asinh = asinh;
-  Decimal2.atan = atan;
-  Decimal2.atanh = atanh;
-  Decimal2.atan2 = atan2;
-  Decimal2.cbrt = cbrt;
-  Decimal2.ceil = ceil;
-  Decimal2.clamp = clamp;
-  Decimal2.cos = cos;
-  Decimal2.cosh = cosh;
-  Decimal2.div = div;
-  Decimal2.exp = exp;
-  Decimal2.floor = floor;
-  Decimal2.hypot = hypot;
-  Decimal2.ln = ln;
-  Decimal2.log = log;
-  Decimal2.log10 = log10;
-  Decimal2.log2 = log2;
-  Decimal2.max = max;
-  Decimal2.min = min;
-  Decimal2.mod = mod;
-  Decimal2.mul = mul;
-  Decimal2.pow = pow;
-  Decimal2.random = random;
-  Decimal2.round = round;
-  Decimal2.sign = sign;
-  Decimal2.sin = sin;
-  Decimal2.sinh = sinh;
-  Decimal2.sqrt = sqrt;
-  Decimal2.sub = sub;
-  Decimal2.sum = sum;
-  Decimal2.tan = tan;
-  Decimal2.tanh = tanh;
-  Decimal2.trunc = trunc;
+  Decimal3.prototype = P;
+  Decimal3.ROUND_UP = 0;
+  Decimal3.ROUND_DOWN = 1;
+  Decimal3.ROUND_CEIL = 2;
+  Decimal3.ROUND_FLOOR = 3;
+  Decimal3.ROUND_HALF_UP = 4;
+  Decimal3.ROUND_HALF_DOWN = 5;
+  Decimal3.ROUND_HALF_EVEN = 6;
+  Decimal3.ROUND_HALF_CEIL = 7;
+  Decimal3.ROUND_HALF_FLOOR = 8;
+  Decimal3.EUCLID = 9;
+  Decimal3.config = Decimal3.set = config;
+  Decimal3.clone = clone;
+  Decimal3.isDecimal = isDecimalInstance;
+  Decimal3.abs = abs;
+  Decimal3.acos = acos;
+  Decimal3.acosh = acosh;
+  Decimal3.add = add;
+  Decimal3.asin = asin;
+  Decimal3.asinh = asinh;
+  Decimal3.atan = atan;
+  Decimal3.atanh = atanh;
+  Decimal3.atan2 = atan2;
+  Decimal3.cbrt = cbrt;
+  Decimal3.ceil = ceil;
+  Decimal3.clamp = clamp;
+  Decimal3.cos = cos;
+  Decimal3.cosh = cosh;
+  Decimal3.div = div;
+  Decimal3.exp = exp;
+  Decimal3.floor = floor;
+  Decimal3.hypot = hypot;
+  Decimal3.ln = ln;
+  Decimal3.log = log;
+  Decimal3.log10 = log10;
+  Decimal3.log2 = log2;
+  Decimal3.max = max;
+  Decimal3.min = min;
+  Decimal3.mod = mod;
+  Decimal3.mul = mul;
+  Decimal3.pow = pow;
+  Decimal3.random = random;
+  Decimal3.round = round;
+  Decimal3.sign = sign;
+  Decimal3.sin = sin;
+  Decimal3.sinh = sinh;
+  Decimal3.sqrt = sqrt;
+  Decimal3.sub = sub;
+  Decimal3.sum = sum;
+  Decimal3.tan = tan;
+  Decimal3.tanh = tanh;
+  Decimal3.trunc = trunc;
   if (obj === void 0) obj = {};
   if (obj) {
     if (obj.defaults !== true) {
@@ -9403,8 +9411,8 @@ function clone(obj) {
       for (i = 0; i < ps.length; ) if (!obj.hasOwnProperty(p = ps[i++])) obj[p] = this[p];
     }
   }
-  Decimal2.config(obj);
-  return Decimal2;
+  Decimal3.config(obj);
+  return Decimal3;
 }
 function div(x, y) {
   return new this(x).div(y);
@@ -9556,8 +9564,11 @@ var Decimal = P.constructor = clone(DEFAULTS);
 LN10 = new Decimal(LN10);
 PI = new Decimal(PI);
 
+// ../core/dist/decimal.js
+var Decimal2 = Decimal.clone({ precision: 50, toExpNeg: -60, toExpPos: 100 });
+
 // ../core/dist/meter.js
-var D = Decimal.clone({ precision: 50, toExpNeg: -30, toExpPos: 40 });
+var D = Decimal2;
 var DEFAULT_METER = {
   aggregation: "sum",
   dedupeWindowHours: 24,
@@ -9773,13 +9784,13 @@ function processEvents(meter, events, period) {
       reject("invalid_quantity", `quantity "${String(e.quantity)}" is not a decimal number`);
       continue;
     }
-    const quantity = new D(qStr);
-    if (quantity.isNegative() && !quantity.isZero() && !meter.allowNegative) {
-      reject("negative_quantity", `negative quantity ${quantity.toString()} is not allowed by this meter`);
+    const quantity2 = new D(qStr);
+    if (quantity2.isNegative() && !quantity2.isZero() && !meter.allowNegative) {
+      reject("negative_quantity", `negative quantity ${quantity2.toString()} is not allowed by this meter`);
       continue;
     }
-    if (meter.integerOnly && !quantity.isInteger()) {
-      reject("non_integer_quantity", `quantity ${quantity.toString()} is not a whole number`);
+    if (meter.integerOnly && !quantity2.isInteger()) {
+      reject("non_integer_quantity", `quantity ${quantity2.toString()} is not a whole number`);
       continue;
     }
     const key = e.idempotencyKey ?? e.id;
@@ -9831,7 +9842,7 @@ function processEvents(meter, events, period) {
       message: windowExpiredFor ? meter.dedupeWindowHours === 0 ? `counted AGAIN: identifier "${key}" repeats event ${windowExpiredFor}, and this provider is set not to deduplicate (dedupeWindowHours: 0)` : `counted AGAIN: identifier "${key}" repeats event ${windowExpiredFor} but arrived after the ${meter.dedupeWindowHours}h dedupe window` : "counted",
       ...windowExpiredFor ? { dedupeWindowExpiredFor: windowExpiredFor } : {}
     };
-    acceptedEntry.entry = { customerId: e.customerId, quantity, ts, rcv, i };
+    acceptedEntry.entry = { customerId: e.customerId, quantity: quantity2, ts, rcv, i };
     counted.push(acceptedEntry.entry);
   }
   const superseded = /* @__PURE__ */ new Set();
@@ -9908,6 +9919,12 @@ function processEvents(meter, events, period) {
   }
   return { outcomes, usageByCustomer };
 }
+
+// ../core/dist/provider-registry.js
+var PROVIDER_IDS = ["stripe", "metronome", "lago", "orb", "openmeter", "polar", "chargebee", "threescale"];
+
+// ../core/dist/labels.js
+var isStripeDashboardUrl = (url2) => typeof url2 === "string" && /^https:\/\/dashboard\.stripe\.com\/(test\/)?(invoices|customers|subscriptions)\/(in|cus|sub)_[A-Za-z0-9]+$/.test(url2);
 
 // ../core/dist/native-fixes.js
 var ORB_BACKFILL_MAX_DAYS = 31;
@@ -10007,6 +10024,20 @@ var NATIVE_FIXES = {
       checked: "2026-12-10"
     }
   ]
+};
+
+// ../core/dist/proof.js
+var FACTS = ["customer", "unit", "time", "subscribed", "counted", "elsewhere", "charged", "invoiced", "final", "plan", "discount", "credit", "given_back", "whole", "reader", "pricing"];
+var ALWAYS = ["whole", "reader", "pricing"];
+var NEEDS = {
+  usage_under: ["customer", "unit", "time", "subscribed", "counted", "elsewhere", "discount", "credit", ...ALWAYS],
+  usage_over: ["customer", "unit", "time", "counted", "charged", "discount", "given_back", ...ALWAYS],
+  // The count against the invoice: the records are not in it, so neither are their times. Their unit is, as the plan's
+  // price is for one of it: a right invoice for 20, of tens of units, was read as 180 too few at that price.
+  quantity_under: ["unit", "subscribed", "counted", "invoiced", "final", "discount", "credit", ...ALWAYS],
+  quantity_over: ["unit", "counted", "final", "discount", "given_back", ...ALWAYS],
+  price_under: ["unit", "invoiced", "final", "plan", "discount", "credit", ...ALWAYS],
+  price_over: ["unit", "final", "plan", "discount", "given_back", ...ALWAYS]
 };
 
 // ../core/dist/config.js
@@ -11131,12 +11162,12 @@ function merge(a, b) {
   });
   return clone2(a, def);
 }
-function partial(Class2, schema, mask, name = "partial") {
+function partial(Class2, schema, mask, name3 = "partial") {
   const currDef = schema._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
   if (hasChecks) {
-    throw new Error(`.${name}() cannot be used on object schemas containing refinements`);
+    throw new Error(`.${name3}() cannot be used on object schemas containing refinements`);
   }
   const selected = mask ? new Set(maskedKeys(schema, mask)) : void 0;
   const newShape = {};
@@ -11476,7 +11507,7 @@ function newError(Definition) {
   return new Definition();
 }
 // @__NO_SIDE_EFFECTS__
-function $constructor(name, initializer3, proto, params) {
+function $constructor(name3, initializer3, proto, params) {
   const zodProto = {};
   function Internals(def) {
     this.def = def;
@@ -11494,10 +11525,10 @@ function $constructor(name, initializer3, proto, params) {
       } finally {
         _zodDesc.value = void 0;
       }
-    } else if (inst._zod.traits.has(name)) {
+    } else if (inst._zod.traits.has(name3)) {
       return;
     }
-    inst._zod.traits.add(name);
+    inst._zod.traits.add(name3);
     initializer3(inst, def);
     if (initialized) {
       const own2 = Object.getPrototypeOf(inst);
@@ -11523,7 +11554,7 @@ function $constructor(name, initializer3, proto, params) {
   const Parent = params?.Parent ?? Object;
   class Definition extends Parent {
   }
-  Object.defineProperty(Definition, "name", { value: name });
+  Object.defineProperty(Definition, "name", { value: name3 });
   function _(def) {
     const inst = params?.Parent ? newError(Definition) : this;
     init(inst, def);
@@ -11544,10 +11575,10 @@ function $constructor(name, initializer3, proto, params) {
     value: (inst) => {
       if (params?.Parent && inst instanceof params.Parent)
         return true;
-      return inst?._zod?.traits?.has(name);
+      return inst?._zod?.traits?.has(name3);
     }
   });
-  Object.defineProperty(_, "name", { value: name });
+  Object.defineProperty(_, "name", { value: name3 });
   return _;
 }
 var $brand = /* @__PURE__ */ Symbol("zod_brand");
@@ -11557,8 +11588,8 @@ var $ZodAsyncError = class extends Error {
   }
 };
 var $ZodEncodeError = class extends Error {
-  constructor(name) {
-    super(`Encountered unidirectional transform during encode: ${name}`);
+  constructor(name3) {
+    super(`Encountered unidirectional transform during encode: ${name3}`);
     this.name = "ZodEncodeError";
   }
 };
@@ -19362,8 +19393,8 @@ function ko_default() {
 }
 
 // ../../node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = (text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+var capitalizeFirstCharacter = (text3) => {
+  return text3.charAt(0).toUpperCase() + text3.slice(1);
 };
 function getUnitTypeFromNumber(number4) {
   const abs2 = Math.abs(number4);
@@ -23085,13 +23116,13 @@ ${code}
   return fn;
 }
 function addConstant(ctx, value) {
-  for (const [name2, v] of ctx.constants) {
+  for (const [name4, v] of ctx.constants) {
     if (v === value)
-      return name2;
+      return name4;
   }
-  const name = `c${ctx.constantCounter++}`;
-  ctx.constants.set(name, value);
-  return name;
+  const name3 = `c${ctx.constantCounter++}`;
+  ctx.constants.set(name3, value);
+  return name3;
 }
 function addUserConstant(ctx, fn) {
   ctx.definite = false;
@@ -29752,7 +29783,7 @@ function stripeSeconds(v) {
   const hint = secondsHint(s);
   return hint ? `${STRIPE_NOT_UNIX_SECONDS}"${s}" ${hint}` : secondsToIso(s);
 }
-function parseRecording(text, source, opts = {}) {
+function parseRecording(text3, source, opts = {}) {
   const quantityOf2 = (props, eventName) => {
     const p = opts.quantityProperties?.[eventName] ?? opts.quantityProperty;
     return p ? str(props[p]) : "1";
@@ -29762,7 +29793,7 @@ function parseRecording(text, source, opts = {}) {
   const out = [];
   let request = 0;
   const sessions = [];
-  text.split(/\r?\n/).forEach((raw, idx) => {
+  text3.split(/\r?\n/).forEach((raw, idx) => {
     const line = raw.trim();
     if (!line)
       return;
@@ -29927,7 +29958,7 @@ function parseRecording(text, source, opts = {}) {
         const ts = e?.timestamp === void 0 || e?.timestamp === null ? sentAt ?? "" : /^\d+(\.\d+)?$/.test(str(e.timestamp)) ? new Date(Math.round(Number(e.timestamp) * 1e3)).toISOString().replace(".000Z", "Z") : `not unix seconds: ${str(e.timestamp)}`;
         out.push({
           id: tx,
-          ...sub2 ? { idempotencyKey: `${tx}|${sub2}` } : {},
+          ...sub2 ? { idempotencyKey: `${tx}|${sub2}`, scope: sub2 } : {},
           customer: str(e?.external_customer_id ?? e?.external_subscription_id) || "(missing customer)",
           eventName: str(e?.code) || "(missing code)",
           quantity: quantityOf2(props, str(e?.code)),
@@ -29971,6 +30002,7 @@ function parseRecording(text, source, opts = {}) {
         out.push({
           id,
           idempotencyKey: `${str(e?.source)}|${id}`,
+          scope: str(e?.source),
           customer: str(e?.subject) || "(missing subject)",
           eventName: str(e?.type) || "(missing type)",
           quantity: prop ? str(data[prop]) : "1",
@@ -30014,7 +30046,7 @@ function recordingProvider(events, declared, where) {
 }
 
 // ../core/dist/ledger-columns.js
-var D2 = Decimal.clone({ precision: 50, rounding: Decimal.ROUND_HALF_EVEN });
+var D2 = Decimal2.clone({ rounding: Decimal2.ROUND_HALF_EVEN });
 function tokenize(src, where) {
   const out = [];
   let i = 0;
@@ -30152,6 +30184,64 @@ function textInArithmetic(e) {
   return textInArithmetic(e.l) || textInArithmetic(e.r);
 }
 
+// ../core/dist/cost/config.js
+var expr = external_exports.string().min(1).max(500);
+var name = external_exports.string().min(1).max(200);
+var convention = external_exports.strictObject({
+  cacheReadInsideInput: external_exports.boolean(),
+  cacheWriteInsideInput: external_exports.boolean().optional(),
+  reasoningInsideOutput: external_exports.boolean().optional()
+});
+var ATTRIBUTION_KEYS = ["customer", "provider", "model", "project", "feature", "environment"];
+var scope = Object.fromEntries(ATTRIBUTION_KEYS.map((k) => [k, name.optional()]));
+var costsConfigSchema = external_exports.strictObject({
+  /** Your usage export. Default: assure.ledger. */
+  ledger: external_exports.string().min(1).optional(),
+  /** last-month, this-month, yesterday, today, 2026-01, 2026-01-15, or 2026-01-01..2026-02-01 (UTC). Default: assure.period. */
+  period: external_exports.string().min(1).optional(),
+  /** The price book file, relative to this file. */
+  prices: external_exports.string().min(1).optional(),
+  /** The model provider of every row, when the export has no column for it. */
+  provider: name.optional(),
+  /** Where each field is read from: expressions, as in ledgerColumns. */
+  columns: external_exports.strictObject({
+    id: expr.optional(),
+    timestamp: expr.optional(),
+    provider: expr.optional(),
+    model: expr.optional(),
+    customer: expr.optional(),
+    project: expr.optional(),
+    feature: expr.optional(),
+    environment: expr.optional()
+  }).optional(),
+  /** Raw token counts as the export has them; the provider's convention makes classes of them. */
+  tokens: external_exports.strictObject({ input: expr.optional(), cacheRead: expr.optional(), cacheWrite: expr.optional(), output: expr.optional(), reasoning: expr.optional() }).optional(),
+  /** Anything else the provider prices, by the name the price book gives it. */
+  quantities: external_exports.record(name, expr).optional(),
+  /** What a price may depend on besides the model (service_tier: tier). */
+  attributes: external_exports.record(name, expr).optional(),
+  /** How a provider's raw counts overlap, for a provider Kirbege carries no convention for, or to override one. */
+  conventions: external_exports.record(name, convention).optional(),
+  groupBy: external_exports.array(external_exports.enum(ATTRIBUTION_KEYS)).optional(),
+  /** A limit on the period's estimated cost, in the price book's currency, for everything or for what the other keys name. */
+  budgets: external_exports.array(external_exports.strictObject({ name: name.optional(), limit: external_exports.union([external_exports.string().min(1), external_exports.number()]), ...scope })).optional(),
+  /**
+   * The provider's own usage and cost reports for the period, as files you saved (provider-report.ts). The estimate is
+   * set beside them; nothing is fetched.
+   */
+  reported: external_exports.strictObject({
+    usage: external_exports.array(external_exports.string().min(1)).optional(),
+    cost: external_exports.array(external_exports.string().min(1)).optional(),
+    /** Your name for a model, to the provider's. */
+    modelAliases: external_exports.record(name, name).optional(),
+    /** Differences up to this share of the provider's figure count as a match. Default 1. */
+    tolerancePercent: external_exports.union([external_exports.string().min(1), external_exports.number().min(0).max(100)]).optional()
+  }).optional(),
+  failOn: external_exports.enum(["budget", "unpriced", "never"]).optional(),
+  output: external_exports.string().min(1).optional(),
+  markdown: external_exports.string().min(1).optional()
+});
+
 // ../core/dist/config.js
 var decimal = external_exports.union([external_exports.string(), external_exports.number()]);
 var timestamp = external_exports.string().refine((v) => parseTimestamp(v) !== null, "must be a valid ISO-8601 time with a timezone, e.g. 2026-01-01T00:00:00Z");
@@ -30168,7 +30258,7 @@ var usagePrice = external_exports.discriminatedUnion("type", [
   external_exports.strictObject({ type: external_exports.literal("graduated"), tiers: external_exports.array(tier).min(1) }),
   external_exports.strictObject({ type: external_exports.literal("volume"), tiers: external_exports.array(tier).min(1) })
 ]);
-var PROVIDER_SOURCES = ["stripe", "metronome", "lago", "orb", "openmeter", "polar", "chargebee", "threescale"];
+var PROVIDER_SOURCES = PROVIDER_IDS;
 var plan = external_exports.strictObject({
   currency: external_exports.string(),
   minorUnitDigits: external_exports.number().int().optional(),
@@ -30359,6 +30449,8 @@ var testFileSchema = external_exports.strictObject({
    * invoice line per rate, each event at the rate in force at its timestamp).
    */
   priceChanges: external_exports.array(external_exports.strictObject({ from: external_exports.string().min(1), plan: external_exports.string().min(1) })).min(1).optional(),
+  /** How `kirbege costs` reads AI usage from your export and prices it with your price book (cost/config.ts). */
+  costs: costsConfigSchema.optional(),
   /**
    * How each field is read from your usage export, when its columns have other names or need a little work:
    * `quantity: input_tokens + output_tokens`, `timestamp: ms(event_ts)`, `id: "req_" + request_id`. Fields left
@@ -30421,7 +30513,7 @@ ${external_exports.prettifyError(spec.error)}`);
     }
     const meter = provider !== void 0 && declared === void 0 ? { meter: { ...typeof rest.meter === "object" && rest.meter !== null ? rest.meter : {}, profile: provider } } : {};
     const inline = Array.isArray(rest.events) ? rest.events : [];
-    return { ...rest, ...meter, events: [...inline, ...recorded.map(({ provider: _provider, ...e }) => e)] };
+    return { ...rest, ...meter, events: [...inline, ...recorded.map(({ provider: _provider, scope: _scope, ...e }) => e)] };
   });
   return { ...raw, scenarios };
 }
@@ -30486,10 +30578,10 @@ ${external_exports.prettifyError(result.error)}`);
   });
   return file2;
 }
-function parseTestFileText(text, sourceName = "config", format = "yaml", opts = {}) {
+function parseTestFileText(text3, sourceName = "config", format = "yaml", opts = {}) {
   let raw;
   try {
-    raw = format === "json" ? JSON.parse(text) : (0, import_yaml.parse)(text);
+    raw = format === "json" ? JSON.parse(text3) : (0, import_yaml.parse)(text3);
   } catch (err) {
     throw new ConfigError(`Cannot parse ${sourceName}: ${err.message}`);
   }
@@ -30508,11 +30600,13 @@ function meterNames(file2) {
   const extra = file2.dimension?.key === "event_name" ? Object.keys(file2.dimension.plans) : [];
   return [.../* @__PURE__ */ new Set([file2.meter.eventName, ...extra])];
 }
-function resolvePlan(file2, name) {
-  const p = file2.plans[name];
+function resolvePlan(file2, name3) {
+  const p = file2.plans[name3];
   if (!p)
-    throw new ConfigError(`Unknown plan "${name}". Defined plans: ${Object.keys(file2.plans).join(", ")}`);
-  const { stripe: _stripe, metronome: _metronome, ...model } = p;
+    throw new ConfigError(`Unknown plan "${name3}". Defined plans: ${Object.keys(file2.plans).join(", ")}`);
+  const model = { ...p };
+  for (const id of PROVIDER_IDS)
+    delete model[id];
   return model;
 }
 
@@ -30558,28 +30652,28 @@ function parseTiers(tiers, field) {
   const parsed = [];
   let prev = null;
   tiers.forEach((t, i) => {
-    const name = `${field}[${i}]`;
+    const name3 = `${field}[${i}]`;
     const isLast = i === tiers.length - 1;
     let upTo = null;
     if (t.upTo === "inf") {
       if (!isLast)
-        throw new PricingError(`${name}.upTo is 'inf' but it is not the last tier`);
+        throw new PricingError(`${name3}.upTo is 'inf' but it is not the last tier`);
     } else {
       if (isLast)
-        throw new PricingError(`${name}: the last tier must have upTo: 'inf'`);
-      upTo = nonNegative(t.upTo, `${name}.upTo`);
+        throw new PricingError(`${name3}: the last tier must have upTo: 'inf'`);
+      upTo = nonNegative(t.upTo, `${name3}.upTo`);
       if (prev !== null && !upTo.greaterThan(prev)) {
-        throw new PricingError(`${name}.upTo (${upTo.toString()}) must be greater than the previous tier's (${prev.toString()})`);
+        throw new PricingError(`${name3}.upTo (${upTo.toString()}) must be greater than the previous tier's (${prev.toString()})`);
       }
       prev = upTo;
     }
     if (t.unitPrice === void 0 && t.flatFee === void 0) {
-      throw new PricingError(`${name} needs a unitPrice, a flatFee, or both`);
+      throw new PricingError(`${name3} needs a unitPrice, a flatFee, or both`);
     }
     parsed.push({
       upTo,
-      unitPrice: nonNegative(t.unitPrice, `${name}.unitPrice`),
-      flatFee: nonNegative(t.flatFee, `${name}.flatFee`)
+      unitPrice: nonNegative(t.unitPrice, `${name3}.unitPrice`),
+      flatFee: nonNegative(t.flatFee, `${name3}.flatFee`)
     });
   });
   return parsed;
@@ -30748,7 +30842,7 @@ function calculateInvoice(model, input2) {
 // ../core/dist/scenario.js
 function quantityOf(q) {
   try {
-    const d = new Decimal(q);
+    const d = new Decimal2(q);
     return d.isFinite() ? d : null;
   } catch {
     return null;
@@ -30757,7 +30851,7 @@ function quantityOf(q) {
 var STATUSES = ["counted", "duplicate", "rejected", "outside_period", "late", "cancelled", "adjustment", "superseded"];
 function decimalEquals(a, b) {
   try {
-    return new Decimal(String(a)).equals(new Decimal(String(b)));
+    return new Decimal2(String(a)).equals(new Decimal2(String(b)));
   } catch {
     return String(a) === String(b);
   }
@@ -30765,8 +30859,8 @@ function decimalEquals(a, b) {
 var decimalsIn = (s) => s.includes(".") ? s.split(".")[1].length : 0;
 function difference(actual, expected) {
   try {
-    const a = new Decimal(actual);
-    const e = new Decimal(String(expected));
+    const a = new Decimal2(actual);
+    const e = new Decimal2(String(expected));
     const d = a.minus(e).toFixed(Math.max(a.decimalPlaces(), e.decimalPlaces(), decimalsIn(actual), decimalsIn(String(expected))));
     return d.startsWith("-") ? d : `+${d}`;
   } catch {
@@ -30820,16 +30914,16 @@ function buildHints(s, events, outcomes, mismatches) {
       if (!match || !m.difference?.startsWith("+"))
         continue;
       const customer = match[1] ?? events.find((_, i) => outcomes[i]?.status === "counted")?.customerId;
-      const excess = new Decimal(m.difference.slice(1));
+      const excess = new Decimal2(m.difference.slice(1));
       const counted = events.map((e, i) => ({ e, i, ts: Date.parse(e.timestamp) })).filter(({ e, i }) => outcomes[i]?.status === "counted" && e.customerId === customer).sort((a, b) => a.ts - b.ts);
       const repeats = [];
       counted.forEach((c, i) => {
         const prev = counted.slice(0, i).reverse().find((p) => String(p.e.quantity) === String(c.e.quantity) && c.ts - p.ts <= RETRY_MS && p.ts !== c.ts);
         if (prev && (prev.e.idempotencyKey ?? prev.e.id) !== (c.e.idempotencyKey ?? c.e.id)) {
-          repeats.push({ first: prev.e.id, again: c.e.id, q: quantityOf(c.e.quantity) ?? new Decimal(0), gap: Math.round((c.ts - prev.ts) / 1e3) });
+          repeats.push({ first: prev.e.id, again: c.e.id, q: quantityOf(c.e.quantity) ?? new Decimal2(0), gap: Math.round((c.ts - prev.ts) / 1e3) });
         }
       });
-      const sum3 = repeats.reduce((acc, r) => acc.plus(r.q), new Decimal(0));
+      const sum3 = repeats.reduce((acc, r) => acc.plus(r.q), new Decimal2(0));
       if (repeats.length && sum3.eq(excess)) {
         hints.push(`${customer}'s excess of ${m.difference.slice(1)} equals ${repeats.length === 1 ? "one event that repeats" : `${repeats.length} events that repeat`} an earlier quantity seconds later under a new identifier: ${repeats.map((r) => `${r.again} (repeats ${r.first}, ${r.gap}s later)`).join(", ")}. If these are retries, the identifier must stay the same across attempts.`);
       }
@@ -30874,12 +30968,12 @@ function buildHints(s, events, outcomes, mismatches) {
     if (!match || !m.difference?.startsWith("-"))
       continue;
     const customer = match[1] ?? events.find((e) => e.cancels === void 0)?.customerId;
-    const shortfall = new Decimal(m.difference.slice(1));
+    const shortfall = new Decimal2(m.difference.slice(1));
     const dropped = events.reduce((acc, e, i) => {
       const st = outcomes[i]?.status;
       const q = quantityOf(e.quantity);
       return e.customerId === customer && st !== "counted" && st !== "adjustment" && q ? acc.plus(q) : acc;
-    }, new Decimal(0));
+    }, new Decimal2(0));
     if (shortfall.gt(dropped)) {
       const unexplained = shortfall.minus(dropped).toFixed();
       hints.push(dropped.gt(0) ? `Dropped events explain only ${dropped.toFixed()} of ${customer}'s shortfall of ${m.difference.slice(1)}; the other ${unexplained} was never sent to the provider (revenue leakage). Look for errors swallowed after retries ran out, or usage sent under another customer ID.` : `${customer}'s usage is ${m.difference.slice(1)} short and none of its events was dropped: that usage was never sent to the provider (revenue leakage). Look for errors swallowed after retries ran out, or usage sent under another customer ID.`);
@@ -30925,7 +31019,7 @@ function runScenario(file2, s) {
     ]);
     for (const customerId of [...ids].sort()) {
       const usage = usageByCustomer[customerId] ?? "0";
-      if (new Decimal(usage).isNegative()) {
+      if (new Decimal2(usage).isNegative()) {
         throw new Error(`Customer ${customerId} has negative aggregated usage (${usage}); cannot price a negative quantity`);
       }
       const credits = s.credits?.[customerId];
@@ -30962,7 +31056,7 @@ function runScenario(file2, s) {
     }
     if (ex.customers) {
       for (const c of result.customers) {
-        if (!(c.customerId in ex.customers) && !new Decimal(c.usage).isZero()) {
+        if (!(c.customerId in ex.customers) && !new Decimal2(c.usage).isZero()) {
           result.mismatches.push({ path: `customers.${c.customerId}`, expected: "not billed (not in expect.customers)", actual: `usage ${c.usage}, total ${c.invoice.total}` });
         }
       }
@@ -31009,7 +31103,7 @@ function runTestFile(file2, opts = {}) {
 function formatInvoice(invoice, indent = "") {
   const cur = invoice.currency.toUpperCase();
   const rows = invoice.lines.map((l) => {
-    const rounded = new Decimal(l.exactAmount).equals(l.amount) ? "" : `  (exact ${l.exactAmount})`;
+    const rounded = new Decimal2(l.exactAmount).equals(l.amount) ? "" : `  (exact ${l.exactAmount})`;
     return `${indent}  ${l.description.padEnd(64)} ${l.amount.padStart(12)}${rounded}`;
   });
   const summary = [
@@ -31084,8 +31178,8 @@ function formatJunit(run, suiteName = "kirbege", baseline) {
         byScenario.set(s.name, []);
     for (const c of baseline.changes)
       byScenario.get(c.scenario)?.push(c);
-    const bcases = [...byScenario].map(([name, changes]) => {
-      const open2 = `    <testcase classname="${xmlEscape(suiteName)}.baseline" name="${xmlEscape(name)}" time="0.000"`;
+    const bcases = [...byScenario].map(([name3, changes]) => {
+      const open2 = `    <testcase classname="${xmlEscape(suiteName)}.baseline" name="${xmlEscape(name3)}" time="0.000"`;
       const regressions = changes.filter((c) => c.regression);
       if (!regressions.length)
         return `${open2}/>`;
@@ -31110,7 +31204,7 @@ function formatJunit(run, suiteName = "kirbege", baseline) {
     ""
   ].join("\n");
 }
-var mdCell = (s) => s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+var mdCell = mdText;
 function largestTotalChange(cmp) {
   let best = null;
   for (const c of cmp.changes) {
@@ -31151,7 +31245,7 @@ function formatMarkdown(run, cmp, opts = {}) {
     }
   }
   if (cmp && (cmp.added.length || cmp.removed.length)) {
-    const fmt = (x) => `\`${x.scenario}${x.customer ? ` \u203A ${x.customer}` : ""}\``;
+    const fmt = (x) => mdCode(`${x.scenario}${x.customer ? ` \u203A ${x.customer}` : ""}`);
     if (cmp.added.length)
       out.push(`**New (not in baseline):** ${cmp.added.map(fmt).join(", ")}`, "");
     if (cmp.removed.length)
@@ -31199,17 +31293,17 @@ function parseBaseline(raw, source = "baseline") {
   if (!b || typeof b !== "object" || b.format !== "kirbege-baseline" || b.version !== 1 || typeof b.scenarios !== "object" || b.scenarios === null) {
     throw new ConfigError(`${source} is not a kirbege baseline (expected {"format": "kirbege-baseline", "version": 1, ...}). Create one with --update-baseline.`);
   }
-  for (const [name, s] of Object.entries(b.scenarios)) {
+  for (const [name3, s] of Object.entries(b.scenarios)) {
     if (!s || typeof s !== "object" || typeof s.customers !== "object" || s.customers === null) {
-      throw new ConfigError(`${source}: scenario "${name}" is malformed`);
+      throw new ConfigError(`${source}: scenario "${name3}" is malformed`);
     }
     if (s.events !== void 0 && (typeof s.events !== "object" || s.events === null || Object.values(s.events).some((n) => !Number.isInteger(n) || n < 0))) {
-      throw new ConfigError(`${source}: scenarios["${name}"].events must map event states to whole numbers`);
+      throw new ConfigError(`${source}: scenarios["${name3}"].events must map event states to whole numbers`);
     }
     for (const [cid, c] of Object.entries(s.customers)) {
       for (const f of ["currency", "usage", "billableUnits", "total"]) {
         if (typeof c?.[f] !== "string")
-          throw new ConfigError(`${source}: scenarios["${name}"].customers["${cid}"].${f} must be a string`);
+          throw new ConfigError(`${source}: scenarios["${name3}"].customers["${cid}"].${f} must be a string`);
       }
     }
   }
@@ -31253,14 +31347,14 @@ function compareBaseline(baseline, run, opts = {}) {
         result.changes.push({ scenario: s.name, customer: cid, field: "currency", previous: p.currency, current: c.currency, percent: null, regression: true });
       }
       for (const field of ["usage", "billableUnits", "total"]) {
-        const before = new Decimal(p[field]);
-        const after = new Decimal(c[field]);
+        const before = new Decimal2(p[field]);
+        const after = new Decimal2(c[field]);
         if (before.equals(after))
           continue;
         const diff = after.minus(before);
         const dp = Math.max(before.decimalPlaces(), after.decimalPlaces(), (c[field].split(".")[1] ?? "").length);
-        const percent = before.isZero() ? null : diff.dividedBy(before.abs()).times(100).toDecimalPlaces(2);
-        const regression = percent === null || percent.abs().greaterThan(tolerance);
+        const percent2 = before.isZero() ? null : diff.dividedBy(before.abs()).times(100).toDecimalPlaces(2);
+        const regression = percent2 === null || percent2.abs().greaterThan(tolerance);
         const fmtDiff = diff.toFixed(dp);
         result.changes.push({
           scenario: s.name,
@@ -31269,7 +31363,7 @@ function compareBaseline(baseline, run, opts = {}) {
           previous: p[field],
           current: c[field],
           difference: fmtDiff.startsWith("-") ? fmtDiff : `+${fmtDiff}`,
-          percent: percent === null ? null : `${percent.isNegative() ? "" : "+"}${percent.toFixed(2)}`,
+          percent: percent2 === null ? null : `${percent2.isNegative() ? "" : "+"}${percent2.toFixed(2)}`,
           regression
         });
       }
@@ -31277,21 +31371,21 @@ function compareBaseline(baseline, run, opts = {}) {
   }
   if (opts.configScenarios) {
     const inConfig = new Set(opts.configScenarios);
-    for (const name of Object.keys(baseline.scenarios))
-      if (!inConfig.has(name))
-        result.removed.push({ scenario: name });
+    for (const name3 of Object.keys(baseline.scenarios))
+      if (!inConfig.has(name3))
+        result.removed.push({ scenario: name3 });
   }
   result.regressions = result.changes.filter((c) => c.regression).length;
   return result;
 }
 
-// ../core/dist/reconcile.js
-var D4 = Decimal.clone({ precision: 50 });
-
-// ../core/dist/engine/context.js
-var D5 = Decimal.clone({ precision: 50 });
-
 // ../core/dist/assurance.js
+var COUNT_ONLY = { givenBack: "no invoices were read", discounts: "no invoices were read", credit: "no invoices were read" };
+var FILES_SAY = {
+  usage: { tried: true, subscriptions: "a file of counts does not say when subscriptions were billed", ...COUNT_ONLY },
+  // Credit that paid for usage is a line of kind "credit" there. Credit notes are said invoice by invoice (creditNotesMinor).
+  invoices: { tried: true, subscriptions: "the invoices show when a customer was billed only by their usage lines, and they have none", givenBack: "the invoice file does not say whether anything was credited or refunded since (creditNotesMinor)", discounts: true, credit: true }
+};
 var invoiceSchema = external_exports.strictObject({
   id: external_exports.string().min(1),
   customer: external_exports.string().min(1),
@@ -31299,6 +31393,7 @@ var invoiceSchema = external_exports.strictObject({
   currency: external_exports.string().regex(/^[a-z]{3}$/, "lowercase ISO code, e.g. usd"),
   status: external_exports.string().optional(),
   subscription: external_exports.string().min(1).optional(),
+  minorUnitDigits: external_exports.number().int().min(0).max(6).optional(),
   lines: external_exports.array(external_exports.strictObject({
     id: external_exports.string().min(1),
     kind: external_exports.enum(["usage", "base_fee", "minimum", "credit", "discount", "tax", "other"]),
@@ -31307,10 +31402,18 @@ var invoiceSchema = external_exports.strictObject({
     amountMinor: external_exports.number().int(),
     period: external_exports.strictObject({ start: external_exports.string(), end: external_exports.string() }).optional(),
     priceRef: external_exports.string().optional(),
-    dimension: external_exports.string().optional()
+    dimension: external_exports.string().optional(),
+    amountUnit: external_exports.string().optional(),
+    origin: external_exports.enum(["subscription", "one_off"]).optional(),
+    unmatchedUsage: external_exports.enum(["same_meter", "other_meter", "unknown"]).optional(),
+    discountOn: external_exports.enum(["usage", "other", "unknown"]).optional(),
+    minimumOn: external_exports.literal("usage").optional(),
+    subscription: external_exports.string().min(1).optional()
   })),
   totalMinor: external_exports.number().int(),
   creditNotesMinor: external_exports.number().int().nonnegative().optional(),
+  creditNotesUnread: external_exports.boolean().optional(),
+  creditUnknown: external_exports.string().min(1).optional(),
   source: external_exports.string().optional()
 });
 
@@ -31376,7 +31479,7 @@ var PROVIDER_MATRIX = [
       cancellation: { value: "None: a sent event cannot be changed or deleted (DELETE, PUT and PATCH on an event give 404). Correct it with a new event; a negative one subtracts", basis: "verified", checked: "2026-12-09", doc: "docs/open-source-verification.md", note: `Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md). Lago's guide says the same for the Postgres event store ("Use a new transaction_id to correct an event"); with the ClickHouse store, an event sent again with the same transaction_id and timestamp replaces the first.`, ref: "https://getlago.com/docs/guide/events/ingesting-usage", model: null },
       invoiceClose: { value: "Invoices stay in draft for the grace period: a number of days set on the billing entity or the customer (a premium feature)", basis: "account", checked: "2026-12-09", note: "The profile uses 0, which is what the Lago run locally had; set lateArrivalGraceSeconds to yours.", ref: "https://getlago.com/docs/guide/invoicing/invoicing-settings/grace-period", model: 0 },
       lateEvents: { value: "In neither: accepted (200), but the finalized invoice, past_usage and the open period's usage all stay as they were. Closed periods are read from the invoiced fees, which are fixed when the invoice is finalized", basis: "verified", checked: "2026-12-09", doc: "docs/open-source-verification.md", note: "Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md): an event dated inside a monthly period that Lago's clock had billed, and another after a subscription was ended. Lago's guide adds that a late event for a recurring metric affects the next cycle; only a sum metric was run.", ref: "getlago/lago-api @ 1833318 (app/queries/past_usage_query.rb, invoices/refresh_draft_service.rb)", model: "not_counted" },
-      reads: { value: "Customer usage (past_usage is built from invoiced fees, and the report says so), invoices, and plans (for drift and import); GET only, live needs --allow-live-read", basis: "verified", checked: "2026-12-03", doc: "docs/open-source-verification.md", note: `Run against ${LAGO_RUN.split(",")[0]}; readers checked against getlago/lago-api @ 1833318.` }
+      reads: { value: "Customer usage (past_usage is built from invoiced fees, and the report says so; a period that has ended and has no invoice yet is in neither past_usage nor current_usage, so it is reported as not read, never as 0), invoices, and plans (for drift and import); GET only, live needs --allow-live-read", basis: "verified", checked: "2026-12-03", doc: "docs/open-source-verification.md", note: `Run against ${LAGO_RUN.split(",")[0]}; readers checked against getlago/lago-api @ 1833318.` }
     }
   },
   {
@@ -31503,21 +31606,194 @@ var RECORDER_REPLIES = {
   }
 };
 
+// ../core/dist/cost/tokens.js
+var D5 = Decimal2.clone({ precision: 50, toExpNeg: -40, toExpPos: 60 });
+
+// ../core/dist/cost/price-book.js
+var D6 = Decimal2.clone({ precision: 50, toExpNeg: -40, toExpPos: 60 });
+var decimalInput = external_exports.union([external_exports.string().min(1), external_exports.number()]);
+var name2 = external_exports.string().min(1).max(200);
+var priceBookSchema = external_exports.strictObject({
+  version: external_exports.literal(1),
+  /** Three lowercase letters: the currency the provider bills you in. */
+  currency: external_exports.string().regex(/^[a-z]{3}$/, "three lowercase letters, such as usd"),
+  prices: external_exports.array(external_exports.strictObject({
+    provider: name2,
+    model: name2,
+    /** `2026-01-01` (midnight UTC) or a time with a zone. Left out: in force from the beginning. */
+    from: external_exports.string().min(1).optional(),
+    /** Not included. Left out: in force until another entry takes over. */
+    until: external_exports.string().min(1).optional(),
+    /** How many units the rates are for. Default 1,000,000. */
+    per: decimalInput.optional(),
+    /** Price per `per` units of each quantity (input, cache_read, cache_write, output, or any other name), in major units. */
+    rates: external_exports.record(name2, decimalInput).refine((r) => Object.keys(r).length > 0, "give at least one rate"),
+    /** Attributes the usage must carry (service_tier: batch). */
+    when: external_exports.record(name2, external_exports.string().min(1).max(200)).optional(),
+    /** Where the price comes from and when it was read. Kept with the entry; not part of its version. */
+    source: external_exports.string().max(500).optional()
+  })).min(1)
+});
+
+// ../core/dist/cost/estimate.js
+var D7 = Decimal2.clone({ precision: 120, toExpNeg: -60, toExpPos: 100 });
+
+// ../core/dist/cost/provider-report.js
+var D8 = Decimal2.clone({ precision: 80, toExpNeg: -60, toExpPos: 80 });
+var COST_PROVIDER_IDS = ["openai", "anthropic"];
+
+// ../core/dist/cost/compare.js
+var D9 = Decimal2.clone({ precision: 120, toExpNeg: -60, toExpPos: 120 });
+
+// ../core/dist/cost/report.js
+var iso = external_exports.string().max(64).refine((v) => parseTimestamp(v) !== null, "must be an ISO-8601 time with a time zone");
+var text = (max2) => external_exports.string().max(max2);
+var decimal2 = external_exports.string().max(120).regex(/^\d+(\.\d+)?$/);
+var amount = { cost: decimal2, roundedMinor: external_exports.number().int().min(0) };
+var quantities = external_exports.record(text(200), decimal2);
+var scope2 = external_exports.partialRecord(external_exports.enum(ATTRIBUTION_KEYS), text(200).nullable());
+var signed = external_exports.string().max(140).regex(/^-?\d+(\.\d+)?$/);
+var costProvider = external_exports.enum(COST_PROVIDER_IDS);
+var differenceStatus = external_exports.enum(["match", "reported_more", "reported_less", "only_recorded", "only_reported", "not_in_report"]);
+var percent = external_exports.string().max(60).regex(/^-?\d+\.\d{2}$/).optional();
+var costReportSchema = external_exports.object({
+  kind: external_exports.literal("cost"),
+  version: external_exports.literal(1),
+  generatedAt: iso,
+  notice: text(2e3),
+  basis: external_exports.literal("estimated"),
+  currency: external_exports.string().regex(/^[a-z]{3}$/),
+  minorUnitDigits: external_exports.number().int().min(0).max(6),
+  period: external_exports.object({ start: iso, end: iso }),
+  sources: external_exports.object({ usage: text(300), prices: text(300) }),
+  groupBy: external_exports.array(external_exports.enum(ATTRIBUTION_KEYS)).max(ATTRIBUTION_KEYS.length),
+  total: external_exports.object({ ...amount, records: external_exports.number().int().min(0), quantities }),
+  groups: external_exports.array(external_exports.object({
+    key: scope2,
+    records: external_exports.number().int().min(0),
+    ...amount,
+    byQuantity: external_exports.record(text(200), external_exports.object({ quantity: decimal2, cost: decimal2 })),
+    priceVersions: external_exports.array(text(40)),
+    unpriced: quantities.optional(),
+    missingCounts: external_exports.number().int().min(1).optional()
+  })),
+  unattributed: external_exports.object({ ...amount, records: external_exports.number().int().min(0) }),
+  byModel: external_exports.array(external_exports.object({ provider: text(200), model: text(200), records: external_exports.number().int().min(0), quantities, cost: decimal2, priceVersions: external_exports.array(text(40)), unpriced: quantities.optional(), missingCounts: external_exports.number().int().min(1).optional(), notMapped: external_exports.array(text(200)).optional() })),
+  priceVersions: external_exports.array(external_exports.object({
+    id: external_exports.string().regex(/^pv_[0-9a-f]{16}$/),
+    provider: text(200),
+    model: text(201),
+    from: iso.optional(),
+    until: iso.optional(),
+    per: decimal2,
+    rates: external_exports.record(text(200), decimal2),
+    when: external_exports.record(text(200), text(200)).optional(),
+    source: text(500).optional(),
+    records: external_exports.number().int().min(0),
+    quantities,
+    cost: decimal2
+  })),
+  unpriced: external_exports.array(external_exports.object({
+    provider: text(200),
+    model: text(200),
+    quantity: text(200),
+    reason: external_exports.enum(["no_price", "not_in_force", "no_rate", "ambiguous"]),
+    between: external_exports.tuple([text(40), text(40)]).optional(),
+    units: decimal2,
+    records: external_exports.number().int().min(1),
+    first: iso,
+    last: iso
+  })),
+  notMapped: external_exports.array(external_exports.object({ provider: text(200), model: text(200), quantity: text(200), records: external_exports.number().int().min(1) })),
+  complete: external_exports.boolean(),
+  budgets: external_exports.array(external_exports.object({ name: text(200).optional(), scope: scope2, limit: decimal2, records: external_exports.number().int().min(0), ...amount, exceeded: external_exports.boolean(), usedPercent: decimal2 })),
+  ingestion: external_exports.object({
+    read: external_exports.number().int().min(0),
+    before: external_exports.number().int().min(0),
+    after: external_exports.number().int().min(0),
+    counted: external_exports.number().int().min(0),
+    duplicates: external_exports.number().int().min(0),
+    conflicts: external_exports.object({ count: external_exports.number().int().min(0), examples: external_exports.array(external_exports.object({ id: text(500), kept: text(500), dropped: text(500) })).max(10) }),
+    withoutId: external_exports.number().int().min(0),
+    missingCounts: external_exports.object({ records: external_exports.number().int().min(0), examples: external_exports.array(text(500)).max(3) }),
+    emptyCacheCounts: external_exports.number().int().min(0)
+  }),
+  warnings: external_exports.array(text(2e3)),
+  reported: external_exports.object({
+    basis: external_exports.literal("provider_reported"),
+    confidence: external_exports.literal("investigate"),
+    tolerancePercent: decimal2,
+    sources: external_exports.array(external_exports.object({
+      kind: external_exports.enum(["usage", "cost"]),
+      provider: costProvider,
+      format: external_exports.enum(["openai", "anthropic_analytics", "anthropic_legacy"]),
+      source: text(300),
+      pages: external_exports.number().int().min(1),
+      rows: external_exports.number().int().min(0),
+      inPeriod: external_exports.number().int().min(0),
+      outside: external_exports.number().int().min(0),
+      acrossEdge: external_exports.number().int().min(0),
+      firstBucket: iso.optional(),
+      lastBucket: iso.optional(),
+      refreshedAt: iso.optional(),
+      moreFollow: external_exports.boolean(),
+      notKept: external_exports.array(text(100))
+    })),
+    duplicates: external_exports.number().int().min(0),
+    usage: external_exports.array(external_exports.object({ provider: costProvider, model: text(200), quantity: text(200), recorded: decimal2, reported: decimal2.nullable(), difference: signed.nullable(), percent, status: differenceStatus })),
+    cost: external_exports.array(external_exports.object({
+      provider: costProvider,
+      model: text(200),
+      estimated: decimal2,
+      reported: signed.nullable(),
+      reportedList: signed.optional(),
+      difference: signed.nullable(),
+      percent,
+      status: differenceStatus,
+      estimateIncomplete: external_exports.literal(true).optional(),
+      priceVersions: external_exports.array(text(40))
+    })),
+    otherCost: external_exports.array(external_exports.object({ provider: costProvider, kind: text(300).nullable(), currency: external_exports.string().regex(/^[a-z]{3}$/), amount: signed, rows: external_exports.number().int().min(1) })),
+    totals: external_exports.array(external_exports.object({ provider: costProvider, currency: external_exports.string().regex(/^[a-z]{3}$/), estimated: decimal2, reported: signed, difference: signed, percent })),
+    provisional: external_exports.boolean(),
+    notes: external_exports.array(text(2e3))
+  }).optional(),
+  audit: external_exports.object({
+    kirbegeVersion: text(40),
+    parameters: external_exports.record(text(100), external_exports.union([external_exports.string(), external_exports.number(), external_exports.boolean()])),
+    inputs: external_exports.array(external_exports.object({ role: text(100), source: text(300), sha256: external_exports.string().regex(/^[0-9a-f]{64}$/), bytes: external_exports.number().int().min(0).optional(), records: external_exports.number().int().min(0).optional() }))
+  }).optional()
+});
+
 // ../core/dist/node.js
 var import_node_fs = require("node:fs");
 var import_node_path = require("node:path");
+var import_yaml2 = __toESM(require_dist(), 1);
+function isInside(root, path) {
+  const under = (base2, p) => {
+    const rel = (0, import_node_path.relative)(base2, p);
+    return rel === "" || !(rel.startsWith("..") || (0, import_node_path.isAbsolute)(rel) || rel.split(import_node_path.sep).includes(".."));
+  };
+  const base = (0, import_node_fs.realpathSync)(root);
+  if (!under((0, import_node_path.resolve)(root), path) && !under(base, path))
+    return false;
+  return !(0, import_node_fs.existsSync)(path) || under(base, (0, import_node_fs.realpathSync)(path));
+}
 function loadTestFile(path, opts = {}) {
-  let text;
+  let text3;
   try {
-    text = (0, import_node_fs.readFileSync)(path, "utf8");
+    text3 = (0, import_node_fs.readFileSync)(path, "utf8");
   } catch (err) {
     throw new ConfigError(`Cannot read ${path}: ${err.message}`);
   }
-  return parseTestFileText(text, path, path.endsWith(".json") ? "json" : "yaml", {
+  return parseTestFileText(text3, path, path.endsWith(".json") ? "json" : "yaml", {
     // eventsFile paths are relative to the scenario file, so suites can be run from any directory.
     resolveEventsFile: (spec) => {
       opts.onEventsFile?.(spec);
       const file2 = (0, import_node_path.resolve)((0, import_node_path.dirname)(path), spec.path);
+      if (opts.within !== void 0 && !isInside(opts.within, file2)) {
+        throw new ConfigError(`${spec.path} is outside the folder this reader may read`);
+      }
       let recording;
       try {
         recording = (0, import_node_fs.readFileSync)(file2, "utf8");
@@ -31544,13 +31820,156 @@ function loadBaseline(path) {
 }
 
 // ../core/dist/provenance.js
-var import_yaml2 = __toESM(require_dist(), 1);
-
-// ../core/dist/merge-plans.js
 var import_yaml3 = __toESM(require_dist(), 1);
 
+// ../core/dist/merge-plans.js
+var import_yaml4 = __toESM(require_dist(), 1);
+var KEPT = ["rounding", "minimumCharge", "maxBillableUnits", ...PROVIDER_IDS];
+var ORDER = ["currency", "minorUnitDigits", "rounding", "baseFee", "includedUnits", "maxBillableUnits", "minimumCharge", "usage", ...PROVIDER_IDS];
+
+// ../core/dist/report-schema.js
+var iso2 = external_exports.string().max(64).refine((v) => parseTimestamp(v) !== null, "must be an ISO-8601 time with a time zone");
+var text2 = (max2) => external_exports.string().max(max2);
+var evidence = external_exports.object({ kind: text2(40), ref: text2(500), detail: text2(2e3), url: external_exports.string().max(300).refine(isStripeDashboardUrl, "must be a Stripe Dashboard link").optional() });
+var discrepancy = external_exports.object({
+  id: external_exports.string().regex(/^disc_[0-9a-f]{16}$/),
+  category: text2(40),
+  confidence: external_exports.enum(["confirmed", "potential", "investigate"]),
+  severity: external_exports.enum(["critical", "high", "medium", "low"]),
+  customer: text2(200),
+  period: external_exports.object({ start: iso2, end: iso2 }),
+  title: text2(1e3),
+  expected: text2(100),
+  actual: text2(100),
+  measure: external_exports.enum(["units", "amount_minor"]),
+  units: text2(100).optional(),
+  impact: external_exports.object({
+    amountMinor: external_exports.number().int().nullable(),
+    amount: external_exports.string().max(100).nullable(),
+    currency: text2(10),
+    direction: external_exports.enum(["under_billed", "over_billed", "none", "unknown"]),
+    method: text2(2e3),
+    belowMinorUnit: external_exports.boolean().optional()
+  }),
+  evidence: external_exports.array(evidence).max(50),
+  notKnown: external_exports.array(external_exports.enum(FACTS)).max(FACTS.length).optional(),
+  detectedAt: iso2,
+  status: external_exports.enum(["open", "investigating", "resolved", "ignored"]),
+  note: text2(2e3).optional(),
+  dimension: external_exports.object({ key: text2(80), value: text2(100) }).optional(),
+  cause: text2(120).optional(),
+  group: external_exports.string().regex(/^grp_[0-9a-f]{16}$/).optional(),
+  customerName: text2(200).optional(),
+  recovery: external_exports.object({ action: text2(40), text: text2(1e3), deadline: iso2.optional() }).optional(),
+  resolution: external_exports.object({
+    kind: external_exports.enum(["invoiced", "credited", "usage_corrected", "written_off", "not_an_issue"]),
+    recoveredMinor: external_exports.number().int().min(0).optional(),
+    settledMinor: external_exports.number().int().optional(),
+    reference: external_exports.string().min(3).max(200).regex(/^[A-Za-z0-9_.:/-]+$/).optional()
+  }).optional(),
+  reopened: external_exports.object({ resolution: external_exports.enum(["invoiced", "credited", "usage_corrected", "written_off", "not_an_issue"]), reason: text2(1e3) }).optional()
+});
+var quantity = external_exports.string().max(100).refine((v) => {
+  try {
+    const d = new Decimal2(v);
+    return d.isFinite() && Math.abs(d.e) <= 100;
+  } catch {
+    return false;
+  }
+}, "must be a decimal number of at most 100 digits");
+var customerTotals = external_exports.looseObject({
+  customer: text2(500),
+  customerName: text2(500).optional(),
+  dimension: external_exports.object({ key: text2(80), value: text2(100) }).optional(),
+  plan: text2(200).optional(),
+  ledgerUsage: quantity,
+  billedUsage: quantity.nullable(),
+  billedSource: text2(40).nullable().optional(),
+  invoicedUsage: quantity.nullable(),
+  expectedChargeMinor: external_exports.number().int(),
+  priceUnknown: external_exports.boolean().optional(),
+  invoicedTotalMinor: external_exports.number().int().nullable(),
+  otherInvoiceCurrencies: external_exports.array(external_exports.string().regex(/^[A-Za-z]{3}$/)).max(50).optional(),
+  discrepancies: external_exports.number().int().min(0).optional()
+});
+var closeSchema = external_exports.object({
+  provider: text2(40).optional(),
+  closesAt: iso2,
+  graceSeconds: external_exports.number().int().min(0).max(10 * 365 * 86400),
+  state: external_exports.enum(["period_open", "grace", "closed"]),
+  fixable: external_exports.array(external_exports.object({
+    id: external_exports.string().regex(/^disc_[0-9a-f]{16}$/),
+    customer: text2(500),
+    action: external_exports.enum(["resend", "cancel"]),
+    deadline: iso2,
+    confidence: external_exports.enum(["confirmed", "potential"]),
+    amountMinor: external_exports.number().int().nullable(),
+    cause: text2(100).optional()
+  })).max(5e4),
+  fixableUnderMinor: external_exports.number().int().min(0),
+  fixableOverMinor: external_exports.number().int().min(0),
+  notYetSent: external_exports.object({ events: external_exports.number().int().min(0), amountMinor: external_exports.number().int() }),
+  delivery: external_exports.object({
+    events: external_exports.number().int().min(0),
+    p50Seconds: external_exports.number().int().min(0),
+    p95Seconds: external_exports.number().int().min(0),
+    maxSeconds: external_exports.number().int().min(0),
+    slowest: external_exports.array(external_exports.object({ id: text2(500), customer: text2(500), seconds: external_exports.number().int().min(0) })).max(10),
+    afterClose: external_exports.number().int().min(0)
+  }).optional(),
+  notes: external_exports.array(text2(2e3)).max(20)
+});
+var reportSchema = external_exports.object({
+  version: external_exports.literal(1),
+  generatedAt: iso2,
+  period: external_exports.object({ start: iso2, end: iso2 }),
+  plan: text2(200),
+  currency: external_exports.string().regex(/^[a-z]{3}$/),
+  minorUnitDigits: external_exports.number().int().min(0).max(6),
+  sources: external_exports.record(external_exports.string(), text2(500)),
+  summary: external_exports.object({
+    customers: external_exports.number().int(),
+    ledgerRecords: external_exports.number().int(),
+    ledgerUnits: text2(100),
+    billedUnits: text2(100).nullable(),
+    discrepancies: external_exports.number().int(),
+    byConfidence: external_exports.record(external_exports.string(), external_exports.number().int()),
+    byCategory: external_exports.record(external_exports.string(), external_exports.number().int()),
+    confirmedUnderBilledMinor: external_exports.number().int(),
+    confirmedOverBilledMinor: external_exports.number().int(),
+    potentialUnderBilledMinor: external_exports.number().int(),
+    potentialOverBilledMinor: external_exports.number().int(),
+    investigateMinor: external_exports.number().int()
+  }),
+  customers: external_exports.array(customerTotals).max(1e5),
+  discrepancies: external_exports.array(discrepancy).max(5e4),
+  noLongerDetected: external_exports.array(external_exports.string()).max(5e4).default([]),
+  newSincePrevious: external_exports.array(external_exports.string()).max(5e4).default([]),
+  reopened: external_exports.array(external_exports.string()).max(5e4).optional(),
+  warnings: external_exports.array(text2(2e3)).max(1e3),
+  notChecked: external_exports.array(text2(2e3)).max(100),
+  /** Customers the run could not read or price in full: a finding of theirs missing from this report is not fixed. */
+  partlyChecked: external_exports.array(text2(500)).max(1e5).optional(),
+  /** Invoice lines the run read and did not compare, by the findings each would have: one missing here is not fixed. */
+  notLookedAt: external_exports.array(external_exports.object({ customer: text2(500), findings: external_exports.array(external_exports.string().regex(/^disc_[0-9a-f]{16}$/)).max(10) })).max(1e5).optional(),
+  /**
+   * Findings of a kind a run cannot always tell about (a scan's, of a meter that went silent or that no line bills) which
+   * this one did look at, and does not find. One that is missing here and not found is not fixed.
+   */
+  lookedAtAgain: external_exports.array(external_exports.string().regex(/^disc_[0-9a-f]{16}$/)).max(2e5).optional(),
+  compared: external_exports.array(text2(300)).max(20).default([]),
+  unit: text2(40).optional(),
+  close: closeSchema.optional(),
+  coverage: external_exports.object({
+    checks: external_exports.array(external_exports.object({ key: external_exports.enum(["sent", "counted", "invoiced", "close"]), label: text2(100), state: external_exports.enum(["checked", "partial", "not_checked"]), detail: text2(1e3) })).max(10),
+    checked: external_exports.number().int().min(0).max(10),
+    partial: external_exports.number().int().min(0).max(10),
+    of: external_exports.number().int().min(0).max(10)
+  }).optional()
+});
+
 // ../core/dist/drill.js
-var sum2 = (ds, f) => ds.reduce((t, d) => t.plus(f(d)), new Decimal(0));
+var sum2 = (ds, f) => ds.reduce((t, d) => t.plus(f(d)), new Decimal2(0));
 function describeDifferences(ds, reference = "the reference") {
   const lost = sum2(ds, (d) => d.lost);
   const late = sum2(ds, (d) => d.lostLate);
@@ -31569,7 +31988,8 @@ function describeDifferences(ds, reference = "the reference") {
     parts.push(`${u(back)} billed in this period instead of the next`);
   return parts.join("; ");
 }
-var cell = (t) => t.replace(/\|/g, "\\|").replace(/\n/g, " ");
+var md = (t) => mdText(String(t ?? ""));
+var scenarioName = (s) => /^[a-z0-9][a-z0-9-]*$/.test(s) ? `\`${s}\`` : md(s);
 var NOTICE = "What is billed is the provider's rules as Kirbege models them, applied to what the application sent. A test result, not a measured loss.";
 function formatDrillMarkdown(r, opts = {}) {
   const n = (ds) => {
@@ -31583,16 +32003,16 @@ function formatDrillMarkdown(r, opts = {}) {
   const ok = differs === 0 && notRun === 0 && !ledgerDiffers && r.runs[0]?.status === "baseline";
   const head = r.runs[0]?.status !== "baseline" ? "the baseline did not run" : compared === 0 ? "baseline only" : differs === 0 && notRun === 0 ? `all ${compared} scenarios billed the same as the baseline` : `${differs} of ${compared} ${differs === 1 ? "scenario differs" : "scenarios differ"} from the baseline${notRun ? `, ${notRun} not run` : ""}`;
   const out = [];
-  out.push(`### ${ok ? "\u2705" : "\u274C"} ${opts.title ?? "Usage reporting drill"}: ${head}`);
+  out.push(`### ${ok ? "\u2705" : "\u274C"} ${md(opts.title ?? "Usage reporting drill")}: ${head}`);
   out.push("");
-  out.push(`Billing period under test: ${r.periodStart} to ${r.periodEnd}. Each scenario must bill the same customers the same units in the same period as the run where nothing failed.`);
+  out.push(`Billing period under test: ${md(r.periodStart)} to ${md(r.periodEnd)}. Each scenario must bill the same customers the same units in the same period as the run where nothing failed.`);
   if (r.ledger)
     out.push("", ledgerDiffers ? `**With nothing failing, the baseline does not match the application's own record of usage:** ${describeDifferences(r.ledger.differences)}, for ${n(r.ledger.differences)}.` : "With nothing failing, the baseline matches the application's own record of usage.");
   out.push("", "| | Scenario | Result | What the send log shows |", "|---|---|---|---|");
   for (const run of r.runs) {
     const mark = run.status === "differs" ? "\u274C" : run.status === "not_run" ? "\u2754" : "\u2705";
-    const result = run.status === "baseline" ? `Baseline: ${run.requests ?? 0} requests` : run.status === "same" ? "Same as the baseline" : run.status === "differs" ? `**${describeDifferences(run.differences ?? [])}**, for ${n(run.differences ?? [])}. To pass: ${run.passes}` : `Not run: ${run.note ?? "no result"}`;
-    out.push(`| ${mark} | ${cell(run.title)}<br>\`${run.scenario}\` | ${cell(result)} | ${cell((run.problems ?? []).map((p) => p.title).join("<br>")) || "\u2014"} |`);
+    const result = run.status === "baseline" ? `Baseline: ${md(run.requests ?? 0)} requests` : run.status === "same" ? "Same as the baseline" : run.status === "differs" ? `**${describeDifferences(run.differences ?? [])}**, for ${n(run.differences ?? [])}. To pass: ${md(run.passes)}` : `Not run: ${md(run.note ?? "no result")}`;
+    out.push(`| ${mark} | ${md(run.title)}<br>${scenarioName(run.scenario)} | ${result} | ${(run.problems ?? []).map((p) => md(p.title)).join("<br>") || "\u2014"} |`);
   }
   out.push("", `<sub>${NOTICE}${opts.runUrl ? ` [Workflow run](${opts.runUrl}).` : ""}</sub>`);
   return `${out.join("\n")}
@@ -31603,6 +32023,7 @@ function formatDrillMarkdown(r, opts = {}) {
 var MAX_BODY = 65e3;
 var MAX_PAGES = 10;
 async function findComment(t, fetchFn) {
+  let self;
   for (let page = 1; page <= MAX_PAGES; page++) {
     const res = await fetchFn(`${t.apiUrl}/repos/${t.repository}/issues/${t.issueNumber}/comments?per_page=100&page=${page}`, {
       method: "GET",
@@ -31610,11 +32031,22 @@ async function findComment(t, fetchFn) {
     });
     if (!res.ok) throw new Error(`listing comments failed: HTTP ${res.status} ${await res.text()}`);
     const items = await res.json();
-    const hit = items.find((c) => c.body?.includes(t.marker));
-    if (hit) return hit.id;
+    for (const c of items) {
+      if (!c.body?.startsWith(t.marker) || !c.user) continue;
+      if (c.user.type === "Bot") return c.id;
+      if (self === void 0) self = await tokenOwner(t, fetchFn);
+      if (self !== null && c.user.id === self) return c.id;
+    }
     if (items.length < 100) return null;
   }
   return null;
+}
+async function tokenOwner(t, fetchFn) {
+  const res = await fetchFn(`${t.apiUrl}/user`, { method: "GET", headers: headers(t.token) });
+  if (res.status === 401 || res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`reading the token's account failed: HTTP ${res.status}`);
+  const { id } = await res.json();
+  return typeof id === "number" ? id : null;
 }
 async function upsertComment(t, body, fetchFn, opts) {
   const full = truncate2(`${t.marker}
@@ -31646,15 +32078,15 @@ function truncate2(body) {
 // src/workflow.ts
 var import_node_crypto = require("node:crypto");
 var import_node_fs2 = require("node:fs");
-function getInput(env, name) {
-  return (env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] ?? "").trim();
+function getInput(env, name3) {
+  return (env[`INPUT_${name3.replace(/ /g, "_").toUpperCase()}`] ?? "").trim();
 }
-function getBooleanInput(env, name, fallback) {
-  const v = getInput(env, name).toLowerCase();
+function getBooleanInput(env, name3, fallback) {
+  const v = getInput(env, name3).toLowerCase();
   if (v === "") return fallback;
   if (["true", "yes", "1", "on"].includes(v)) return true;
   if (["false", "no", "0", "off"].includes(v)) return false;
-  throw new Error(`Input "${name}" must be true or false, got "${v}"`);
+  throw new Error(`Input "${name3}" must be true or false, got "${v}"`);
 }
 var escapeData = (s) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 var escapeProperty = (s) => escapeData(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
@@ -31662,11 +32094,17 @@ function annotation(level, message, props = {}) {
   const p = Object.entries(props).filter(([, v]) => v).map(([k, v]) => `${k}=${escapeProperty(v)}`).join(",");
   return `::${level}${p ? ` ${p}` : ""}::${escapeData(message)}`;
 }
-function setOutput(env, name, value) {
+function inert(text3) {
+  const token = `kirbege-${(0, import_node_crypto.randomUUID)()}`;
+  return `::stop-commands::${token}
+${text3}
+::${token}::`;
+}
+function setOutput(env, name3, value) {
   const file2 = env.GITHUB_OUTPUT;
   if (!file2) return;
   const delim = `ghadelim_${(0, import_node_crypto.randomUUID)()}`;
-  (0, import_node_fs2.appendFileSync)(file2, `${name}<<${delim}
+  (0, import_node_fs2.appendFileSync)(file2, `${name3}<<${delim}
 ${String(value)}
 ${delim}
 `);
@@ -31680,7 +32118,8 @@ function appendSummary(env, markdown) {
 async function runAction({ env, fetch, log: log3, cwd }) {
   try {
     const root = (0, import_node_path2.resolve)(env.GITHUB_WORKSPACE ?? cwd, getInput(env, "working-directory") || ".");
-    const configInput = getInput(env, "config") || "billing-tests.yml";
+    const configNamed = getInput(env, "config");
+    const configInput = configNamed || "billing-tests.yml";
     const configPath = (0, import_node_path2.resolve)(root, configInput);
     const configRel = (0, import_node_path2.relative)(env.GITHUB_WORKSPACE ?? cwd, configPath) || configInput;
     const baselineInput = getInput(env, "baseline");
@@ -31717,7 +32156,7 @@ async function runAction({ env, fetch, log: log3, cwd }) {
       const bad = differing.length > 0 || notRun.length > 0 || ledgerDiffers || drill.runs[0]?.status !== "baseline";
       if (wantComment) await comment(env, fetch, log3, `<!-- kirbege-drill:${drillRel} -->`, drillMarkdown, bad);
       drillCode = bad && drillFailOn === "differs" ? 1 : 0;
-      if (!(0, import_node_fs3.existsSync)(configPath)) return drillCode;
+      if (!configNamed && !(0, import_node_fs3.existsSync)(configPath)) return drillCode;
     }
     const config3 = loadTestFile(configPath);
     const run = runTestFile(config3);
@@ -31731,7 +32170,7 @@ async function runAction({ env, fetch, log: log3, cwd }) {
       }
       cmp = compareBaseline(loadBaseline(baselinePath), run, { tolerancePercent: tolerance, configScenarios: config3.scenarios.map((s) => s.name) });
     }
-    log3(formatText(run, { color: true }));
+    log3(inert(formatText(run, { color: true })));
     if (cmp?.changes.length) {
       for (const c of cmp.changes) {
         const msg = `${c.scenario} \u203A ${c.customer} ${c.field}: ${c.previous} \u2192 ${c.current}${c.difference ? ` (${c.difference}${c.percent ? `, ${c.percent}%` : ""})` : ""}`;

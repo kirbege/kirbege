@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { reconcileRevenue, type NormalizedInvoice } from '../src/index.js';
+import type { NormalizedInvoice } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const period = { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' };
 const plan = { name: 'p', model: { currency: 'usd', baseFee: '49', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };

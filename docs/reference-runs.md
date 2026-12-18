@@ -76,8 +76,8 @@ identifier. `assure` caught it:
   - Recovery cleared the findings, and a planted regression was caught.
 - **Not proven:** what Stripe and Metronome themselves would bill.
   - **The provider:** it is Kirbege's stand-in, and its counting is Kirbege's model of each provider's rules.
-    That is why model-based drops are "potential". With a real test account, `--stripe-usage` or `--metronome-usage`
-    would confirm them.
+    That is why model-based drops are "potential". With a real test account, `--usage-from stripe` or
+    `--usage-from metronome` would confirm them.
   - **Harness parts:**
     - the vBilling harness re-sends a batch when an adapter returns a retryable error, the job vBilling's dispatcher does
     - it pre-fills the tenant→customer mapping that `EnsureTenant` would create

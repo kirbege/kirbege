@@ -23,22 +23,24 @@ const api = fakeApi({
 const client = () => orbClient(KEY, { fetch: api.fetch, allowLiveRead: true });
 
 describe('Orb reader', () => {
-  it('sums daily usage inside the period, reading quantities as decimals', async () => {
+  it('reads the usage inside the period as one figure, and its days to see whether they add up, with quantities as decimals', async () => {
     const r = await fetchOrbUsage(client(), 'bm_tokens', ['acme', 'ghost'], JAN);
     // No subscription is unknown, not zero: a wrong customer ID must not read as total loss.
     expect(r.totals).toEqual({ acme: '3000.5' });
     expect(r.unread).toEqual({ ghost: 'no Orb subscription' });
     expect(r.warnings).toEqual(['ghost has no Orb subscription: their usage is not compared (check the customer ID; if it is right, nothing bills their usage).']);
-    const q = api.calls.find((c) => c.path.endsWith('/usage'))!.query;
-    expect([q.get('billable_metric_id'), q.get('granularity'), q.get('view_mode')]).toEqual(['bm_tokens', 'day', 'periodic']);
+    const asked = api.calls.filter((c) => c.path.endsWith('/usage')).map(({ query: q }) => [q.get('billable_metric_id'), q.get('granularity'), q.get('view_mode'), q.get('timeframe_start'), q.get('timeframe_end')]);
+    expect(asked).toEqual([['bm_tokens', null, 'periodic', JAN.start, JAN.end], ['bm_tokens', 'day', 'periodic', JAN.start, JAN.end]]);
+    expect(r.counts?.kind).toBe('total');
   });
 
   it('reads invoices across pages, in minor units, with discounts and minimums, and skips one it cannot price exactly', async () => {
     const r = await fetchOrbInvoices(client(), ['acme'], JAN, [{ plan: 'pro', billableMetric: 'bm_tokens' }]);
     expect(r.invoices.map((i) => i.id)).toEqual(['ORB-1']);
     expect(r.invoices[0]!.lines.map((l) => [l.kind, l.quantity, l.amountMinor])).toEqual([
-      ['usage', '3000.5', 3001], ['discount', undefined, -500], ['minimum', undefined, 1999], ['base_fee', undefined, 4900],
+      ['usage', '3000.5', 3001], ['discount', undefined, -500], ['minimum', undefined, 1999], ['base_fee', '1', 4900],
     ]);
+    expect(r.invoices[0]!.lines.map((l) => l.discountOn)).toEqual([undefined, 'usage', undefined, undefined]);
     expect(r.warnings).toEqual(['Orb invoice ORB-2 has amounts finer than the USD minor unit; it is not compared.']);
     expect(api.calls.every((c) => c.method === 'GET')).toBe(true);
   });
@@ -72,5 +74,46 @@ describe('Orb reader: several subscriptions, dimensions and drafts', () => {
     const r = await fetchOrbInvoices(c(), ['acme'], JAN, [{ plan: 'pro', billableMetric: 'bm_tokens' }]);
     expect(r.invoices).toEqual([]);
     expect(r.warnings).toEqual(['Orb invoice ORB-D for acme is still a draft; it is not compared until it is issued.']);
+  });
+});
+
+describe('Orb: a metric whose days do not add up (2026-12-17 review)', () => {
+  /** `whole`: Orb's one figure for all of the time; `days`: each day's. */
+  const usage = (whole: Record<string, number>, days: Record<string, number[]>) => async (opts: { dimensionKey?: string } = {}) => {
+    const f = fakeApi({
+      '/subscriptions': () => ({ data: [{ id: 'sub_1', status: 'active' }], pagination_metadata: { has_more: false, next_cursor: null } }),
+      '/subscriptions/sub_1/usage': (q) => ({ data: Object.keys(whole).map((v) => ({
+        billable_metric: { id: 'bm', name: 'Peak GB' }, view_mode: 'periodic', ...(q.get('group_by') ? { metric_group: { property_key: 'region', property_value: v } } : {}),
+        usage: q.get('granularity') === 'day' ? days[v]!.map((n, i) => day(String(i + 1).padStart(2, '0'), n)) : [{ quantity: whole[v], timeframe_start: JAN.start, timeframe_end: JAN.end }],
+      })) }),
+    }, KEY);
+    return fetchOrbUsage(orbClient(KEY, { fetch: f.fetch, allowLiveRead: true }), 'bm', ['acme'], JAN, opts);
+  };
+  const of = (n: number) => Array.from({ length: 30 }, () => n);
+
+  it('is the one figure Orb gives for the period, not 30 times it, and is said not to add up', async () => {
+    const r = await usage({ all: 100 }, { all: of(100) })();
+    expect([r.totals, r.counts?.kind]).toEqual([{ acme: '100' }, 'other']);
+  });
+  it('a sum is the same either way, decimals and all', async () => {
+    const r = await usage({ all: 3.0000000000000004 }, { all: of(0.1) })();
+    expect([r.totals, r.counts?.kind]).toEqual([{ acme: '3.0000000000000004' }, 'total']);
+  });
+  it('usage on one day, or none, shows neither', async () => {
+    expect((await usage({ all: 100 }, { all: [100, 0, 0] })()).counts).toBeUndefined();
+    expect((await usage({ all: 0 }, { all: of(0) })()).counts).toBeUndefined();
+  });
+  it('a figure for longer than the period is not the period\'s: their usage is not compared', async () => {
+    const f = fakeApi({
+      '/subscriptions': () => ({ data: [{ id: 'sub_1', status: 'active' }], pagination_metadata: { has_more: false, next_cursor: null } }),
+      '/subscriptions/sub_1/usage': (q) => ({ data: [{ billable_metric: { id: 'bm', name: 'Tokens' }, view_mode: 'periodic', usage: q.get('granularity') === 'day' ? [day('03', 60), day('04', 40)] : [{ quantity: 130, timeframe_start: '2025-12-31T08:00:00Z', timeframe_end: JAN.end }] }] }),
+    }, KEY);
+    const r = await fetchOrbUsage(orbClient(KEY, { fetch: f.fetch, allowLiveRead: true }), 'bm', ['acme'], JAN);
+    expect([r.totals, r.unread]).toEqual([{}, { acme: 'Orb counts their days across the period\'s edge' }]);
+  });
+  it('one value of a property that does not add up speaks for the metric', async () => {
+    const r = await usage({ eu: 30, us: 100 }, { eu: of(1), us: of(100) })({ dimensionKey: 'region' });
+    expect([r.byValue, r.counts?.kind]).toEqual([{ eu: { acme: '30' }, us: { acme: '100' } }, 'other']);
+    expect((await usage({ us: 100, eu: 30 }, { eu: of(1), us: of(100) })({ dimensionKey: 'region' })).counts?.kind).toBe('other');
   });
 });

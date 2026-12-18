@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Usage event rules by billing provider, verified · Kirbege</title>
-  <meta name="description" content="How Stripe, Metronome, Lago, Orb, OpenMeter, Polar and Chargebee treat usage events and close invoices, and whether each fact is verified or documented.">
+  <meta name="description" content="How Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee and 3scale treat usage events and close invoices, and whether each fact is verified or documented.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -50,7 +51,7 @@
         <li><strong>Per account</strong> means the provider lets each account choose, usually the invoice grace period. Kirbege cannot read it: set <code>lateArrivalGraceSeconds</code> (and for Orb, <code>maxEventAgeDays</code>) in <code>meter:</code> to your account's values, or the close window and recovery deadlines will be wrong.</li>
         <li><strong>Unknown</strong> means neither documented nor measured. The model uses a placeholder, and findings that depend on it are no stronger than that placeholder. If you know your provider's behavior, set it in <code>meter:</code>.</li>
         <li><strong>From docs</strong> is what the provider says, not what Kirbege has seen. Reconciliation still checks the outcome: whatever the rule, a difference between what you sent and what the provider counted shows up as a finding.</li>
-        <li>Kirbege never writes to a live provider account. Reads are GET only, and a live key needs <code>--allow-live-read</code>.</li>
+        <li>Kirbege never writes to a live provider account. Reads are GET, plus the few read-only queries Metronome exposes as POST (usage, rate cards, contracts); any other request is refused before it is sent. A live key needs <code>--allow-live-read</code>.</li>
       </ul>
       <p>How the facts were checked: <a href="https://github.com/Kirbege/kirbege/blob/main/docs/stripe-verification.md"><code>docs/stripe-verification.md</code></a> and <a href="https://github.com/Kirbege/kirbege/blob/main/docs/open-source-verification.md"><code>docs/open-source-verification.md</code></a> in the repository.</p>
     </article>
@@ -67,8 +68,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/" aria-current="page">Providers</a>

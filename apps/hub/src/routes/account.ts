@@ -11,15 +11,15 @@
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { CONFIRM_WINDOW_MS, createConfirmToken, normalizeEmail, recentlyConfirmed, SESSION_IDLE_MS, userForEmail, type SessionInfo, type SignInPolicy } from '../auth.js';
+import { createConfirmToken, normalizeEmail, recentlyConfirmed, SESSION_IDLE_MS, userForEmail, type SessionInfo, type SignInPolicy } from '../auth.js';
 import { AccountGoneError, deleteAccount, endSessionById, identityOwner, SoleOwnerError, IdentityTakenError, linkIdentity, listIdentities, listSessions, securityEvent, securityHistory, unlinkIdentity } from '../account.js';
 import { hashSecret, sha256 } from '../crypto.js';
 import { audit, HubError } from '../orgs.js';
 import { errorText } from '../log.js';
-import { approvePasskey, memberPasskey, authenticationOptions, finishAuthentication, finishRegistration, listPasskeys, registrationOptions, removePasskey } from '../passkeys.js';
+import { approvalRequested, approvePasskey, memberPasskey, requestPasskeyApproval, authenticationOptions, finishAuthentication, finishRegistration, listPasskeys, registrationOptions, removePasskey } from '../passkeys.js';
 import { authorizeUrl, finishOidc, OidcError, pkcePair, randomToken, type OidcProviderName } from '../oidc.js';
 import { accountPage, confirmPage } from '../views/account.js';
-import { clientAddress, localRedirect, meetsPolicy, safeNext, SESSION_COOKIE, type Env, type HubContext } from './shared.js';
+import { clientAddress, localRedirect, meetsPolicy, safeNext, SESSION_COOKIE, SignInRequired, type Env, type HubContext } from './shared.js';
 import { signInAs } from './signin.js';
 import { boundedFetch } from '@kirbege/core';
 
@@ -27,7 +27,7 @@ const FLOW_COOKIE = 'kb_flow';
 const FLOW_MS = 10 * 60_000;
 
 export function registerAccountRoutes(h: HubContext): void {
-  const { app, cfg, db, log, now, page, requireUser, requireConfirmed, csrfFor, perIpAuth, perEmail, rp, orgAccess } = h;
+  const { app, cfg, db, log, now, page, requireUser, requireConfirmed, csrfFor, perIpAuth, limiters, rp, orgAccess } = h;
   const methods = { google: Boolean(cfg.google), microsoft: Boolean(cfg.microsoft), sso: h.ssoAvailable };
   const oidcFetch = cfg.oidcFetch ?? boundedFetch(15_000);
   const origin = new URL(cfg.baseUrl).origin;
@@ -120,7 +120,7 @@ export function registerAccountRoutes(h: HubContext): void {
   app.post('/confirm/email', async (c) => {
     const user = requireUser(c);
     const next = safeNext(await bodyNext(c));
-    if (!(await perEmail.allow(user.email, now()))) return confirmView(c, { error: 'Too many links asked for. Wait a few minutes, or use your passkey.' });
+    if (!(await limiters.perConfirmEmail.allow(user.email, now()))) return confirmView(c, { error: 'Too many links asked for. Wait a few minutes, or use your passkey.' });
     const secret = await createConfirmToken(db, user.email, c.get('session')!, now());
     await cfg.mailer.send({
       to: user.email,
@@ -161,13 +161,18 @@ export function registerAccountRoutes(h: HubContext): void {
   // rule when that organization approved that passkey (shared.ts, passkeyCounts). Adding one only confirms it.
   const usedPasskey = (session: string, passkeyId: string) => db.system((tx) => tx.query("update sessions set confirmed_at = $2, passkey_at = $2, passkey_id = $3, method = case when method = 'sso' then method else 'passkey' end where token_hash = $1", [hashSecret(session), now(), passkeyId]));
   /**
-   * The organizations a passkey added now is approved by. Adding one needs only an email confirmation, so on its own
-   * it proves nothing more than the mailbox. It keeps the approvals of a passkey used just now, and is approved by the
-   * organization whose single sign-on signed this session in.
+   * The organizations a passkey added now is approved by. Adding one needs only a confirmed session, so on its own it
+   * proves nothing more than the mailbox or the session cookie. It is approved by the organization whose single sign-on
+   * signed this session in, and keeps the approvals of a passkey used for this very addition (`vouch`: an assertion
+   * made in the same step, so a stolen session cookie without the device gets nothing). A passkey used earlier in the
+   * session does not count.
    */
-  const inheritedApprovals = (info: SessionInfo): string[] => {
-    const recent = info.passkey && info.passkeyAt && now().getTime() - info.passkeyAt.getTime() < CONFIRM_WINDOW_MS ? info.passkey : null;
-    const orgs = new Set(recent?.approvedFor ?? []);
+  const inheritedApprovals = async (info: SessionInfo, vouchedBy: string | null): Promise<string[]> => {
+    const orgs = new Set<string>();
+    if (vouchedBy) {
+      const rows = await db.system((tx) => tx.query<{ org_id: string }>('select org_id from passkey_approvals where passkey_id = $1', [vouchedBy]));
+      for (const r of rows) orgs.add(r.org_id);
+    }
     if (info.method === 'sso' && info.ssoOrgId) orgs.add(info.ssoOrgId);
     return [...orgs];
   };
@@ -202,12 +207,20 @@ export function registerAccountRoutes(h: HubContext): void {
     }
     const { user, session } = signedInFor(c, purpose);
     if (purpose === 'register') {
-      const approvals = inheritedApprovals(c.get('sessionInfo')!);
+      // An existing passkey, used in this step, carries its approvals over. Checked before the new one is saved.
+      let vouchedBy: string | null = null;
+      if (body.vouch) {
+        let vouch: unknown;
+        try { vouch = JSON.parse(body.vouch); } catch { throw new HubError('That passkey response is not complete'); }
+        if (!vouch || typeof vouch !== 'object') throw new HubError('That passkey response is not complete');
+        vouchedBy = (await finishAuthentication(db, rp, 'confirm', vouch as AuthenticationResponseJSON, now(), { userId: user.userId, session })).passkeyId;
+      }
+      const approvals = await inheritedApprovals(c.get('sessionInfo')!, vouchedBy);
       const added = await finishRegistration(db, rp, user.userId, session, response as RegistrationResponseJSON, body.name ?? '', now());
       for (const orgId of approvals) {
         if (!(await memberPasskey(db, orgId, added.id))) continue;
         await db.tenant(orgId, async (tx) => {
-          if (await approvePasskey(tx, orgId, added.id, now())) await audit(tx, orgId, { type: 'user', id: user.userId }, 'organization.passkey_approved', user.userId, { passkey: added.id, how: 'inherited' });
+          if (await approvePasskey(tx, orgId, user.userId, added.id, now())) await audit(tx, orgId, { type: 'user', id: user.userId }, 'organization.passkey_approved', user.userId, { passkey: added.id, how: 'inherited' });
         }, user.userId);
       }
       await confirmedSession(session);
@@ -323,7 +336,7 @@ export function registerAccountRoutes(h: HubContext): void {
       if (policy === 'sso' && !h.ssoAllowed({ plan: a.m.plan, ssoAddon: Boolean(o?.sso_addon) })) throw new HubError(h.enterprise.ssoUpsell(a.m.plan), 403);
       if (policy === 'sso' && !o?.workos_org_id) throw new HubError('Set up single sign-on first');
       await tx.query('update organizations set sign_in_policy = $1', [policy]);
-      if (own && await approvePasskey(tx, a.m.orgId, own.id, now())) {
+      if (own && await approvePasskey(tx, a.m.orgId, a.user.userId, own.id, now())) {
         await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.passkey_approved', a.user.userId, { passkey: own.id, how: 'with the sign-in rule' });
       }
       await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.sign_in_policy_changed', a.m.orgId, { policy });
@@ -331,7 +344,23 @@ export function registerAccountRoutes(h: HubContext): void {
     return c.redirect(securityBase(a.m.orgId), 303);
   });
 
-  // Approving a member's passkey for this organization's rule. Only while the organization requires passkeys or single
+  // Asking an organization to approve the passkey this session used. The person is refused by its rule (that is why they
+  // ask), so orgAccess stops here with SignInRequired; every other refusal (not a member, session too old) stands.
+  app.post('/o/:org/passkey-request', async (c) => {
+    const user = h.requireUser(c);
+    const orgId = c.req.param('org');
+    const refused = await orgAccess(c).then(() => null, (err: unknown) => { if (err instanceof SignInRequired) return err; throw err; });
+    const passkeyId = refused?.approval?.passkeyId;
+    if (refused && !passkeyId) throw refused;
+    if (passkeyId) {
+      await db.tenant(orgId, async (tx) => {
+        if (await requestPasskeyApproval(tx, orgId, user.userId, passkeyId, now())) await audit(tx, orgId, { type: 'user', id: user.userId }, 'organization.passkey_approval_requested', user.userId, { passkey: passkeyId });
+      }, user.userId);
+    }
+    return c.redirect(`/o/${orgId}`, 303);
+  });
+
+  // Approving a member's passkey for this organization's rule, once they asked. Only while the organization requires passkeys or single
   // sign-on: then the admin approving has met that rule themselves (orgAccess), so an approval is never weaker than it.
   app.post('/o/:org/settings/security/passkeys/:id/approve', async (c) => {
     const a = await orgAccess(c, 'admin');
@@ -339,9 +368,10 @@ export function registerAccountRoutes(h: HubContext): void {
     if (a.m.signInPolicy === 'any') throw new HubError('Passkeys need approving only while this organization requires passkeys or single sign-on', 409);
     const id = c.req.param('id');
     const p = await memberPasskey(db, a.m.orgId, id);
-    if (!p) throw new HubError('No such passkey', 404);
+    // Not asked for: the same answer as for a passkey that does not exist.
+    if (!p || !(await db.tenant(a.m.orgId, (tx) => approvalRequested(tx, id), a.user.userId))) throw new HubError('No such passkey', 404);
     const approved = await db.tenant(a.m.orgId, async (tx) => {
-      const added = await approvePasskey(tx, a.m.orgId, id, now());
+      const added = await approvePasskey(tx, a.m.orgId, p.user_id, id, now());
       if (added) await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.passkey_approved', p.user_id, { passkey: id, how: 'by an admin' });
       return added;
     }, a.user.userId);

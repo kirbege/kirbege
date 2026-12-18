@@ -57,22 +57,34 @@ export async function userForEmail(tx: Tx, email: string): Promise<{ userId: str
 }
 
 /**
- * Uses a sign-in link. A link sent to confirm an open session (CONFIRM) only confirms that session, and only in the
- * browser that holds it; anywhere else, and for an ordinary link, it creates the user on first sign-in and opens a
- * new session.
+ * Uses an emailed link. There are two kinds, and neither does the other's job:
+ *   - a sign-in link (createLoginToken) creates the user on first sign-in and opens a new session;
+ *   - a confirmation link (createConfirmToken) confirms the one session it was sent for, in the browser that holds
+ *     that session, and never opens a session. Anywhere else it does nothing and is not used up (`other_browser`),
+ *     so it still works where it was asked for. Signing in on another device is what a sign-in link is for.
+ * A link is used once: the statement that finds it also marks it used, so of two requests at the same moment one
+ * gets nothing.
  */
 export async function redeemLoginToken(db: Db, secret: string, now = new Date(), opts: { currentSession?: string | null } & Omit<NewSession, 'method'> = {}): Promise<
-  { kind: 'session'; session: string; userId: string; created: boolean } | { kind: 'confirmed'; userId: string } | null> {
+  { kind: 'session'; session: string; userId: string; created: boolean } | { kind: 'confirmed'; userId: string } | { kind: 'other_browser' } | null> {
   return db.system(async (tx) => {
+    const tokenHash = hashSecret(secret);
+    const currentHash = opts.currentSession ? hashSecret(opts.currentSession) : null;
     const rows = await tx.query<{ email: string; session_hash: string | null }>(
-      'update login_tokens set used_at = $2 where token_hash = $1 and used_at is null and expires_at > $2 returning email, session_hash',
-      [hashSecret(secret), now],
+      'update login_tokens set used_at = $2 where token_hash = $1 and used_at is null and expires_at > $2 and (session_hash is null or session_hash = $3) returning email, session_hash',
+      [tokenHash, now, currentHash],
     );
-    if (rows.length === 0) return null;
+    if (rows.length === 0) {
+      const waiting = await tx.query('select 1 from login_tokens where token_hash = $1 and used_at is null and expires_at > $2 and session_hash is not null', [tokenHash, now]);
+      return waiting.length > 0 ? { kind: 'other_browser' as const } : null;
+    }
     const { email, session_hash: sessionHash } = rows[0]!;
-    if (sessionHash && opts.currentSession && hashSecret(opts.currentSession) === sessionHash) {
-      const confirmed = await tx.query<{ user_id: string }>("update sessions set confirmed_at = $2 where token_hash = $1 and expires_at > $2 returning user_id", [sessionHash, now]);
-      if (confirmed[0]) return { kind: 'confirmed' as const, userId: confirmed[0].user_id };
+    if (sessionHash) {
+      // The session must still be open, and still be the session of the person the link was mailed to.
+      const confirmed = await tx.query<{ user_id: string }>(
+        'update sessions s set confirmed_at = $2 from users u where s.token_hash = $1 and u.id = s.user_id and u.email = $4 and s.expires_at > $2 and s.last_seen_at > $3 returning s.user_id',
+        [sessionHash, now, new Date(now.getTime() - SESSION_IDLE_MS), email]);
+      return confirmed[0] ? { kind: 'confirmed' as const, userId: confirmed[0].user_id } : null;
     }
     const { userId, created } = await userForEmail(tx, email);
     const session = await openSession(tx, userId, { ...opts, method: 'email' }, now);
@@ -80,7 +92,7 @@ export async function redeemLoginToken(db: Db, secret: string, now = new Date(),
   });
 }
 
-/** A sign-in link that confirms the open session `session` (sent from the confirmation page). */
+/** A link that confirms the open session `session` and does nothing else (sent from the confirmation page). */
 export async function createConfirmToken(db: Db, email: string, session: string, now = new Date()): Promise<string> {
   const secret = newSecret('kbl_');
   await db.system(async (tx) => {
@@ -129,6 +141,11 @@ export async function endSession(db: Db, secret: string): Promise<void> {
 /** Signs the user out on every device (a lost laptop, a shared computer). Returns how many sessions ended. */
 export async function endAllSessions(db: Db, userId: string): Promise<number> {
   return (await db.system((tx) => tx.query('delete from sessions where user_id = $1 returning 1', [userId]))).length;
+}
+
+/** Ends the person's sessions that were opened through one organization's single sign-on, and only those. */
+export async function endSsoSessions(db: Db, userId: string, orgId: string): Promise<number> {
+  return (await db.system((tx) => tx.query('delete from sessions where user_id = $1 and sso_org_id = $2 returning 1', [userId, orgId]))).length;
 }
 
 /**

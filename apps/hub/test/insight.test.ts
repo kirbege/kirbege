@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { digestWeekStart, sendWeeklyDigests } from '../src/digest.js';
 import { silentLogger } from '../src/log.js';
@@ -8,6 +10,12 @@ let hub: Awaited<ReturnType<typeof startHub>>;
 beforeAll(async () => { hub = await startHub(); }, 60_000);
 
 describe('sample data', () => {
+  it('is the example\'s own files', () => {
+    const source = readFileSync(join(__dirname, '../src/sample.ts'), 'utf8');
+    for (const f of ['ledger.csv', 'recording.jsonl', 'provider-usage.csv', 'invoices.json', 'kirbege.yml']) {
+      expect(source.includes(JSON.stringify(readFileSync(join(__dirname, '../../../examples/revenue-assurance', f), 'utf8'))), f).toBe(true);
+    }
+  });
   it('fills an empty project in one click, says so, and goes away in one click', async () => {
     const b = await new hub.Browser().signIn('new@sample.test');
     const org = await b.setUp('Sample Co');
@@ -86,10 +94,48 @@ describe('weekly digest', () => {
     expect(mine.map((m) => m.to)).toEqual(['cfo@digest.test']);
     expect(n).toBeGreaterThanOrEqual(1);
     expect(mine[0]!.text).toContain('- Still open, confirmed: 300.00 USD not billed, 120.00 USD over-billed');
-    expect(mine[0]!.text).toContain('- 2026-03-05: Acme Robotics (cus_acme), send the usage (100.00 USD)');
+    expect(mine[0]!.text).toContain('- 2026-03-05: Acme Robotics (cus_acme), send the usage (100.00 USD not billed)');
     expect(mine[0]!.html).toContain('Act this week');
+    // The same amount, where it is only potential, says so: it may not be owed.
+    for (const [confidence, label] of [['potential', 'potential'], ['investigate', 'to investigate']] as const) {
+      await hub.db.tenant(org.orgId, (tx) => tx.query("update discrepancies set confidence = $1 where cause = 'never_sent'", [confidence]));
+      await hub.db.system((tx) => tx.query('update organizations set last_digest_at = null where id = $1', [org.orgId]));
+      hub.mailer.sent.length = 0;
+      await sendWeeklyDigests(hub.db, hub.mailer, silentLogger, 'http://hub.test', monday);
+      expect(hub.mailer.sent.find((m) => m.subject === 'Kirbege weekly: Digest Co')!.text).toContain(`Acme Robotics (cus_acme), send the usage (100.00 USD not billed, ${label})`);
+    }
     hub.mailer.sent.length = 0;
     await sendWeeklyDigests(hub.db, hub.mailer, silentLogger, 'http://hub.test', new Date('2026-03-04T09:00:00Z'));
     expect(hub.mailer.sent.filter((m) => m.subject === 'Kirbege weekly: Digest Co')).toEqual([]); // once a week
   });
+
+  it('one organization whose digest fails does not cost the others theirs, and is tried again at the next check', async () => {
+    const own = await startHub();
+    const orgs = [];
+    for (const name of ['Broken Co', 'Fine Co', 'Also Fine Co']) {
+      const b = await new own.Browser().signIn(`cfo@${name.split(' ')[0]!.toLowerCase()}${orgs.length}.test`);
+      const org = await b.setUp(name);
+      await b.post(`${org.base}/sample`, {});
+      orgs.push(org);
+    }
+    const broken = orgs[0]!.orgId;
+    let failing = true;
+    const db = { ...own.db, tenant: (<T>(orgId: string, fn: (tx: never) => Promise<T>, ...rest: never[]) =>
+      failing && orgId === broken ? Promise.reject(new Error('canceling statement due to statement timeout')) : own.db.tenant(orgId, fn as never, ...rest)) as typeof own.db.tenant };
+    const errors: string[] = [];
+    const log = { ...silentLogger, error: (msg: string) => { errors.push(msg); } };
+    const monday = new Date('2026-03-02T09:00:00Z');
+    const subjects = () => own.mailer.sent.filter((m) => m.subject.startsWith('Kirbege weekly')).map((m) => m.subject).sort();
+    own.mailer.sent.length = 0;
+    expect(await sendWeeklyDigests(db, own.mailer, log, 'http://hub.test', monday)).toBe(2);
+    expect(subjects()).toEqual(['Kirbege weekly: Also Fine Co', 'Kirbege weekly: Fine Co']);
+    expect(errors).toEqual(['digest failed']);
+    // Handed back: the next hourly check sends it, and only it.
+    failing = false;
+    own.mailer.sent.length = 0;
+    expect(await sendWeeklyDigests(db, own.mailer, log, 'http://hub.test', new Date('2026-03-02T10:00:00Z'))).toBe(1);
+    expect(subjects()).toEqual(['Kirbege weekly: Broken Co']);
+    own.mailer.sent.length = 0;
+    expect(await sendWeeklyDigests(db, own.mailer, log, 'http://hub.test', new Date('2026-03-02T11:00:00Z'))).toBe(0);
+  }, 60_000);
 });

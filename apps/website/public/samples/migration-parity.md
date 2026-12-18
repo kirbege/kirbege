@@ -1,6 +1,6 @@
 # Billing migration parity: Stripe to Metronome
 
-Period: 2026-11-01 to 2026-12-01 (end exclusive). Generated 2026-12-04T00:10:12.524Z by Kirbege 0.1.0.
+Period: 2026-11-01 to 2026-12-01 (end exclusive). Generated 2026-12-18T00:56:59.248Z by Kirbege 0.2.0.
 
 **Result: FAIL.** At least one customer differs beyond the tolerance, is billed by only one provider, or is billed in a different currency. Resolve each row below before cutting over.
 

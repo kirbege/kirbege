@@ -125,6 +125,18 @@ export function robots(site: string | undefined): string {
 }
 
 /**
+ * What a page of the site may load and run: its own files and nothing else. The pages hold no inline script, no
+ * inline style and no handler attributes (a test reads every page for them), every script, stylesheet, font and
+ * image is the site's own, and the only request a page makes is to the site's early-access route. So a page that
+ * somehow carried someone else's markup could run none of it, and nothing can frame the site or post its forms
+ * elsewhere. `data:` images are the small ones a stylesheet inlines.
+ */
+export const CONTENT_POLICY = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "font-src 'self'", "connect-src 'self'",
+  "media-src 'self'", "manifest-src 'self'", "form-action 'self'", "base-uri 'none'", "frame-ancestors 'none'",
+].join('; ');
+
+/**
  * Cloudflare's _headers (Workers static assets and Pages read the same file). Every build: long caching for hashed
  * assets, and basic security headers. Production on its own domain: Cloudflare's own addresses are marked noindex, so
  * only the real domain is indexed: *.workers.dev (the Worker's address, and each preview's, a version prefix on the
@@ -134,6 +146,7 @@ export function robots(site: string | undefined): string {
 export function headersFile(site: string | undefined): string {
   const out = [
     '/*',
+    `  Content-Security-Policy: ${CONTENT_POLICY}`,
     '  X-Content-Type-Options: nosniff',
     '  Referrer-Policy: strict-origin-when-cross-origin',
     '  X-Frame-Options: DENY',

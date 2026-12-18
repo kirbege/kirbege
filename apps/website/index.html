@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Test usage billing, check invoices against usage · Kirbege</title>
-  <meta name="description" content="Open-source tool for usage-based billing: test billing code before release, then compare your usage records with what Stripe, Metronome or Lago invoiced.">
+  <title>Find usage over-billing before your customer does · Kirbege</title>
+  <meta name="description" content="Open-source tool for usage-based billing: compare your usage records with what Stripe, Metronome or Lago counted and invoiced, and see who was billed too much.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -40,10 +41,10 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <p class="eyebrow">For teams that bill by API calls, tokens or GPU-hours</p>
-          <h1 id="hero-title">Test your billing before you ship. Check your invoices after.</h1>
-          <p class="lede">Kirbege is an open-source tool for usage-based billing. Before release, it tests that your code bills what you intend. In production, it compares your own usage records with what Stripe, Metronome or Lago counted and invoiced, and shows each difference with its evidence.</p>
+          <h1 id="hero-title">Find the over-charge before your customer does.</h1>
+          <p class="lede">Kirbege is an open-source tool that compares your own usage records with what Stripe, Metronome or Lago counted and invoiced. It shows each customer billed for more than you recorded, and usage that was never billed, with the records behind every number.</p>
           <div class="actions">
-            <a class="btn btn-lg" href="/try/">Run the sample in your browser</a>
+            <a class="btn btn-lg" href="/try/?sample=1">Run the sample in your browser</a>
             <a class="btn btn-lg btn-secondary" href="/start/">Install the CLI</a>
           </div>
           <ul class="assurances">
@@ -73,10 +74,10 @@
             <div class="lane">
               <p class="lane-head"><span class="lane-tag verify">In production</span><code>kirbege assure</code></p>
               <dl class="lane-sums">
+                <div><dt><span class="tag potential">Potential</span> over-billed</dt><dd>380.00 USD</dd></div>
                 <div><dt><span class="tag confirmed">Confirmed</span> not billed</dt><dd>160.00 USD</dd></div>
-                <div><dt><span class="tag potential">Potential</span> over-billed</dt><dd>180.00 USD</dd></div>
               </dl>
-              <p class="lane-note">Stripe finalizes January’s invoices in 40 minutes. Two unsent events can still be billed the normal way.</p>
+              <p class="lane-note">Stripe finalizes January’s invoices in 40 minutes. Two unsent events can still be billed the normal way. The 380.00 is the retry billed twice (180.00) and a stale price on a draft invoice (200.00).</p>
             </div>
           </div>
           <figcaption class="shot-caption">From <a href="https://github.com/Kirbege/kirbege/tree/main/examples/demo-company">examples/demo-company</a>, synthetic data</figcaption>
@@ -96,12 +97,12 @@
           <p>Your app records usage and sends it to a billing provider; the provider counts it and issues an invoice. Any step can fail without an error.</p>
         </div>
         <ul class="faults">
-          <li><h3>Usage that was never billed</h3><p>An event was dropped, rejected as too old or malformed, or arrived after the invoice was finalized.</p></li>
-          <li><h3>Usage that was billed twice</h3><p>A retry went out under a new identifier, and the provider counted both.</p></li>
+          <li><h3>Usage that was billed twice</h3><p>A retry went out under a new identifier, or a batch ran again after the provider’s duplicate window, and the provider counted both.</p></li>
           <li><h3>Prices that changed</h3><p>A change to tiers, allowances or rounding, or an edit in the provider’s dashboard, bills differently from the plan you sell.</p></li>
+          <li><h3>Usage that was never billed</h3><p>An event was dropped, rejected as too old or malformed, or arrived after the invoice was finalized.</p></li>
         </ul>
         <div class="gap-note">
-          <p><b>Why the usual checks miss these.</b> Unit tests run with the billing provider mocked out. The provider’s own dashboard shows only the events that reached it, so it cannot report usage it never received. Kirbege starts from your own usage records and follows them through to the invoice.</p>
+          <p><b>Why the usual checks miss these.</b> Unit tests run with the billing provider mocked out. The provider’s own dashboard shows only the events that reached it: it cannot tell a real event from one it was sent twice, or report usage it never received. Kirbege starts from your own usage records and follows them through to the invoice.</p>
         </div>
       </div>
     </section>
@@ -109,37 +110,57 @@
     <section class="section section-alt" id="capabilities" aria-labelledby="capabilities-title">
       <div class="wrap">
         <div class="section-head">
-          <p class="eyebrow">Two moments, one engine</p>
-          <h2 id="capabilities-title">The same rules run in your tests and against your real invoices.</h2>
-          <p>Both use one model of your provider’s metering rules and one pricing engine, so a test in CI and a check in production agree on what a correct invoice is.</p>
+          <p class="eyebrow">What it does</p>
+          <h2 id="capabilities-title">A check for production, for a migration, and for the next release.</h2>
+          <p>The production check and the tests share one model of your provider’s metering rules and one pricing engine, so both agree on what a correct invoice is.</p>
         </div>
 
         <div class="pillars">
-          <article class="pillar pillar-test" id="testing" aria-labelledby="testing-title">
+          <article class="pillar pillar-verify" id="verification" aria-labelledby="verification-title">
+            <p class="pillar-tag">In production · reconciliation</p>
+            <h3 id="verification-title">See each customer billed for more than you recorded.</h3>
+            <p>Kirbege reads your usage records and your provider’s data, read-only, and compares four layers customer by customer: what was recorded, sent, counted and invoiced. On Stripe, <code>kirbege scan</code> needs no records: it checks each invoice line against what its meter counted.</p>
+            <ul class="ticks">
+              <li><b>Counted above your records:</b> each customer, with both numbers, and how long remains before the provider finalizes the invoice.</li>
+              <li><b>Potential, not confirmed.</b> Read from a provider, a count above your records is at most potential: Kirbege cannot see everything given back since, such as a credit note or a refund. An identifier, a not-billable mark or a price shows why it happened.</li>
+              <li><b>One evidence pack per customer,</b> with every event and invoice line, for when a customer asks.</li>
+              <li><b>The same run shows usage that was never billed:</b> missing, rejected and late usage, and invoice mismatches.</li>
+              <li><b>Tokens, priced by model.</b> Read your gateway’s request log as it is and compare each customer model by model. <a href="/guides/ai-token-billing/">Reconcile AI token billing</a></li>
+            </ul>
+            <div class="install install-light"><code id="cmd-verify">npx kirbege init</code><button type="button" data-copy="cmd-verify">Copy</button></div>
+            <a class="text-link" href="/docs/reconcile/">How reconciliation works <span class="arr" aria-hidden="true">→</span></a>
+            <a class="text-link" href="/guides/find-over-billing/">Find over-billing: a worked example with six customers <span class="arr" aria-hidden="true">→</span></a>
+            <a class="text-link" href="/docs/reconcile/#scope">What it compares, and what it does not <span class="arr" aria-hidden="true">→</span></a>
+          </article>
+
+          <article class="pillar pillar-switch" id="migration" aria-labelledby="migration-title">
+            <p class="pillar-tag">When you switch providers · migration check</p>
+            <h3 id="migration-title">Compare what both providers bill each customer, before you cut over.</h3>
+            <p>Run the old and the new provider side by side for a billing period. Kirbege reads both, read-only, and compares every customer’s invoice.</p>
+            <ul class="ticks">
+              <li><b>Two keys and a customer map.</b> No usage export, no plans and no config file, so it is the shortest way to a first answer on your own data.</li>
+              <li><b>Each difference says where:</b> usage quantity, a price or tier, the base fee, a minimum, discounts or credits. A customer billed by one side only is listed, and a draft invoice is flagged.</li>
+              <li><b>A report finance can sign off,</b> and an exit code that stays 1 until every customer matches, to use as the gate for the cutover.</li>
+            </ul>
+            <div class="pillar-links">
+              <a class="text-link" href="/guides/switch-billing-providers/">How the migration check works <span class="arr" aria-hidden="true">→</span></a>
+              <a class="text-link" href="/samples/migration-parity.md">A sample sign-off report <span class="arr" aria-hidden="true">→</span></a>
+              <a class="text-link" href="/pricing/">Or have us run it with you <span class="arr" aria-hidden="true">→</span></a>
+            </div>
+          </article>
+
+          <article class="pillar pillar-test pillar-wide" id="testing" aria-labelledby="testing-title">
             <p class="pillar-tag">Before release · billing tests</p>
-            <h3 id="testing-title">Catch billing bugs before they reach an invoice.</h3>
+            <h3 id="testing-title">Test that a retry is billed once, before it reaches an invoice.</h3>
             <p>Describe usage, a plan and what each customer should owe. Kirbege prices it with your provider’s metering rules and fails the build when the result differs.</p>
             <ul class="ticks">
-              <li><b>The recorder</b> stands in for your billing provider while your own test suite runs, in any language, and injects lost responses, timeouts and outages.</li>
+              <li><b>The recorder</b> stands in for your billing provider while your own test suite runs, in any language, and injects lost responses, timeouts and outages. Assert what each customer should be billed, and a retry counted twice fails the test.</li>
+              <li><b>A drill:</b> <code>kirbege drill</code> runs your usage reporting through seven failures around the end of a billing period (outages, lost answers, rate limits, your own job down) and compares what each would bill with a run where nothing failed. <a href="/guides/drill-your-usage-reporting/">Drill your usage reporting</a></li>
               <li><b>Regression baselines:</b> any change to any customer’s total fails the check until you accept it.</li>
               <li><b>CI:</b> a GitHub Action with a pull request comment, and JUnit output for GitLab, Jenkins and CircleCI.</li>
             </ul>
             <div class="install install-light"><code id="cmd-test">npx kirbege init --tests</code><button type="button" data-copy="cmd-test">Copy</button></div>
             <a class="text-link" href="/docs/testing/">How billing tests work <span class="arr" aria-hidden="true">→</span></a>
-          </article>
-
-          <article class="pillar pillar-verify" id="verification" aria-labelledby="verification-title">
-            <p class="pillar-tag">In production · reconciliation</p>
-            <h3 id="verification-title">Know whether your invoices match your usage.</h3>
-            <p>Kirbege reads your usage records and your provider’s data, read-only, and compares four layers customer by customer: what was recorded, sent, counted and invoiced.</p>
-            <ul class="ticks">
-              <li><b>Missing, duplicate, rejected and late usage, and invoice mismatches,</b> each with the records that show it.</li>
-              <li><b>Recovery deadlines:</b> how long remains before the provider finalizes the invoice.</li>
-              <li><b>Provider migrations:</b> compare what two providers bill each customer before you cut over.</li>
-            </ul>
-            <div class="install install-light"><code id="cmd-verify">npx kirbege scan</code><button type="button" data-copy="cmd-verify">Copy</button></div>
-            <a class="text-link" href="/docs/reconcile/">How reconciliation works <span class="arr" aria-hidden="true">→</span></a>
-            <a class="text-link" href="/docs/reconcile/#scope">What it compares, and what it does not <span class="arr" aria-hidden="true">→</span></a>
           </article>
         </div>
       </div>
@@ -154,29 +175,34 @@
         </div>
 
         <div class="term">
-          <div class="term-bar"><span class="mono">One finding, with its evidence and what to do (from examples/revenue-assurance)</span></div>
-<pre><span class="f">[critical] Confirmed · Late usage · cus_cove · not billed 200.00 USD</span>
-  Event evt_7 was sent but arrived outside the window the provider bills
-  this period from (rejected: too_old)
-  - ledger evt_7: cus_cove: 2000 at 2026-01-15T12:00:00Z
-  - submitted recording.jsonl #7: rejected: the event was 40.5 days old
-    when it arrived; the limit is 35 days
-  - provider_total provider-usage.csv: the provider counted 0 for cus_cove,
-    2000 below the ledger, which covers this event
-  <span class="k">→ How to recover: Stripe has already finalized the invoice for this period,
-    so usage sent now is not billed on it. Bill 200.00 USD by hand, as an
-    invoice item on the next invoice for cus_cove.</span>
-  <span class="c">disc_1cab9c955736fd16</span></pre>
+          <div class="term-bar"><span class="mono">The totals and one finding, with its evidence and what to do (from examples/over-billing, abridged)</span></div>
+<pre>8 discrepancies: 6 confirmed, 2 potential, 0 to investigate.
+  Confirmed, over-billed    35.00 USD
+  Confirmed, not billed     3.00 USD
+  Potential, over-billed    18.00 USD (not confirmed: each finding says what it rests on)
+
+<span class="f">[high] Confirmed · Counted twice · cus_atlas · over-billed 12.00 USD</span>
+  Event a1 was counted 2 times for 1 ledger event (resent after the
+  provider's duplicate window)
+  - ledger a1: cus_atlas: 1200000 at 2026-03-03T09:00:00Z
+  - submitted recording.jsonl #13: counted AGAIN: identifier "a1" repeats
+    event a1 but arrived after the 24h dedupe window
+  - provider_total provider-usage.csv: the provider counted 5000000 for
+    cus_atlas, 2500000 tokens more than the ledger and the other findings
+    account for, which covers this event
+  <span class="k">→ How to recover: Credit 12.00 USD to cus_atlas (a credit note or a
+    balance adjustment).</span>
+  <span class="c">disc_1ad62627579a10a0</span></pre>
         </div>
 
         <div class="trio">
           <div>
             <h3>Confirmed</h3>
-            <p>Provable from your data and the provider’s data alone. Only confirmed amounts are counted as money.</p>
+            <p>Provable from your data and the provider’s data alone. Only confirmed amounts are counted as money. Over-billing read from a provider is at most potential; this example’s invoices are a file that states every credit note, which is what lets it be confirmed.</p>
           </div>
           <div>
             <h3>Potential</h3>
-            <p>Depends on Kirbege’s model of the provider’s rules, or on a match by customer, quantity and time. Shown on its own line, apart from confirmed amounts.</p>
+            <p>Depends on Kirbege’s model of the provider’s rules, on a match by customer, quantity and time, or on your records holding all of a customer’s usage, or something a confirmed amount needs is not known. A count above your records is potential, never confirmed on its own. So is everything read from Orb, OpenMeter, Polar, Chargebee or 3scale, priced by volume tiers, or in a run split per model or at a price change. Shown on its own line, apart from confirmed amounts.</p>
           </div>
           <div>
             <h3>To investigate</h3>
@@ -265,7 +291,7 @@
           <button type="button" data-copy="install-cmd">Copy</button>
         </div>
         <div class="actions">
-          <a class="btn btn-lg" href="/try/">Run the sample in your browser</a>
+          <a class="btn btn-lg" href="/try/?sample=1">Run the sample in your browser</a>
           <a class="text-link" href="/start/">Install the CLI</a>
           <a class="text-link" href="/docs/">Read the docs</a>
           <a class="text-link" href="https://github.com/Kirbege/kirbege">GitHub</a>
@@ -286,8 +312,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

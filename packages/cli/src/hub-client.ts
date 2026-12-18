@@ -5,7 +5,7 @@ import { boundedFetch } from '@kirbege/core';
 /** A report can be 10 MB over a slow link: two minutes for the upload and its answer, then the run fails clearly. */
 const hubFetch = boundedFetch(120_000);
 
-export type HubFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; text: () => Promise<string> }>;
+export type HubFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string; redirect?: 'manual' }) => Promise<{ status: number; text: () => Promise<string> }>;
 
 export class HubUploadError extends Error {
   override name = 'HubUploadError';
@@ -27,7 +27,7 @@ export function hubTarget(urlOpt: string | undefined, env: Record<string, string
   const raw = urlOpt ?? env.KIRBEGE_HUB_URL;
   if (!raw) throw new HubUploadError('--upload needs the hub address: --hub-url or KIRBEGE_HUB_URL');
   let u: URL;
-  try { u = new URL(raw); } catch { throw new HubUploadError(`hub address "${raw}" is not a URL`); }
+  try { u = new URL(raw); } catch { throw new HubUploadError('the hub address is not a URL (--hub-url or KIRBEGE_HUB_URL)'); }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
   if (u.protocol !== 'https:' && !(local && u.protocol === 'http:')) throw new HubUploadError('the hub address must use https (plain http is allowed only for localhost)');
   const url = u.origin + u.pathname.replace(/\/$/, '');
@@ -83,7 +83,10 @@ async function tokenFor(io: Io, target: HubTarget): Promise<string> {
 export function redactSecrets(text: string): string {
   return text
     .replace(/\b(sk|rk|pk)_(test|live)_[A-Za-z0-9]+/g, '$1_$2_[REDACTED]')
-    .replace(/\bmt[kls]_[0-9A-Za-z]{20,}/g, '[REDACTED]')
+    // The hub's own secrets: API tokens (kbk_), sign-in links (kbl_), sessions (kbs_), device ids (kbd_) and Stripe
+    // connection states (kbst_). The pattern read "mt[kls]_", the prefixes from before the product was renamed, so
+    // none of today's tokens matched it.
+    .replace(/\bkb(?:k|l|s|d|st)_[0-9A-Za-z]{20,}/g, '[REDACTED]')
     .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
     // Local paths say nothing the hub needs: keep the file name only.
@@ -105,16 +108,21 @@ export async function uploadDrillScorecard(io: Io, target: HubTarget, scorecard:
   return await hubRequest(io, target, 'POST', '/api/v1/drills', JSON.stringify(scorecard)) as { id: string; url: string; duplicate: boolean };
 }
 
+/**
+ * One request to the hub. A redirect is refused, not followed: it would carry the report, or the CI's ID token, to an
+ * address nobody configured, and hubTarget checked https only on the one that was.
+ */
 async function send(io: Io, url: string, method: 'GET' | 'POST', path: string, headers: Record<string, string>, body: string | undefined, secrets: string[]): Promise<unknown> {
   const f: HubFetch = io.hubFetch ?? hubFetch;
   let res;
   try {
-    res = await f(`${url}${path}`, body === undefined ? { method, headers } : { method, headers, body });
+    res = await f(`${url}${path}`, { method, headers, redirect: 'manual', ...(body === undefined ? {} : { body }) });
   } catch (err) {
     let message = (err as Error).message;
     for (const s of secrets) message = message.split(s).join('[REDACTED]');
     throw new HubUploadError(`could not reach the hub: ${message}`);
   }
+  if (res.status >= 300 && res.status < 400) throw new HubUploadError(`the hub's address answered with a redirect (HTTP ${res.status}), which Kirbege does not follow: what it sends goes only to the address you gave. Set --hub-url or KIRBEGE_HUB_URL to the address the hub itself answers on`);
   const text = await res.text();
   let json: unknown;
   try { json = JSON.parse(text); } catch { throw new HubUploadError(`the hub answered HTTP ${res.status} without JSON`); }

@@ -12,9 +12,15 @@ export function money(minor: string | number | bigint, digits: number, currency:
   return `${neg ? '−' : ''}${grouped}${frac ? `.${frac}` : ''}${currency ? ` ${currency.toUpperCase()}` : ''}`;
 }
 
-/** "12.34" → 1234n for 2 digits, by string arithmetic. Null when it is not a non-negative amount with at most `digits` decimals, or is above 2^53 - 1 minor units. */
+/**
+ * "12.34" → 1234n for 2 digits, by string arithmetic. Null when it is not a non-negative amount with at most `digits`
+ * decimals, or is above 2^53 - 1 minor units. A comma separates thousands, as `money` writes them, and nothing else:
+ * "12,34" is 12.34 to whoever typed it, and is refused rather than read as 1,234.00.
+ */
 export function parseMajorToMinor(text: string, digits: number): bigint | null {
-  const m = /^(\d{1,15})(?:\.(\d+))?$/.exec(text.trim().replace(/,/g, ''));
+  const typed = text.trim();
+  if (typed.includes(',') && !/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(typed)) return null;
+  const m = /^(\d{1,15})(?:\.(\d+))?$/.exec(typed.replace(/,/g, ''));
   if (!m) return null;
   const frac = m[2] ?? '';
   if (frac.length > digits) return null;

@@ -9,7 +9,7 @@ name: kirbege
 
 services:
   db:
-    image: docker.io/library/postgres:17-alpine
+    image: docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
     restart: unless-stopped
     environment:
       POSTGRES_USER: kirbege
@@ -52,6 +52,37 @@ services:
       HUB_STRIPE_APP_CLIENT_ID: ${HUB_STRIPE_APP_CLIENT_ID:-}
       HUB_STRIPE_APP_KEY: ${HUB_STRIPE_APP_KEY:-}
       HUB_STRIPE_APP_AUTHORIZE_URL: ${HUB_STRIPE_APP_AUTHORIZE_URL:-}
+      # Everything else the hub reads (apps/hub/README.md, "Deploy"), passed through from .env when set there. A
+      # setting that was in .env and not in this list did nothing: a test keeps the list complete.
+      HUB_DEV_EMAIL_TO_LOG: ${HUB_DEV_EMAIL_TO_LOG:-}
+      HUB_SCHEDULER: ${HUB_SCHEDULER:-}
+      HUB_DB_STATEMENT_TIMEOUT_MS: ${HUB_DB_STATEMENT_TIMEOUT_MS:-}
+      HUB_DB_POOL_MAX: ${HUB_DB_POOL_MAX:-}
+      HUB_CI_ISSUERS: ${HUB_CI_ISSUERS:-}
+      HUB_GOOGLE_CLIENT_ID: ${HUB_GOOGLE_CLIENT_ID:-}
+      HUB_GOOGLE_CLIENT_SECRET: ${HUB_GOOGLE_CLIENT_SECRET:-}
+      HUB_MICROSOFT_CLIENT_ID: ${HUB_MICROSOFT_CLIENT_ID:-}
+      HUB_MICROSOFT_CLIENT_SECRET: ${HUB_MICROSOFT_CLIENT_SECRET:-}
+      HUB_WORKOS_CLIENT_ID: ${HUB_WORKOS_CLIENT_ID:-}
+      HUB_WORKOS_API_KEY: ${HUB_WORKOS_API_KEY:-}
+      HUB_WORKOS_WEBHOOK_SECRET: ${HUB_WORKOS_WEBHOOK_SECRET:-}
+      HUB_SSO_REDIRECT_ORIGINS: ${HUB_SSO_REDIRECT_ORIGINS:-}
+      HUB_SSO_EVERY_PLAN: ${HUB_SSO_EVERY_PLAN:-}
+      # Request limits, each as max/seconds (apps/hub/src/ratelimit.ts has the defaults). They cannot be turned off.
+      HUB_RATE_LIMIT_SIGNIN_EMAIL: ${HUB_RATE_LIMIT_SIGNIN_EMAIL:-}
+      HUB_RATE_LIMIT_SIGNIN_EMAIL_DAY: ${HUB_RATE_LIMIT_SIGNIN_EMAIL_DAY:-}
+      HUB_RATE_LIMIT_SIGNIN_IP: ${HUB_RATE_LIMIT_SIGNIN_IP:-}
+      HUB_RATE_LIMIT_AUTH_IP: ${HUB_RATE_LIMIT_AUTH_IP:-}
+      HUB_RATE_LIMIT_API_AUTH_FAILURES: ${HUB_RATE_LIMIT_API_AUTH_FAILURES:-}
+      HUB_RATE_LIMIT_API_READ: ${HUB_RATE_LIMIT_API_READ:-}
+      HUB_RATE_LIMIT_API_UPLOAD: ${HUB_RATE_LIMIT_API_UPLOAD:-}
+      HUB_RATE_LIMIT_EXPORT: ${HUB_RATE_LIMIT_EXPORT:-}
+      HUB_RATE_LIMIT_SCAN: ${HUB_RATE_LIMIT_SCAN:-}
+      HUB_RATE_LIMIT_ADMIN: ${HUB_RATE_LIMIT_ADMIN:-}
+      HUB_RATE_LIMIT_INVITE: ${HUB_RATE_LIMIT_INVITE:-}
+      HUB_RATE_LIMIT_INVITE_EMAIL: ${HUB_RATE_LIMIT_INVITE_EMAIL:-}
+      HUB_RATE_LIMIT_ACCOUNT: ${HUB_RATE_LIMIT_ACCOUNT:-}
+      HUB_RATE_LIMIT_WRITE: ${HUB_RATE_LIMIT_WRITE:-}
     stop_grace_period: 15s
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]

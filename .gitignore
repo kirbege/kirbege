@@ -11,6 +11,8 @@ examples/stripe-guide/recordings/
 examples/demo-company/out/
 examples/demo-company/recordings/
 .kirbege-env/
+# The same folder under the product's former name: one may still be on a machine, with keys in it.
+.billconcile-env/
 .cache/
 coverage/
 .stryker-tmp/

@@ -40,6 +40,11 @@ export const OIDC_PROVIDERS: Record<OidcProviderName, ProviderInfo> = {
 
 export class OidcError extends Error {}
 
+/** An ID token longer than this is refused unread. */
+export const ID_TOKEN_MAX_CHARS = 16_384;
+/** An ID token is used within moments of being issued: one older than this (plus the clock skew) is refused. */
+export const ID_TOKEN_MAX_AGE_S = 600;
+
 const b64url = (b: Buffer) => b.toString('base64url');
 export function pkcePair(): { verifier: string; challenge: string } {
   const verifier = b64url(randomBytes(32));
@@ -70,19 +75,30 @@ export interface OidcIdentity {
 
 // JWKS cache: keys change rarely; an unknown kid refetches once.
 const jwksCache = new Map<string, { at: number; keys: Jwk[] }>();
-interface Jwk { kid?: string; kty: string; n?: string; e?: string; alg?: string; use?: string }
+export interface Jwk { kid?: string; kty?: string; n?: string; e?: string; alg?: string; use?: string }
+
+/** A published key that may sign an ID token: RSA, and not marked for encryption or for another algorithm. */
+export const signingKey = (k: Jwk, kid: string) => k.kid === kid && k.kty === 'RSA' && (k.use === undefined || k.use === 'sig') && (k.alg === undefined || k.alg === 'RS256');
 
 async function keysFor(fetchImpl: OidcFetch, url: string, kid: string, now: number): Promise<Jwk | undefined> {
   const cached = jwksCache.get(url);
   const fresh = cached && now - cached.at < 3_600_000;
-  let key = fresh ? cached.keys.find((k) => k.kid === kid) : undefined;
+  const key = fresh ? cached.keys.find((k) => signingKey(k, kid)) : undefined;
   if (key) return key;
-  const res = await fetchImpl(url);
-  if (res.status !== 200) throw new OidcError('could not read the provider\'s signing keys');
-  const keys = ((await res.json()) as { keys?: Jwk[] }).keys ?? [];
+  // An answer that is not the document expected (no connection, not JSON, no list of keys) is a refused sign-in,
+  // never a fault: the caller turns an OidcError into the sign-in page's own words.
+  let listed: unknown;
+  try {
+    const res = await fetchImpl(url);
+    if (res.status !== 200) throw new Error('status');
+    listed = ((await res.json()) as { keys?: unknown } | null)?.keys;
+  } catch {
+    throw new OidcError('could not read the provider\'s signing keys');
+  }
+  if (!Array.isArray(listed)) throw new OidcError('could not read the provider\'s signing keys');
+  const keys = listed.filter((k): k is Jwk => Boolean(k) && typeof k === 'object' && !Array.isArray(k));
   jwksCache.set(url, { at: now, keys });
-  key = keys.find((k) => k.kid === kid);
-  return key;
+  return keys.find((k) => signingKey(k, kid));
 }
 
 /** For tests: forget cached signing keys. */
@@ -101,21 +117,32 @@ function decodePart(part: string | undefined): Record<string, unknown> {
 
 /** Checks the ID token's signature and claims; returns the claims. */
 export async function verifyIdToken(p: OidcProviderName, client: OidcClient, idToken: string, nonce: string, fetchImpl: OidcFetch, now: Date): Promise<Record<string, unknown>> {
+  // Google's and Microsoft's ID tokens are one to two kilobytes: anything far larger is not one.
+  if (idToken.length > ID_TOKEN_MAX_CHARS) throw new OidcError('ID token is too long');
   const parts = idToken.split('.');
   if (parts.length !== 3) throw new OidcError('malformed ID token');
   const header = decodePart(parts[0]);
   if (header.alg !== 'RS256' || typeof header.kid !== 'string') throw new OidcError('unexpected ID token algorithm');
   const jwk = await keysFor(fetchImpl, OIDC_PROVIDERS[p].jwks, header.kid, now.getTime());
-  if (jwk?.kty !== 'RSA' || !jwk.n || !jwk.e) throw new OidcError('unknown ID token signing key');
-  const key = createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
-  const ok = verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2]!, 'base64url'));
+  if (!jwk || typeof jwk.n !== 'string' || typeof jwk.e !== 'string') throw new OidcError('unknown ID token signing key');
+  // A key that cannot be read, or a signature of the wrong shape, is a token that does not verify, not a fault here.
+  let ok = false;
+  try {
+    const key = createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
+    ok = verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2]!, 'base64url'));
+  } catch { ok = false; }
   if (!ok) throw new OidcError('ID token signature does not verify');
   const claims = decodePart(parts[1]);
 
   const t = now.getTime() / 1000;
   const skew = 120;
   if (typeof claims.exp !== 'number' || claims.exp < t - skew) throw new OidcError('ID token expired');
-  if (typeof claims.iat === 'number' && claims.iat > t + skew) throw new OidcError('ID token issued in the future');
+  // iat is required by OpenID Connect, and this token was fetched from the provider moments ago: one issued long
+  // before is an old token played back, whatever its expiry says.
+  if (typeof claims.iat !== 'number') throw new OidcError('ID token without its issue time');
+  if (claims.iat > t + skew) throw new OidcError('ID token issued in the future');
+  if (claims.iat < t - ID_TOKEN_MAX_AGE_S - skew) throw new OidcError('ID token is too old');
+  if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf > t + skew)) throw new OidcError('ID token not valid yet');
   const aud = claims.aud;
   if (!(aud === client.clientId || (Array.isArray(aud) && aud.includes(client.clientId)))) throw new OidcError('ID token is for another application');
   if (Array.isArray(aud) && aud.length > 1 && claims.azp !== client.clientId) throw new OidcError('ID token is for another application');

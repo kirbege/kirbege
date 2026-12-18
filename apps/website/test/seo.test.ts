@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { pages } from '../src/pages';
-import { REPOSITORY, headersFile, headTags, isNoindex, lastChanged, pagePath, readPage, robots, securityTxt, sitemap, siteUrl, structuredData } from '../src/seo';
+import { CONTENT_POLICY, REPOSITORY, headersFile, headTags, isNoindex, lastChanged, pagePath, readPage, robots, securityTxt, sitemap, siteUrl, structuredData } from '../src/seo';
 
 const ROOT = join(__dirname, '..');
 const NOT_FOUND = join(ROOT, '404.html');
@@ -90,6 +90,32 @@ describe('head tags and sitemap', () => {
     expect(headTags(guide, undefined)).toContain('<meta name="robots" content="noindex">');
     expect(headTags(guide, site)).not.toContain('noindex');
     expect(headersFile(undefined)).toMatch(/^\/\*\n(?: {2}.+\n)*? {2}X-Robots-Tag: noindex$/m);
+  });
+
+  it('every address is served with a content policy that allows the site\'s own files only, and the pages need no more', () => {
+    for (const built of [headersFile(undefined), headersFile(site)]) {
+      const first = built.split('\n\n')[0]!;
+      expect(first).toContain(`  Content-Security-Policy: ${CONTENT_POLICY}`);
+    }
+    expect(CONTENT_POLICY).toContain("default-src 'none'");
+    expect(CONTENT_POLICY).toContain("script-src 'self'");
+    expect(CONTENT_POLICY).not.toMatch(/unsafe|https?:|\*/);
+    // What the policy refuses must not be in a page: a script without a file, a style element or attribute, a handler
+    // attribute, a javascript: link, or anything loaded from another site.
+    for (const f of [...allIndexFiles(ROOT), NOT_FOUND]) {
+      const page = html(f);
+      const name = relative(ROOT, f);
+      for (const tag of page.match(/<script\b[^>]*>/g) ?? []) {
+        if (/type="application\/ld\+json"/.test(tag)) continue; // data, not a script
+        expect(tag, name).toMatch(/\bsrc="\/[^"/]/);
+      }
+      expect(page, name).not.toMatch(/<style\b/);
+      expect(page, name).not.toMatch(/<[a-z][^>]*\sstyle\s*=/i);
+      expect(page, name).not.toMatch(/<[a-z][^>]*\son[a-z]+\s*=/i);
+      expect(page, name).not.toMatch(/(?:href|src|action)\s*=\s*"\s*javascript:/i);
+      expect(page, name).not.toMatch(/<(?:script|link|img|video|audio|source|iframe|object|embed)\b[^>]*\s(?:src|href|poster)="(?:https?:)?\/\/(?!kirbege\.com)/i);
+      expect(page, name).not.toMatch(/<form\b[^>]*\saction="(?:https?:)?\/\//i);
+    }
   });
 
   it('production on its own domain marks the workers.dev and pages.dev addresses noindex', () => {

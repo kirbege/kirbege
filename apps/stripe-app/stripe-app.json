@@ -13,7 +13,8 @@
     { "permission": "invoice_read", "purpose": "Reads finalized invoices and their usage lines, to compare what was billed with what your meters counted." },
     { "permission": "plan_read", "purpose": "Reads the prices on those invoice lines, to put a money amount on any difference." },
     { "permission": "billing_meter_read", "purpose": "Reads the billing meters behind those prices." },
-    { "permission": "billing_meter_event_read", "purpose": "Reads each meter's usage totals for the invoice period (not individual events)." }
+    { "permission": "billing_meter_event_read", "purpose": "Reads each meter's usage totals for the invoice period (not individual events)." },
+    { "permission": "subscription_read", "purpose": "Reads whether a usage line that charges nothing was in a free trial, so trial usage is not reported as a loss." }
   ],
   "ui_extension": {
     "views": [

@@ -153,7 +153,8 @@ describe('a provider API over HTTP (Orb stand-in, GET only)', () => {
       let m: RegExpExecArray | null;
       if (u.pathname === '/v1/subscriptions') return reply(200, { data: [{ id: `sub_${u.searchParams.get('external_customer_id[]')}`, status: 'active' }], pagination_metadata: { has_more: false, next_cursor: null } });
       if ((m = /^\/v1\/subscriptions\/sub_([a-z]+)\/usage$/.exec(u.pathname))) {
-        return reply(200, { data: [{ billable_metric: { id: 'bm_tokens', name: 'Tokens' }, view_mode: 'periodic', usage: [{ quantity: COUNTED[m[1]!], timeframe_start: '2026-01-10T00:00:00+00:00', timeframe_end: '2026-01-11T00:00:00+00:00' }] }] });
+        return reply(200, { data: [{ billable_metric: { id: 'bm_tokens', name: 'Tokens' }, view_mode: 'periodic', usage: [
+          { quantity: COUNTED[m[1]!]! - 1, timeframe_start: '2026-01-10T00:00:00+00:00', timeframe_end: '2026-01-11T00:00:00+00:00' }, { quantity: 1, timeframe_start: '2026-01-11T00:00:00+00:00', timeframe_end: '2026-01-12T00:00:00+00:00' }] }] });
       }
       if (u.pathname === '/v1/invoices') {
         const c = u.searchParams.get('external_customer_id')!;
@@ -179,7 +180,7 @@ plans:
     currency: usd
     usage: { type: per_unit, unitPrice: "0.01" }
     orb: { billableMetric: bm_tokens }
-assure: { ledger: ledger.csv, period: 2026-01, usage: orb, invoices: orb, allowLiveRead: true, failOn: confirmed }
+assure: { ledger: ledger.csv, period: 2026-01, usage: orb, invoices: orb, allowLiveRead: true }
 `);
     const second = await owner.setUp(`CLI Orb ${id}`);
     const r = await cli(['assure', '-c', join(dir, 'kirbege.yml'), '--json', '--upload', '--hub-url', env.main], { ORB_API_KEY: 'orb_it_key', ORB_API_URL: base, KIRBEGE_HUB_TOKEN: second.token });
@@ -187,9 +188,11 @@ assure: { ledger: ledger.csv, period: 2026-01, usage: orb, invoices: orb, allowL
     expect(r.code).toBe(1);
     const report = JSON.parse(r.stdout) as { discrepancies: { customer: string; category: string; confidence: string; impact: { amount: string } }[] };
     expect(report.discrepancies.map((d) => [d.customer, d.category, d.confidence, d.impact.amount])).toEqual([
-      ['acme', 'invoice_quantity', 'confirmed', '2.00'],
-      ['bolt', 'missing_usage', 'confirmed', '1.00'],
-      ['dune', 'invoice_quantity', 'confirmed', '3.00'],
+      // Nobody has run the Orb reader against a real account: nothing it reads is confirmed.
+      ['acme', 'invoice_quantity', 'potential', '2.00'],
+      ['bolt', 'missing_usage', 'potential', '1.00'],
+      // Their invoice has a fee and no usage line: a discount or credit that covers usage would not show on it.
+      ['dune', 'invoice_quantity', 'potential', '3.00'],
     ]);
     expect(calls.every((c) => c.startsWith('GET '))).toBe(true);
     expect((await findings(second.token)).map((f) => f.customer).sort()).toEqual(['acme', 'bolt', 'dune']);
@@ -218,13 +221,14 @@ async function standIn(handler: (u: URL, method: string) => unknown | undefined)
 
 // The revenue-assurance example's three customers, with the provider data of packages/cli/test/assure.test.ts.
 const EX_ARGS = ['--ledger', join(EXAMPLE, 'ledger.csv'), '--start', '2026-01-01T00:00:00Z', '--end', '2026-02-01T00:00:00Z', '--recording', join(EXAMPLE, 'recording.jsonl'), '--json'];
-const COUNTED: Record<string, number> = { cus_acme: 1300, cus_bolt: 2200, cus_cove: 0 };
-const CHARGED: Record<string, number> = { cus_acme: 6000, cus_bolt: 36000, cus_cove: 0 };
+const COUNTED: Record<string, number> = { cus_acme: 1300, cus_bolt: 2200, cus_cove: 1200 };
+const CHARGED: Record<string, number> = { cus_acme: 6000, cus_bolt: 36000, cus_cove: 4000 };
+// Read from either provider, too much on an invoice is potential: neither shows every way money goes back.
 const EXPECTED = [
   ['cus_acme', 'missing_usage', 'confirmed', '100.00'], ['cus_bolt', 'duplicate_usage', 'potential', '-180.00'],
-  ['cus_bolt', 'pricing', 'confirmed', '-120.00'], ['cus_cove', 'delayed_usage', 'confirmed', '200.00'],
+  ['cus_bolt', 'pricing', 'potential', '-120.00'], ['cus_cove', 'delayed_usage', 'confirmed', '200.00'],
 ];
-type Report = { sources: Record<string, string>; discrepancies: { id: string; customer: string; category: string; confidence: string; impact: { amount: string } }[] };
+type Report = { sources: Record<string, string>; compared: string[]; discrepancies: { id: string; customer: string; category: string; confidence: string; impact: { amount: string } }[] };
 const rows = (r: Report) => r.discrepancies.map((d) => [d.customer, d.category, d.confidence, d.impact.amount]);
 
 describe('Stripe over HTTP (STRIPE_API_URL, test mode, GET only)', () => {
@@ -264,6 +268,9 @@ describe('Stripe over HTTP (STRIPE_API_URL, test mode, GET only)', () => {
         const c = u.searchParams.get('customer')!;
         return { object: 'list', data: c in COUNTED ? [invoice(c)] : [], has_more: false };
       }
+      // Each invoice was paid by one payment, and none was refunded.
+      if (u.pathname === '/v1/balance_transactions') return { object: 'list', data: [], has_more: false };
+      if (u.pathname === '/v1/invoice_payments') return { object: 'list', has_more: false, data: Object.keys(COUNTED).map((c) => ({ id: `inpay_${c}`, object: 'invoice_payment', invoice: `in_${c}`, status: 'paid', payment: { type: 'payment_intent', payment_intent: `pi_${c}` } })) };
       return undefined;
     });
     const dir = mkdtempSync(join(tmpdir(), 'bc-it-stripe-'));
@@ -274,7 +281,7 @@ describe('Stripe over HTTP (STRIPE_API_URL, test mode, GET only)', () => {
 
   it('reads the meter totals and invoices from Stripe, finds the planted faults, sends only GET, and uploads them', async () => {
     const second = await owner.setUp(`CLI Stripe ${id}`);
-    const r = await cli(['assure', '-c', config, ...EX_ARGS, '--stripe-usage', '--stripe-invoices', '--upload', '--hub-url', env.main], { STRIPE_SECRET_KEY: KEY, STRIPE_API_URL: stripe.base, KIRBEGE_HUB_TOKEN: second.token });
+    const r = await cli(['assure', '-c', config, ...EX_ARGS, '--usage-from', 'stripe', '--invoices-from', 'stripe', '--upload', '--hub-url', env.main], { STRIPE_SECRET_KEY: KEY, STRIPE_API_URL: stripe.base, KIRBEGE_HUB_TOKEN: second.token });
     expect(r.stderr).toContain(`Using Stripe at ${stripe.base} (STRIPE_API_URL).`);
     expect(r.code).toBe(1);
     const report = JSON.parse(r.stdout) as Report;
@@ -288,7 +295,7 @@ describe('Stripe over HTTP (STRIPE_API_URL, test mode, GET only)', () => {
 
   it('refuses a plain-http address that is not this machine, before sending the key', async () => {
     const before = stripe.calls.length;
-    const r = await cli(['assure', '-c', config, ...EX_ARGS, '--stripe-usage'], { STRIPE_SECRET_KEY: KEY, STRIPE_API_URL: 'http://stripe.example.com' });
+    const r = await cli(['assure', '-c', config, ...EX_ARGS, '--usage-from', 'stripe'], { STRIPE_SECRET_KEY: KEY, STRIPE_API_URL: 'http://stripe.example.com' });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('must use https');
     expect(stripe.calls.length).toBe(before);
@@ -300,16 +307,20 @@ describe('Metronome over HTTP (METRONOME_API_URL, read requests only)', () => {
   const METRIC = '33333333-3333-4333-8333-333333333333';
   const PRODUCT = '44444444-4444-4444-8444-444444444444';
   const IDS: Record<string, string> = { cus_acme: 'aaaaaaaa-0000-4000-8000-000000000001', cus_bolt: 'aaaaaaaa-0000-4000-8000-000000000002', cus_cove: 'aaaaaaaa-0000-4000-8000-000000000003' };
+  // Metronome's usage query and its contract list are POSTs that read; nothing else may be a POST.
+  const READ_POSTS = ['POST /v1/usage', 'POST /v2/contracts/list'];
   let metronome: Awaited<ReturnType<typeof standIn>>;
   let config = '';
   beforeAll(async () => {
     metronome = await standIn((u, method) => {
-      // Metronome's usage query is a POST that reads; nothing else may be one.
-      if (method !== 'GET' && !(method === 'POST' && u.pathname === '/v1/usage')) return undefined;
+      if (method !== 'GET' && !READ_POSTS.includes(`${method} ${u.pathname}`)) return undefined;
+      // No customer has a contract: the price is the plan's, with no commits or credits to check.
+      if (u.pathname === '/v2/contracts/list') return { data: [], next_page: null };
       if (u.pathname === '/v1/customers') {
         const cid = IDS[u.searchParams.get('ingest_alias')!];
         return { data: cid ? [{ id: cid }] : [], next_page: null };
       }
+      if (u.pathname === `/v1/billable-metrics/${METRIC}`) return { data: { id: METRIC, aggregation_type: 'sum', aggregation_key: 'value' } };
       if (u.pathname === '/v1/usage') return { data: Object.entries(IDS).map(([alias, cid]) => ({ customer_id: cid, billable_metric_id: METRIC, value: COUNTED[alias] })), next_page: null };
       const alias = Object.keys(IDS).find((a) => u.pathname === `/v1/customers/${IDS[a]}/invoices`);
       if (!alias) return undefined;
@@ -327,14 +338,18 @@ describe('Metronome over HTTP (METRONOME_API_URL, read requests only)', () => {
 
   it('reads usage and invoices from Metronome, finds the planted faults, and uploads them', async () => {
     const second = await owner.setUp(`CLI Metronome ${id}`);
-    const r = await cli(['assure', '-c', config, ...EX_ARGS, '--metronome-usage', '--metronome-invoices', '--allow-live-read', '--upload', '--hub-url', env.main], { METRONOME_API_TOKEN: TOKEN, METRONOME_API_URL: metronome.base, KIRBEGE_HUB_TOKEN: second.token });
+    const r = await cli(['assure', '-c', config, ...EX_ARGS, '--usage-from', 'metronome', '--invoices-from', 'metronome', '--allow-live-read', '--upload', '--hub-url', env.main], { METRONOME_API_TOKEN: TOKEN, METRONOME_API_URL: metronome.base, KIRBEGE_HUB_TOKEN: second.token });
     expect(r.stderr).toContain(`Using Metronome at ${metronome.base} (METRONOME_API_URL).`);
     expect(r.stderr).toContain('Reading Metronome data, read-only');
     expect(r.code).toBe(1);
     const report = JSON.parse(r.stdout) as Report;
     expect(report.sources).toMatchObject({ billed: `Metronome billable metric ${METRIC}`, invoices: 'Metronome invoices' });
+    // Credit notes on Metronome invoices are not read, so an over-charge there is never confirmed.
     expect(rows(report)).toEqual(EXPECTED);
-    expect(metronome.calls.filter((c) => !c.startsWith('GET ') && c !== 'POST /v1/usage')).toEqual([]);
+    expect(metronome.calls.filter((c) => !c.startsWith('GET ') && !READ_POSTS.includes(c))).toEqual([]);
+    // With the invoices, each customer's contracts are read.
+    expect(metronome.calls.filter((c) => c === 'POST /v2/contracts/list')).toHaveLength(Object.keys(IDS).length);
+    expect(report.compared.join('\n')).toContain(`Metronome contracts for ${Object.keys(IDS).length} customers: 0 priced with a contract override`);
     expect(r.stdout + r.stderr).not.toContain(TOKEN);
     expect((await findings(second.token)).map((f) => f.id).sort()).toEqual(report.discrepancies.map((d) => d.id).sort());
   });

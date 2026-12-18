@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/" aria-current="true">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -103,6 +104,10 @@
       <p><code>npx @kirbege/mcp --report report.json</code> (or <code>--hub</code> with the hub’s URL and token) lets an assistant list findings, read revenue at risk and explain a finding.</p>
       <p>The explanations are written by Kirbege, so the assistant retells them: it never computes an amount, never calls a potential finding a loss, and cannot change anything.</p>
 
+      <h2 id="self-host">Run it yourself</h2>
+      <p>From the repository, <code>docker compose up -d --build</code> starts the hub and its Postgres, and <code>npm run hub</code> starts it without containers. Then open <code>http://localhost:8787</code>.</p>
+      <p>The hub listens on 127.0.0.1 by default, and compose publishes its port on 127.0.0.1, so only this machine can reach it. To serve it to other machines, put a proxy that terminates TLS in front of it and set <code>HUB_REMOTE_ACCESS=1</code> with an https <code>HUB_BASE_URL</code>. An https address also needs a real database, a mailer and an encryption key. Without <code>HUB_REMOTE_ACCESS=1</code>, the hub refuses to start on an address other machines can reach. <a href="https://github.com/Kirbege/kirbege/blob/main/docs/deploy.md"><code>docs/deploy.md</code></a> has the details.</p>
+
       <p>What the hub stores, and how organizations are kept apart, is in the <a href="/trust/#hub">security and privacy page</a>.</p>
       <!-- docs-pager -->
     </main>
@@ -122,8 +127,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

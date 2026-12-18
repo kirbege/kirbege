@@ -3,7 +3,7 @@
  * from the old provider and the new one (or from saved files), compares them customer by customer, and writes a
  * report finance can sign off. Read-only on both providers. Exit code 1 when the gate fails.
  */
-import { PROVIDER_NAMES } from '@kirbege/core';
+import { PROVIDER_IDS, PROVIDER_NAMES } from '@kirbege/core';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Command } from 'commander';
@@ -17,8 +17,8 @@ import { makeMetronomeClient, makeStripeClient } from './assure.js';
 import { EXIT, readText, VERSION, type Io, nowOf } from './io.js';
 import { isGenericProvider, PROVIDERS } from './providers.js';
 
-const NAMED = ['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'];
-const labelOf = (side: string) => PROVIDER_NAMES[side] ?? (isGenericProvider(side) ? PROVIDERS[side].label : basename(side));
+const NAMED: readonly string[] = PROVIDER_IDS;
+const labelOf = (side: string) => PROVIDER_NAMES[side] ?? basename(side);
 
 interface Opts {
   from: string; to: string; map?: string; period?: string; start?: string; end?: string; config: string;
@@ -129,9 +129,11 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
         }
         if (!isGenericProvider(kind)) throw new ConfigError(`unknown provider ${kind}`);
         const env = io.env ?? process.env;
-        const client = PROVIDERS[kind].client(env, { ...(io.providerFetch ? { fetch: io.providerFetch } : {}), allowLiveRead: Boolean(opts.allowLiveRead) });
+        const client = PROVIDERS[kind].client!(env, { ...(io.providerFetch ? { fetch: io.providerFetch } : {}), allowLiveRead: Boolean(opts.allowLiveRead) });
         io.stderr(`Reading ${PROVIDERS[kind].label} invoices${client.mode === 'test' ? ' (test data)' : ''}, read-only.\n`);
-        const got = await PROVIDERS[kind].invoices(client, ids, period, file, {});
+        // Stripe and Metronome are read above, with what a migration check needs of them: here only this client is used.
+        const notHere = (): never => { throw new ConfigError(`unknown provider ${kind}`); };
+        const got = await PROVIDERS[kind].open({ file, customers: ids, clients: { readOnly: () => client, stripe: notHere, metronome: notHere } }).invoices(period, {});
         warnings.push(...got.warnings);
         return got.invoices;
       };
@@ -147,6 +149,8 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
         period, from: opts.fromName ?? labelOf(opts.from), to: opts.toName ?? labelOf(opts.to),
         ...(map ? { customers: map.customers } : {}), ...(map?.names ? { names: map.names } : {}),
         ...(pct !== undefined ? { tolerancePercent: pct } : {}), toleranceMinor: tolMinor, includeTax: Boolean(opts.includeTax),
+        // Stripe's and Metronome's lines are told apart as they are read; the others' only through a plan's link.
+        usageLink: { ...(isGenericProvider(fromKind) ? { from: PROVIDERS[fromKind].linkName } : {}), ...(isGenericProvider(toKind) ? { to: PROVIDERS[toKind].linkName } : {}) },
       });
       parity.warnings.push(...warnings);
       const meta = { generatedAt: nowOf(io).toISOString(), version: VERSION };

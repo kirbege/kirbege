@@ -58,9 +58,9 @@ describe('the overview', () => {
     await b.post(`${org.base}/sample`, {});
     const html = (await b.get(org.base)).text;
     const page = text(html);
-    // The close page's figure for the latest period: 300.00 confirmed not billed against 567.00 invoiced.
-    expect(page).toMatch(/Not billed, share of invoiced 52\.91% January 2026: 300\.00 USD confirmed not billed was found, against 567\.00 USD invoiced\./);
-    expect(text((await b.get(`${org.base}/close`)).text)).toContain('52.91% of invoiced');
+    // The close page's figure for the latest period: 300.00 confirmed not billed against 607.00 invoiced.
+    expect(page).toMatch(/Not billed, share of invoiced 49\.42% January 2026: 300\.00 USD confirmed not billed was found, against 607\.00 USD invoiced\./);
+    expect(text((await b.get(`${org.base}/close`)).text)).toContain('49.42% of invoiced');
     expect(page).toMatch(/Fixable before invoice close None /);
     expect(page).toMatch(/Recovered None yet /);
     expect(html.match(/class="figure zero"/g)).toHaveLength(2);

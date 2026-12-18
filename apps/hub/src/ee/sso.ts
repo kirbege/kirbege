@@ -7,7 +7,7 @@
  */
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { endAllSessions, normalizeEmail, userForEmail } from '../auth.js';
+import { endAllSessions, endSsoSessions, normalizeEmail, userForEmail } from '../auth.js';
 import { identityOwner, IdentityTakenError, linkIdentity, securityEvent } from '../account.js';
 import { audit, HubError, limitsFor } from '../orgs.js';
 import type { FlowKit } from '../enterprise.js';
@@ -147,22 +147,49 @@ export function registerSsoRoutes(h: HubContext, { startFlow, takeFlow, fail, li
     const u = directoryUser(event.data as Record<string, unknown>);
     const email = u.email ? normalizeEmail(u.email) : null;
     if (!u.organizationId || !email) return c.json({ ok: true, ignored: true });
-    const [org] = await db.system((tx) => tx.query<{ id: string; sso_default_role: 'member' | 'viewer' | null; plan: string; sso_addon: boolean }>('select id, sso_default_role, plan, sso_addon from organizations where workos_org_id = $1', [u.organizationId]));
+    const [org] = await db.system((tx) => tx.query<{ id: string; workos_org_id: string; sso_domains: string[]; sso_default_role: 'member' | 'viewer' | null; plan: string; sso_addon: boolean }>(
+      'select id, workos_org_id, sso_domains, sso_default_role, plan, sso_addon from organizations where workos_org_id = $1', [u.organizationId]));
     if (!org) return c.json({ ok: true, ignored: true });
     const gone = event.event === 'dsync.user.deleted' || !u.active;
     if (gone) {
       const [user] = await db.system((tx) => tx.query<{ id: string }>('select id from users where email = $1', [email]));
-      if (user) await deprovision(org.id, user.id);
+      if (!user) return c.json({ ok: true });
+      // Leaving the directory always ends the membership here, at once. Whether it also signs the person out
+      // everywhere depends on whose address it is: if WorkOS cannot say right now, only this organization is touched.
+      let owned = false;
+      try { owned = await ownsAddress(org, email); } catch (err) { if (!(err instanceof WorkosError)) throw err; }
+      await deprovision(org.id, user.id, owned);
     } else if (org.sso_default_role && allowed(org)) {
-      // Removals above work on every plan; adding people is part of the paid feature.
+      // Removals above work on every plan; adding people is part of the paid feature. Only addresses at the
+      // organization's own verified domains are added (a WorkOS failure here is thrown: the delivery is retried).
+      if (!(await ownsAddress(org, email))) {
+        log.warn('directory sync: address outside the organization\'s verified domains, not added', { org: org.id });
+        return c.json({ ok: true, ignored: true });
+      }
       const { userId } = await db.system((tx) => userForEmail(tx, email));
       await provisionMember(org.id, userId, org.sso_default_role, 'directory', org.plan);
     }
     return c.json({ ok: true });
   };
 
-  /** Someone left the customer's directory: their membership goes, and every session of theirs ends at once. */
-  const deprovision = async (orgId: string, userId: string) => {
+  /**
+   * Whether the address is at a domain the organization listed and WorkOS has verified (its DNS proved): the rule
+   * single sign-on applies before it signs anyone in. A directory is the customer's own list, and a list can name
+   * anyone: without this, an organization could add an address of another company to its directory and take it out
+   * again, and so act on the account of someone who has nothing to do with it.
+   */
+  const ownsAddress = async (org: { workos_org_id: string; sso_domains: string[] }, email: string): Promise<boolean> => {
+    const domain = email.split('@')[1];
+    if (!domain || !org.sso_domains.includes(domain) || !cfg.workos) return false;
+    return (await organizationDomains(cfg.workos, workosFetch, org.workos_org_id)).some((d) => d.domain === domain && d.state === 'verified');
+  };
+
+  /**
+   * Someone left the customer's directory: their membership goes. Their sessions end at once: all of them when the
+   * address is the organization's own (`owned`: the company has taken the account away), otherwise only those opened
+   * through this organization's single sign-on. One organization's directory does not sign people out of others.
+   */
+  const deprovision = async (orgId: string, userId: string, owned: boolean) => {
     const removed = await db.tenant(orgId, async (tx) => {
       // Locked, as in updateMember: an ownership transfer to this member cannot slip between the check and the removal.
       const [m] = await tx.query<{ role: string }>('select role from memberships where user_id = $1 for update', [userId]);
@@ -176,9 +203,13 @@ export function registerSsoRoutes(h: HubContext, { startFlow, takeFlow, fail, li
       await audit(tx, orgId, { type: 'system', id: 'directory' }, 'member.removed', userId, { via: 'directory' });
       return true;
     });
-    if (removed) {
+    if (!removed) return;
+    if (owned) {
       const sessions = await endAllSessions(db, userId);
       await securityEvent(db, userId, 'signed_out_everywhere', { sessions, via: 'directory' }, now());
+    } else {
+      const sessions = await endSsoSessions(db, userId, orgId);
+      if (sessions) await securityEvent(db, userId, 'session_ended', { sessions, via: 'directory' }, now());
     }
   };
 

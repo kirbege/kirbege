@@ -9,6 +9,8 @@
  *     is sent. A live secret key (sk_live_) is always refused: it can do anything.
  *   - The key is never logged: errors and messages are passed through redact().
  *   - The key is read from the environment by the caller and kept only in memory.
+ *   - A redirect is never followed: the key goes to the address that was checked and nowhere else. Stripe's API
+ *     does not redirect its calls; an answer that does is refused.
  *
  * Time limits: every request (GET, POST, DELETE) has `timeoutMs` to answer completely, body included. A read with
  * its retries and the waits between them has `deadlineMs` in all. A write is sent once: when it times out, whether
@@ -16,7 +18,7 @@
  * HttpAbortError, a timeout with HttpTimeoutError: neither is reported as a network error.
  */
 
-import { apiBase, DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@kirbege/core';
+import { apiBase, apiPath, DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, KIRBEGE_VERSION, timeLimit, withRetries, type RetryOptions } from '@kirbege/core';
 
 export class StripeSafetyError extends Error {
   override name = 'StripeSafetyError';
@@ -77,7 +79,7 @@ export function formEncode(params: Params, prefix = ''): string {
   return parts.join('&');
 }
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: 'manual' }) => Promise<{
   status: number;
   headers?: { get(name: string): string | null };
   text: () => Promise<string>;
@@ -160,11 +162,12 @@ export class StripeClient {
     if ((this.mode === 'live-read' || this.#getOnly) && method !== 'GET') {
       throw new StripeSafetyError(`Refusing ${method} ${path}: Kirbege only reads ${this.#getOnly ? 'through a Stripe connection' : 'live data'}.`);
     }
+    apiPath('Stripe', path, (m) => new StripeSafetyError(m));
     const body = formEncode(params);
     const url = method === 'GET' && body ? `${this.#base}${path}?${body}` : `${this.#base}${path}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.#key}`,
-      'User-Agent': 'kirbege-stripe-probe/0.1',
+      'User-Agent': `kirbege-stripe/${KIRBEGE_VERSION}`,
       ...extraHeaders,
     };
     if (method !== 'GET') headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -179,9 +182,9 @@ export class StripeClient {
       // when that is less than the per-request limit. A write (test-mode probe) is never sent twice.
       res = method === 'GET'
         ? await withRetries(
-          ({ remainingMs }) => fetchText(this.#fetch, url, { method, headers }, { timeoutMs: Math.max(1, Math.min(timeoutMs, remainingMs ?? timeoutMs)), ...cancel }),
+          ({ remainingMs }) => fetchText(this.#fetch, url, { method, headers, redirect: 'manual' as const }, { timeoutMs: Math.max(1, Math.min(timeoutMs, remainingMs ?? timeoutMs)), ...cancel }),
           { ...this.#retry, deadlineMs, ...cancel })
-        : await fetchText(this.#fetch, url, { method, headers, body }, { timeoutMs, ...cancel });
+        : await fetchText(this.#fetch, url, { method, headers, body, redirect: 'manual' as const }, { timeoutMs, ...cancel });
     } catch (err) {
       // No case passes on the original error or its cause: only a message, with the credential taken out.
       if (err instanceof HttpTimeoutError) {
@@ -193,6 +196,10 @@ export class StripeClient {
         throw new HttpAbortError(this.#redact(`Stripe ${method} ${path} was cancelled.${method === 'GET' ? '' : ' It may or may not have been applied.'}`));
       }
       throw new Error(this.#redact(`Network error calling Stripe ${method} ${path}: ${(err as Error)?.message ?? String(err)}`));
+    }
+    // Not followed (redirect: 'manual'): a live key is for GET requests to this address, and a redirect could name another.
+    if (res.status >= 300 && res.status < 400) {
+      throw new StripeSafetyError(`Stripe answered ${method} ${path} with a redirect (HTTP ${res.status}). Kirbege does not follow redirects from a billing provider: the key is sent only to the address it was given.`);
     }
     const text = res.text;
     let json: Record<string, unknown>;

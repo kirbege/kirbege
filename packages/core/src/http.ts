@@ -10,7 +10,7 @@ export interface HttpResponse {
   text(): Promise<string>;
   json(): Promise<unknown>;
 }
-export type HttpFetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<HttpResponse>;
+export type HttpFetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: 'follow' | 'manual' | 'error' }) => Promise<HttpResponse>;
 
 export const globalFetch: HttpFetch = (url, init) => globalThis.fetch(url, init);
 
@@ -46,15 +46,31 @@ export class HttpResponseTooLargeError extends Error {
 
 /**
  * The API address, checked: https, or plain http only to this machine (a local stand-in), so the key is never sent
- * unencrypted over a network. Returns it without a trailing slash; `fail` makes the client's own safety error.
+ * unencrypted over a network, and nothing on it but a host and a path. Returns it without a trailing slash; `fail`
+ * makes the client's own safety error, which never repeats the address: one that is refused may hold a password.
  */
 export function apiBase(provider: string, base: string, fail: (message: string) => Error): string {
   const b = base.replace(/\/+$/, '');
   let url: URL;
-  try { url = new URL(b); } catch { throw fail(`${provider} address "${b}" is not a URL`); }
+  try { url = new URL(b); } catch { throw fail(`The ${provider} address is not a URL (it is not repeated here, in case it holds a password).`); }
+  if (url.username || url.password || url.search || url.hash) throw fail(`The ${provider} address must be a host and a path only: no user name, password, query or fragment. Kirbege signs in with the key, and an address with a password in it ends up in logs.`);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw fail(`The ${provider} address must use https (plain http only for localhost), so the key is never sent unencrypted.`);
   return b;
+}
+
+/**
+ * A request path, checked before it is joined to the API address: it starts with "/", and has no "." or ".." segment
+ * (encoded or not), empty segment (a trailing "/" is fine: some APIs use one), backslash, "#", space or control character. An id put in a path (encoded with
+ * encodeURIComponent, which leaves "." and ".." as they are) then cannot move the request to another route, where a
+ * route check made on the path as written would not apply. Anything after "?" is the query and is left alone.
+ */
+export function apiPath(provider: string, path: string, fail: (message: string) => Error): string {
+  const route = path.split('?')[0]!;
+  const bad = !route.startsWith('/') || /[\\#\s\x00-\x1f\x7f]/.test(path)
+    || route.slice(1).split('/').some((seg, i, all) => (seg === '' && i < all.length - 1) || /^(\.|%2e){1,2}$/i.test(seg));
+  if (bad) throw fail(`Refusing a ${provider} request to "${route.slice(0, 120)}": not a plain API path.`);
+  return path;
 }
 
 /** Per-attempt limit (to the end of the body) and the limit for one call with all its retries and waits. */

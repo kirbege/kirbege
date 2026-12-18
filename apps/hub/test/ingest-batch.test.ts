@@ -1,6 +1,7 @@
 /** Set-based ingest: thousands of findings in one upload, across the 1,000-row chunks, stored exactly. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { parseLedger, reconcileRevenue } from '@kirbege/core';
+import { parseLedger } from '@kirbege/core';
+import { reconcileRevenue } from '../../../packages/core/test/known.js';
 import { ingestReport } from '../src/reports.js';
 import { startHub } from './helpers.js';
 

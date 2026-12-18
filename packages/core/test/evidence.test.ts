@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildEvidencePack, csvCell, evidenceSlug, reconcileRevenue, type AssuranceInput, type NormalizedInvoice } from '../src/index.js';
+import { buildEvidencePack, csvCell, evidenceSlug, type AssuranceInput, type NormalizedInvoice } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const plan = { name: 'growth', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '0.20' } } };
@@ -32,6 +33,30 @@ describe('evidence packs', () => {
     expect(p.eventsCsv).toBe('id,timestamp,quantity,billable\ne1,2026-01-15T12:00:00Z,600,true\ne2,2026-01-15T13:00:00Z,700,true\ne3,2026-01-20T09:00:00Z,50,false\n');
     expect(p.markdown).not.toContain('bolt');
     expect(p.eventsCsv).not.toContain('bolt');
+  });
+
+  it('says that the comparison is not complete, never that billing matches, where part of it was not read (2026-12-16 review)', () => {
+    const base: AssuranceInput = { period, plan, aggregation: 'sum', usage, usageSource: 'ledger.csv', detectedAt: '2026-02-03T00:00:00Z', providerTotals: { acme: '1300', bolt: '900' }, providerSource: 'Orb', invoices: [inv('bolt', 900, 18000)], invoicesSource: 'Orb' };
+    const fee: NormalizedInvoice = { ...inv('acme', 0, 4900), lines: [{ id: 'f', kind: 'base_fee', amountMinor: 4900 }] };
+    const pack = (over: Partial<AssuranceInput>, customer = 'acme') => {
+      const input = { ...base, ...over };
+      const r = reconcileRevenue(input);
+      expect(r.discrepancies.filter((d) => d.customer === customer)).toEqual([]);
+      return buildEvidencePack({ report: r, customer, usage, ...(input.invoices ? { invoices: input.invoices } : {}), generatedAt: '2026-02-03T00:00:00Z', version: '0.1.0' }).markdown;
+    };
+    const held = pack({ invoices: [fee, ...base.invoices!], invoicesHeldBack: { acme: 'invoice O-2 is a draft' } });
+    expect(held).not.toContain('Billing matches');
+    expect(held).toContain('**The comparison is not complete.** No difference was found for acme in this period, but some of what was counted, charged or priced for them could not be read in full');
+    expect(pack({ invoices: [fee, ...base.invoices!], invoicesHeldBack: { acme: 'a draft' } }, 'bolt')).toContain('**Billing matches the usage recorded.**');
+    // The period's invoices are still to come.
+    const early = pack({ detectedAt: '2026-01-20T00:00:00Z' });
+    expect(early).toContain('but no invoice read bills this usage yet');
+    // Records with nothing to hold them against; the provider's count alone is something.
+    expect(pack({ invoices: undefined, providerTotals: undefined })).toContain('but nothing read says what they were billed for all of this usage');
+    expect(pack({ invoices: undefined })).toContain('**Billing matches the usage recorded.**');
+    // Beside differences it is said as well.
+    const short = reconcileRevenue({ ...base, invoices: [inv('acme', 1200, 24000)], priceUnknown: { acme: 'two plans' } });
+    expect(buildEvidencePack({ report: short, customer: 'acme', usage, generatedAt: '2026-02-03T00:00:00Z', version: '0.1.0' }).markdown).toMatch(/found\*\* .*The comparison is not complete either: some of what was counted/);
   });
 
   it('lists the differences when billing does not match', () => {
@@ -86,5 +111,60 @@ describe('CSV cells are safe to open in a spreadsheet', () => {
     expect(['=1+1', '+1', '-x', '@a', '\tx', '\rx'].map(csvCell)).toEqual(["'=1+1", "'+1", "'-x", "'@a", "'\tx", `"'\rx"`]);
     expect(['-5', '-5.25', '12', 'acme', '', null, undefined, 7].map(csvCell)).toEqual(['-5', '-5.25', '12', 'acme', '', '', '', '7']);
     expect(csvCell('a,"b"')).toBe('"a,""b"""');
+  });
+
+  // (2026-12-16 review: two totals of 500 and 540 read as 1,040 units recorded, and the first value's count as all of it.)
+  it('on a meter that keeps the last value, the usage recorded is the last total, and each day shows its own', () => {
+    const totals = [['2026-01-10', '500'], ['2026-01-20', '520'], ['2026-01-20', '540']].map(([d, quantity], i) => ({ id: `t${i}`, customer: 'acme', quantity: quantity!, timestamp: `${d}T1${i}:00:00Z` }));
+    const r = reconcileRevenue({ period, plan, aggregation: 'last', usage: totals, detectedAt: '2026-02-03T00:00:00Z', providerTotals: { acme: '540' } });
+    const p = buildEvidencePack({ report: r, customer: 'acme', usage: totals, aggregation: 'last', generatedAt: '2026-02-03T00:00:00Z', version: '0' });
+    expect(p.markdown).toContain('| Usage recorded (billable) | 540 units in 3 events |');
+    expect(p.markdown).toContain('| Day (UTC) | Events | Total so far |\n|---|---|---|\n| 2026-01-10 | 1 | 500 |\n| 2026-01-20 | 2 | 540 |');
+  });
+
+  it('what the provider counted is all the values together, where a customer is priced by one', () => {
+    const r = report([]);
+    const of = (value: string, ledgerUsage: string, billedUsage: string | null) => ({ ...r.customers.find((c) => c.customer === 'acme')!, dimension: { key: 'model', value }, ledgerUsage, billedUsage, billedSource: 'provider' as const });
+    const pack = (customers: typeof r.customers) => buildEvidencePack({ report: { ...r, customers }, customer: 'acme', usage, generatedAt: '2026-02-03T00:00:00Z', version: '0' }).markdown;
+    expect(pack([of('small', '1000', '990'), of('large', '300', '300')])).toContain('| Counted by the provider | 1,290 units |');
+    expect(pack([of('small', '1000', '990'), of('large', '300', null)])).toContain('| Counted by the provider | 990 units (not read for every value) |');
+  });
+
+  it('an invoice in another currency is written in its own', () => {
+    const jpy: NormalizedInvoice = { ...inv('acme', 1300, 26000), id: 'in_jp', currency: 'jpy', minorUnitDigits: 0 };
+    const p = buildEvidencePack({ report: report([]), customer: 'acme', usage, invoices: [jpy], generatedAt: '2026-02-03T00:00:00Z', version: '0' });
+    expect(p.markdown).toContain('total 26,000 JPY');
+    expect(p.markdown).not.toContain('total 260.00 USD');
+  });
+});
+
+describe('a ledger whose times are unix seconds (2026-12-16 review)', () => {
+  const at = (id: string, quantity: string, iso: string) => ({ id, customer: 'acme', quantity, timestamp: String(Date.parse(iso) / 1000) });
+  const rows = [at('b', '3', '2026-01-16T00:00:00Z'), at('a', '2', '2026-01-15T12:00:00Z'), { id: 'c', customer: 'acme', quantity: '5', timestamp: '2026-01-15T23:00:00-05:00' }, at('out', '9', '2026-02-01T00:00:00Z')];
+  const pack = (usage: AssuranceInput['usage'], aggregation: 'sum' | 'last' = 'sum') => {
+    const r = reconcileRevenue({ period, plan, aggregation, usage, usageSource: 'ledger.csv', detectedAt: '2026-02-03T00:00:00Z', rules: { provider: 'stripe' } });
+    return { r, p: buildEvidencePack({ report: r, customer: 'acme', usage, generatedAt: '2026-02-03T00:00:00Z', version: '0', aggregation }) };
+  };
+
+  it('holds the rows the run counted, in order and under their day in UTC (before: none of them)', () => {
+    const { r, p } = pack(rows);
+    expect(r.customers[0]!.ledgerUsage).toBe('10');
+    expect(p.markdown).toContain('| Usage recorded (billable) | 10 units in 3 events |');
+    expect(p.markdown).toContain('| 2026-01-15 | 1 | 2 |');
+    expect(p.markdown).toContain('| 2026-01-16 | 2 | 8 |');
+    expect(p.eventsCsv).toBe('id,timestamp,quantity,billable\na,2026-01-15T12:00:00Z,2,true\nb,2026-01-16T00:00:00Z,3,true\nc,2026-01-15T23:00:00-05:00,5,true\n');
+  });
+  it('a row with no time is counted by the run, so it is in the pack', () => {
+    const { r, p } = pack([{ id: 'n', customer: 'acme', quantity: '7' }, ...rows]);
+    expect(r.customers[0]!.ledgerUsage).toBe('17');
+    expect(p.markdown).toContain('| Usage recorded (billable) | 17 units in 4 events |');
+    expect(p.markdown).toContain('| no time recorded | 1 | 7 |');
+    expect(p.eventsCsv.trim().split('\n').at(-1)).toBe('n,,7,true');
+  });
+  it('on a meter that keeps the last value, the day shows the one the run took', () => {
+    const tie = [{ id: 'z', customer: 'acme', quantity: '4', timestamp: '2026-01-15T12:00:00Z' }, at('a', '6', '2026-01-15T12:00:00Z')];
+    const { r, p } = pack(tie, 'last');
+    expect(r.customers[0]!.ledgerUsage).toBe('6');
+    expect(p.markdown).toContain('| 2026-01-15 | 2 | 6 |');
   });
 });

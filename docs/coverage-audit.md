@@ -19,7 +19,9 @@ _Date: 2026-11-29. Scope: the Kirbege codebase in this repository._
 > | Hub on real Postgres | `HUB_TEST_DATABASE_URL` runs the hub suite on Postgres 16 (a CI job); it found a driver difference (bigint as string) |
 > | Scale | Ledger read in 1 MB chunks; without a send log, summed while reading: 5M rows in 20 s, 196 MB |
 >
-> Still open: Orb, OpenMeter, Polar and Chargebee have never been run against a real account; Stripe proration and price changes; prepaid credit balances; browser tests of the hub's pages.
+> **Since then (15 December 2026):** Stripe price changes and prorations of metered prices are compared, and prepaid credit is checked against balances you give or that are read from Stripe credit grants and Metronome contracts, each measured in test mode or a sandbox. Metronome commitments are checked when their term ends. The hub has browser tests (`npm run test:e2e`).
+>
+> Still open: Orb, OpenMeter, Polar, Chargebee and 3scale have never been run against a real account; Stripe prorations of prices that are not metered; tax.
 
 ## What the framework is (and isn't)
 

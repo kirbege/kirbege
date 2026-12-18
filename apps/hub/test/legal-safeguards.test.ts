@@ -91,6 +91,7 @@ describe('tenant isolation, route by route', () => {
       [`/o/${A.orgId}/settings/projects/${projectId}/stripe-disconnect`, {}],
       [`/o/${A.orgId}/settings/delete`, { confirm: 'Tenant A' }],
       [`/o/${A.orgId}/settings/security/passkeys/00000000-0000-4000-8000-000000000000/approve`, {}],
+      [`/o/${A.orgId}/passkey-request`, {}],
       [`/o/${A.orgId}/settings/ci-rules`, { provider: 'github', repository: 'evil/repo', project: projectId }],
       [`/o/${A.orgId}/settings/ci-rules/00000000-0000-4000-8000-000000000000/delete`, {}],
     ];

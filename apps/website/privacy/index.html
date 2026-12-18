@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -46,7 +47,7 @@
         <li><strong>Sign-in security:</strong> for each session, how you signed in, when, and a short description of the browser (for example "Firefox on Windows", from its user agent); a random device identifier, kept as a hash, so we can email you about a sign-in from a new device; your recent security history (sign-ins, passkeys added or removed), kept 400 days. A passkey's public key only: the private key never leaves your device.</li>
         <li><strong>Reports you upload:</strong> findings with your customers' IDs as they appear in your billing provider (and their names, if your report includes them), amounts, invoice and meter IDs, evidence lines, run summaries, failed-run messages, and comments your team writes. Not your usage export.</li>
         <li><strong>Evidence packs, only if you upload them</strong> (<code>--upload-evidence</code>): the usage events behind a finding, for that customer and period. These are raw usage records; nothing is uploaded unless you add that option.</li>
-        <li><strong>If you connect Stripe</strong> (the optional hosted scan): the Kirbege Stripe App reads invoices, prices, billing meters and their usage totals, with read-only permissions you approve in Stripe. It reads them to find usage that was counted but not billed, and stores only the findings, as above. It stores no invoices, customer emails or payment details. It keeps one credential, a Stripe refresh token, encrypted.</li>
+        <li><strong>If you connect Stripe</strong> (the optional hosted scan): the Kirbege Stripe App reads invoices, prices, billing meters and their usage totals, and the free-trial dates of subscriptions, with read-only permissions you approve in Stripe. It reads them to find usage that was counted but not billed, and stores only the findings, as above. It stores no invoices, customer emails or payment details. It keeps one credential, a Stripe refresh token, encrypted.</li>
         <li><strong>Settings you enter:</strong> Slack webhook URLs (encrypted), alert rules, schedules.</li>
         <li><strong>Request limits:</strong> to slow down abuse, we count sign-in attempts per email address and per IP address, and requests per account, project and IP address, kept only as one-way hashes and deleted within about two days.</li>
         <li><strong>Operational logs:</strong> request IDs, routes, status codes and durations. No email addresses, secrets or report contents.</li>
@@ -97,8 +98,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

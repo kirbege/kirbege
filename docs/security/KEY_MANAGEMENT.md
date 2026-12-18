@@ -19,8 +19,8 @@ What the hub encrypts, with what, where the key lives, what losing it means, and
   should encrypt fewer than about 2^32 values; the hub stores a few per project, far below that.
 - **Tag:** 16 bytes, length enforced on decryption (`authTagLength`), so a truncated tag is refused.
 - **Associated data (`v2`):** the row the ciphertext belongs to. A ciphertext copied onto another row does not decrypt.
-  Slack webhooks were `v1` (no associated data) until December 2026; `v1` still decrypts, and
-  `rotate-keys` rewrites each one as `v2`.
+  Every stored value is `v2`. The earlier `v1` (no associated data) is no longer read: it is refused like any
+  unknown format.
 - **Fails closed:** a changed byte, a cut ciphertext, an unknown format, a plaintext value, or the wrong key all
   throw. There is no path that treats a stored value as plaintext (tested). A failed decryption stops that alert or
   scan and records an error on the channel or project; the error says which row, never the value.
@@ -57,9 +57,11 @@ different secret and should be stored separately too.
 2. Set `HUB_ENCRYPTION_KEY` to the new key and `HUB_ENCRYPTION_KEYS_PREVIOUS` to the old one (comma-separated if
    several). Restart. New credentials use the new key; old ones still decrypt. The hub logs how many are still under
    a previous key.
-3. Run `npm run rotate-keys -w @kirbege/hub` (Render: Shell, `node apps/hub/dist/rotate-keys.js`) with the same
-   environment. It re-encrypts everything under the current key in one transaction, rewrites `v1` webhooks as `v2`,
-   writes an audit entry per organization with counts only, and exits 1 if anything could not be decrypted.
+3. Run `npm run rotate-keys -w @kirbege/hub` with the same environment. The container image has no npm: run
+   `node apps/hub/dist/rotate-keys.js` in the hub's container instead (Render: Shell; compose:
+   `docker compose exec hub node apps/hub/dist/rotate-keys.js`). It re-encrypts everything under the current key in
+   one transaction, writes an audit entry per organization with counts only, and exits 1 if anything could not be
+   decrypted.
 4. When it reports nothing left under a previous key, remove `HUB_ENCRYPTION_KEYS_PREVIOUS` and restart.
 5. Backups taken before step 3 still need the old key. Keep the old key as long as those backups are kept
    (`BACKUP_AND_RECOVERY.md`, retention), then destroy it.

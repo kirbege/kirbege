@@ -1,0 +1,1210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kirbege cost report, version 1",
+  "description": "What `kirbege costs -o` and `--json` write. Generated from packages/core/src/cost/report.ts. Every cost is an exact decimal string in major units of `currency`; `roundedMinor` is the same figure rounded half up to the minor unit, for display only. `basis` says what kind of figure this is: `estimated` is your usage records priced with your price book, never what the provider charged. When `complete` is false the total is not the whole cost: usage listed under `unpriced` is left out of it, and so is what `notMapped` names (charged for, and not read from the export) and the requests counted in `ingestion.missingCounts`. `reported`, when present, sets the estimate beside the provider's own usage and cost report (basis `provider_reported`): a difference there is something to look into, never a confirmed amount, and the provider's report is not its invoice. Two rules this file cannot say: a time is ISO-8601 with a zone, and keys it does not name may be added by a later release.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "cost"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "generatedAt": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "notice": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "basis": {
+      "type": "string",
+      "const": "estimated"
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[a-z]{3}$"
+    },
+    "minorUnitDigits": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "period": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "end": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "sources": {
+      "type": "object",
+      "properties": {
+        "usage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "prices": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "usage",
+        "prices"
+      ]
+    },
+    "groupBy": {
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "provider",
+          "model",
+          "project",
+          "feature",
+          "environment"
+        ]
+      }
+    },
+    "total": {
+      "type": "object",
+      "properties": {
+        "cost": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^\\d+(\\.\\d+)?$"
+        },
+        "roundedMinor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "quantities": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          }
+        }
+      },
+      "required": [
+        "cost",
+        "roundedMinor",
+        "records",
+        "quantities"
+      ]
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "provider",
+                "model",
+                "project",
+                "feature",
+                "environment"
+              ]
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cost": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "roundedMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "byQuantity": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "quantity": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^\\d+(\\.\\d+)?$"
+                },
+                "cost": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^\\d+(\\.\\d+)?$"
+                }
+              },
+              "required": [
+                "quantity",
+                "cost"
+              ]
+            }
+          },
+          "priceVersions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "unpriced": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^\\d+(\\.\\d+)?$"
+            }
+          },
+          "missingCounts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "key",
+          "records",
+          "cost",
+          "roundedMinor",
+          "byQuantity",
+          "priceVersions"
+        ]
+      }
+    },
+    "unattributed": {
+      "type": "object",
+      "properties": {
+        "cost": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^\\d+(\\.\\d+)?$"
+        },
+        "roundedMinor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "cost",
+        "roundedMinor",
+        "records"
+      ]
+    },
+    "byModel": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "quantities": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^\\d+(\\.\\d+)?$"
+            }
+          },
+          "cost": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "priceVersions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "unpriced": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^\\d+(\\.\\d+)?$"
+            }
+          },
+          "missingCounts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "notMapped": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "records",
+          "quantities",
+          "cost",
+          "priceVersions"
+        ]
+      }
+    },
+    "priceVersions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^pv_[0-9a-f]{16}$"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "from": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "until": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "per": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "rates": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^\\d+(\\.\\d+)?$"
+            }
+          },
+          "when": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "quantities": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^\\d+(\\.\\d+)?$"
+            }
+          },
+          "cost": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "per",
+          "rates",
+          "records",
+          "quantities",
+          "cost"
+        ]
+      }
+    },
+    "unpriced": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "quantity": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_price",
+              "not_in_force",
+              "no_rate",
+              "ambiguous"
+            ]
+          },
+          "between": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "string",
+                "maxLength": 40
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "units": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "first": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "last": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "quantity",
+          "reason",
+          "units",
+          "records",
+          "first",
+          "last"
+        ]
+      }
+    },
+    "notMapped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "quantity": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "quantity",
+          "records"
+        ]
+      }
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "budgets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "scope": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "provider",
+                "model",
+                "project",
+                "feature",
+                "environment"
+              ]
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "limit": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cost": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "roundedMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "exceeded": {
+            "type": "boolean"
+          },
+          "usedPercent": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          }
+        },
+        "required": [
+          "scope",
+          "limit",
+          "records",
+          "cost",
+          "roundedMinor",
+          "exceeded",
+          "usedPercent"
+        ]
+      }
+    },
+    "ingestion": {
+      "type": "object",
+      "properties": {
+        "read": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "counted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "duplicates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "conflicts": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "examples": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "kept": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "dropped": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "id",
+                  "kept",
+                  "dropped"
+                ]
+              }
+            }
+          },
+          "required": [
+            "count",
+            "examples"
+          ]
+        },
+        "withoutId": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "missingCounts": {
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "examples": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              }
+            }
+          },
+          "required": [
+            "records",
+            "examples"
+          ]
+        },
+        "emptyCacheCounts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "read",
+        "before",
+        "after",
+        "counted",
+        "duplicates",
+        "conflicts",
+        "withoutId",
+        "missingCounts",
+        "emptyCacheCounts"
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    },
+    "reported": {
+      "type": "object",
+      "properties": {
+        "basis": {
+          "type": "string",
+          "const": "provider_reported"
+        },
+        "confidence": {
+          "type": "string",
+          "const": "investigate"
+        },
+        "tolerancePercent": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^\\d+(\\.\\d+)?$"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "usage",
+                  "cost"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "anthropic"
+                ]
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "anthropic_analytics",
+                  "anthropic_legacy"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "pages": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "inPeriod": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outside": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "acrossEdge": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "firstBucket": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "lastBucket": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "refreshedAt": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "moreFollow": {
+                "type": "boolean"
+              },
+              "notKept": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "provider",
+              "format",
+              "source",
+              "pages",
+              "rows",
+              "inPeriod",
+              "outside",
+              "acrossEdge",
+              "moreFollow",
+              "notKept"
+            ]
+          }
+        },
+        "duplicates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "anthropic"
+                ]
+              },
+              "model": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "quantity": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "recorded": {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^\\d+(\\.\\d+)?$"
+              },
+              "reported": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 120,
+                    "pattern": "^\\d+(\\.\\d+)?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "difference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 140,
+                    "pattern": "^-?\\d+(\\.\\d+)?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "percent": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^-?\\d+\\.\\d{2}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "match",
+                  "reported_more",
+                  "reported_less",
+                  "only_recorded",
+                  "only_reported",
+                  "not_in_report"
+                ]
+              }
+            },
+            "required": [
+              "provider",
+              "model",
+              "quantity",
+              "recorded",
+              "reported",
+              "difference",
+              "status"
+            ]
+          }
+        },
+        "cost": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "anthropic"
+                ]
+              },
+              "model": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "estimated": {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^\\d+(\\.\\d+)?$"
+              },
+              "reported": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 140,
+                    "pattern": "^-?\\d+(\\.\\d+)?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reportedList": {
+                "type": "string",
+                "maxLength": 140,
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              "difference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 140,
+                    "pattern": "^-?\\d+(\\.\\d+)?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "percent": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^-?\\d+\\.\\d{2}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "match",
+                  "reported_more",
+                  "reported_less",
+                  "only_recorded",
+                  "only_reported",
+                  "not_in_report"
+                ]
+              },
+              "estimateIncomplete": {
+                "type": "boolean",
+                "const": true
+              },
+              "priceVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "model",
+              "estimated",
+              "reported",
+              "difference",
+              "status",
+              "priceVersions"
+            ]
+          }
+        },
+        "otherCost": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "anthropic"
+                ]
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[a-z]{3}$"
+              },
+              "amount": {
+                "type": "string",
+                "maxLength": 140,
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "provider",
+              "kind",
+              "currency",
+              "amount",
+              "rows"
+            ]
+          }
+        },
+        "totals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "anthropic"
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[a-z]{3}$"
+              },
+              "estimated": {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^\\d+(\\.\\d+)?$"
+              },
+              "reported": {
+                "type": "string",
+                "maxLength": 140,
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              "difference": {
+                "type": "string",
+                "maxLength": 140,
+                "pattern": "^-?\\d+(\\.\\d+)?$"
+              },
+              "percent": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^-?\\d+\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "provider",
+              "currency",
+              "estimated",
+              "reported",
+              "difference"
+            ]
+          }
+        },
+        "provisional": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "required": [
+        "basis",
+        "confidence",
+        "tolerancePercent",
+        "sources",
+        "duplicates",
+        "usage",
+        "cost",
+        "otherCost",
+        "totals",
+        "provisional",
+        "notes"
+      ]
+    },
+    "audit": {
+      "type": "object",
+      "properties": {
+        "kirbegeVersion": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "parameters": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "records": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "role",
+              "source",
+              "sha256"
+            ]
+          }
+        }
+      },
+      "required": [
+        "kirbegeVersion",
+        "parameters",
+        "inputs"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "generatedAt",
+    "notice",
+    "basis",
+    "currency",
+    "minorUnitDigits",
+    "period",
+    "sources",
+    "groupBy",
+    "total",
+    "groups",
+    "unattributed",
+    "byModel",
+    "priceVersions",
+    "unpriced",
+    "notMapped",
+    "complete",
+    "budgets",
+    "ingestion",
+    "warnings"
+  ]
+}

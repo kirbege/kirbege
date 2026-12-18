@@ -1,0 +1,33 @@
+# What AI usage cost, estimated from your own records. Run `kirbege costs` from this folder.
+version: 1
+meter: { eventName: llm_tokens, unit: tokens }   # read by `assure`; `costs` reads only the costs: section
+plans: {}
+
+costs:
+  ledger: usage.csv
+  period: 2026-11
+  prices: prices.yml
+  columns:
+    id: request_id
+    timestamp: startTime
+    provider: provider          # or, when every row is one provider: `provider: openai` one level up
+    model: model
+    customer: end_user
+    feature: feature
+  # The counts as your export has them. Each provider's own rule turns them into classes that do not overlap:
+  # OpenAI and Gemini count cached tokens inside the prompt count, Anthropic beside it.
+  tokens:
+    input: prompt_tokens
+    cacheRead: cached_tokens
+    cacheWrite: cache_write_tokens
+    output: completion_tokens
+  budgets:
+    - { limit: "40" }                     # the whole month
+    - { limit: "25", customer: bolt }
+  # The providers' own reports for the month, as saved responses of their usage and cost endpoints. The estimate is
+  # set beside them. Nothing is fetched: see "Beside the provider's own report" in docs/costs.md for the requests.
+  reported:
+    usage: [reported/anthropic-usage.json, reported/openai-usage.json]
+    cost: [reported/anthropic-cost.json, reported/openai-costs.json]
+    # Your records say claude-sonnet-4-5; the provider's report names the dated model.
+    modelAliases: { claude-sonnet-4-5: claude-sonnet-4-5-20250929 }

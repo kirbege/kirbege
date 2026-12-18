@@ -4,4 +4,5 @@
 {"provider": "stripe", "sentAt": "2026-01-15T12:00:04Z", "body": {"event_name": "api_requests", "identifier": "evt_5", "timestamp": "1768478400", "payload": {"stripe_customer_id": "cus_bolt", "value": "400"}}}
 {"provider": "stripe", "sentAt": "2026-01-15T12:00:05Z", "body": {"event_name": "api_requests", "identifier": "evt_6", "timestamp": "1768478400", "payload": {"stripe_customer_id": "cus_bolt", "value": "900"}}}
 {"provider": "stripe", "sentAt": "2026-01-15T12:00:06Z", "body": {"event_name": "api_requests", "identifier": "retry-9f2c", "timestamp": "1768478400", "payload": {"stripe_customer_id": "cus_bolt", "value": "900"}}}
-{"provider": "stripe", "sentAt": "2026-02-25T00:00:00Z", "body": {"event_name": "api_requests", "identifier": "evt_7", "timestamp": "1768478400", "payload": {"stripe_customer_id": "cus_cove", "value": "2000"}}}
+{"provider": "stripe", "sentAt": "2026-01-15T12:00:07Z", "body": {"event_name": "api_requests", "identifier": "evt_8", "timestamp": "1768478400", "payload": {"stripe_customer_id": "cus_cove", "value": "1200"}}}
+{"provider": "stripe", "sentAt": "2026-02-25T00:00:00Z", "body": {"event_name": "api_requests", "identifier": "evt_7", "timestamp": "1768478400", "payload": {"stripe_customer_id": "cus_cove", "value": "1000"}}}

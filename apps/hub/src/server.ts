@@ -3,7 +3,7 @@ import { createHubApp } from './app.js';
 import { readConfig } from './config.js';
 import { runDueScans, scanAlerts } from './hosted-scan.js';
 import { createPgliteDb, createPostgresDb, migrate } from './db.js';
-import { jsonLogger } from './log.js';
+import { errorText, jsonLogger, thrownAt } from './log.js';
 import { listen, localHosts } from './listen.js';
 import { ConsoleMailer, ResendMailer } from './mail.js';
 import { checkAuditChain, purgeExpired } from './orgs.js';
@@ -23,7 +23,7 @@ if (config.errors.length) {
 for (const w of config.warnings) log.warn(w);
 const { baseUrl, encryptionKey, hostedScan, stripeApp, google, microsoft, workos } = config;
 
-const db = config.databaseUrl ? await createPostgresDb(config.databaseUrl, log) : await createPgliteDb(config.dataDir);
+const db = config.databaseUrl ? await createPostgresDb(config.databaseUrl, log, config.db) : await createPgliteDb(config.dataDir);
 const applied = await migrate(db);
 if (applied.length) log.info('migrations applied', { names: applied.join(',') });
 // Stored credentials the configured keys cannot read: said at startup (counts only), never decrypted into a log.
@@ -53,6 +53,17 @@ const notifier = new Notifier(db, mailer, log, encryptionKey);
 // up, and a restart neither skips a due run nor repeats one that just finished. A failure is logged under the job's
 // name and kept in scheduled_jobs.last_error.
 const jobs: Job[] = [
+  // Alerts and invitations that did not go out (the mail provider or Slack failed, or the hub stopped before
+  // sending) are sent again, and dropped after a day (notify.ts). Each job has its own timer (scheduler.ts), so a
+  // long scan does not hold this one back.
+  {
+    name: 'alert-retries',
+    everyMs: 60_000,
+    run: async () => {
+      const r = await notifier.retryDue();
+      if (r.sent || r.failed || r.dropped) log.info('alert retries', r);
+    },
+  },
   {
     name: 'missed-runs',
     everyMs: 15 * 60_000,
@@ -93,7 +104,7 @@ if (hostedScan && encryptionKey) {
     name: 'hosted-scans',
     everyMs: 15 * 60_000,
     run: async () => {
-      const n = await runDueScans({ db, encryptionKey: key, ...(stripeApp ? { stripeApp: { ...stripeApp, redirectUri: `${new URL(baseUrl).origin}/stripe/connected` } } : {}), now: () => new Date(), log, afterIngest: scanAlerts(db, notifier, baseUrl) });
+      const n = await runDueScans({ db, encryptionKey: key, ...(stripeApp ? { stripeApp: { ...stripeApp, redirectUri: `${new URL(baseUrl).origin}/stripe/connected` } } : {}), now: () => new Date(), log, afterIngest: scanAlerts(notifier, baseUrl) });
       if (n) log.info('hosted scans run', { projects: n });
     },
   });
@@ -108,14 +119,28 @@ const server = listen(app.fetch, config, (a) => log.info('listening', { host: a.
 // Containers and Render stop the hub with SIGTERM: stop taking requests, let those in flight finish, close the
 // database, then exit. A second signal, or 10 seconds, exits at once.
 let stopping = false;
-const stop = (signal: string) => {
+const stop = (why: { signal: string } | { fault: true }) => {
   if (stopping) process.exit(1);
   stopping = true;
-  log.info('shutting down', { signal });
+  if ('signal' in why) log.info('shutting down', { signal: why.signal });
   setTimeout(() => process.exit(1), 10_000).unref();
   server.close(() => {
-    (scheduler ? scheduler.stop() : Promise.resolve()).then(() => db.close()).catch(() => undefined).finally(() => process.exit(0));
+    (scheduler ? scheduler.stop() : Promise.resolve()).then(() => db.close()).catch(() => undefined).finally(() => process.exit('fault' in why ? 1 : 0));
   });
 };
-process.on('SIGTERM', () => stop('SIGTERM'));
-process.on('SIGINT', () => stop('SIGINT'));
+process.on('SIGTERM', () => stop({ signal: 'SIGTERM' }));
+process.on('SIGINT', () => stop({ signal: 'SIGINT' }));
+
+// Faults outside any request. Without these Node prints the error itself, stack and all, around the JSON logger (a
+// library's error can quote a connection string), and exits at once, cutting off every request in flight.
+//   - A promise that rejects with nobody waiting for it (work left to finish behind a response): logged, and the hub
+//     carries on. Nothing was half-done that a request was relying on.
+//   - An exception nobody caught: the process's state is unknown, so it is logged and the hub shuts down as it does
+//     on SIGTERM, with exit code 1, for whatever supervises it (compose, Render) to start a fresh one.
+process.on('unhandledRejection', (reason) => {
+  log.error('unhandled rejection', { error: reason instanceof Error ? reason.name : 'unknown', message: errorText(reason), at: thrownAt(reason) });
+});
+process.on('uncaughtException', (err) => {
+  log.error('uncaught exception: shutting down', { error: err instanceof Error ? err.name : 'unknown', message: errorText(err), at: thrownAt(err) });
+  stop({ fault: true });
+});

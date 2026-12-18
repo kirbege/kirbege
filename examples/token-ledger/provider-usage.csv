@@ -1,0 +1,6 @@
+customer,model,quantity
+acme,gpt-4o-mini,250000
+acme,claude-sonnet-4-5,200000
+bolt,gpt-4o-mini,75000
+bolt,claude-sonnet-4-5,125000
+cove,gpt-4o-mini,50000

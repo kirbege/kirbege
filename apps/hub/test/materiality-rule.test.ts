@@ -82,6 +82,11 @@ describe('materiality rule', () => {
     for (const r of accepted) expect(rows.find((x) => x.id === r.id), r.id).toMatchObject({ status: 'open', resolution: null, accepted_by_rule: false });
     const reopened = await hub.db.tenant(t.org.orgId, (tx) => tx.query<{ detail: { previous: string } }>("select detail from audit_log where action = 'discrepancy.reopened'"));
     expect(reopened.map((r) => r.detail.previous)).toEqual(accepted.map(() => 'below_materiality'));
+    // Nobody corrected anything: neither its page nor Home says that a correction failed.
+    for (const path of [`/discrepancies/${accepted[0]!.id}`, '']) {
+      const page = text((await t.owner.get(`${t.org.base}${path}`)).text);
+      expect([path, page.includes("Reopened: now at or above the project's materiality threshold"), page.includes('the correction did not reach the bill')]).toEqual([path, true, false]);
+    }
   });
 
   it('a person changing a finding the rule accepted takes it over', async () => {

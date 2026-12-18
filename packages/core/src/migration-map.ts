@@ -6,6 +6,7 @@
  * Exact matches only, and a value on several customers on either side is ambiguous and never paired, so the map can
  * never join two different customers. Names are not used unless asked for: two customers can share a name.
  */
+import { formatCustomerCsv } from './customer-csv.js';
 import type { ProviderCustomer } from './customer-suggest.js';
 
 export interface FieldPair { fromField: string; toField: string; matched: number; ambiguous: number }
@@ -83,14 +84,12 @@ export function pairCustomers(from: ProviderCustomer[], to: ProviderCustomer[], 
 
 /** The map CSV `migrate compare --map` reads: customers on one side only get an empty cell on the other. */
 export function pairingCsv(p: CustomerPairing, opts: { includeUnpaired?: boolean } = {}): string {
-  // A map the CLI reads back (--map), so IDs are written exactly as they are: no formula apostrophe here.
-  const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const rows = p.pairs.map((x) => [x.customer, x.from, x.to]);
   if (opts.includeUnpaired) {
     for (const f of p.unpairedFrom) rows.push([f, f, '']);
     for (const t of p.unpairedTo) rows.push([t, '', t]);
   }
-  return `customer,from,to\n${rows.map((r) => r.map(q).join(',')).join('\n')}${rows.length ? '\n' : ''}`;
+  return formatCustomerCsv(['customer', 'from', 'to'], rows);
 }
 
 /** Field names and counts only: never emails, names or other values. */

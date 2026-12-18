@@ -80,6 +80,37 @@ def test_wrong_expectation(kirbege):
     result.stdout.fnmatch_lines(["*customers.cus_a.usage: expected 4, got 3*"])
 
 
+def test_unanswered_window_and_unknown_customers(inner):
+    result = inner('''
+import datetime, urllib.error
+import pytest
+from app import report
+
+NOW = datetime.datetime.now(datetime.timezone.utc)
+WINDOW = {"from": (NOW - datetime.timedelta(minutes=1)).isoformat(), "to": (NOW + datetime.timedelta(hours=1)).isoformat()}
+
+@pytest.mark.kirbege(unanswered=[WINDOW])
+def test_unanswered(kirbege):
+    report(kirbege.url, "cus_a", "r1", 3)
+    assert [r["outcome"] for r in kirbege.requests()] == ["lost", "lost"]
+    kirbege.assert_billed({"customers": {"cus_a": {"usage": 3}}})
+
+@pytest.mark.kirbege(unknown_customers=["cus_gone"])
+def test_unknown_customer(kirbege):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        report(kirbege.url, "cus_gone", "r1", 3)
+    assert e.value.code == 404
+    report(kirbege.url, "cus_a", "r1", 2)
+    assert [r["status"] for r in kirbege.assert_sent(1, customer="cus_gone", outcome="refused")] == [404]
+    kirbege.assert_sent(1, customer="cus_a", outcome="recorded")
+
+def test_a_misspelt_fault_is_refused(kirbege):
+    with pytest.raises(TypeError, match="unknown_customer"):
+        kirbege.reset(unknown_customer=["cus_gone"])
+''')
+    result.assert_outcomes(passed=3)
+
+
 def test_assert_sent_lists_the_requests_when_the_count_is_wrong(inner):
     result = inner('''
 from app import report

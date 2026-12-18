@@ -72,7 +72,7 @@ describe('Connect Stripe', () => {
     expect(to.origin + to.pathname).toBe('https://marketplace.stripe.com/oauth/v2/authorize');
     expect(to.searchParams.get('client_id')).toBe('ca_KirbegeApp');
     expect(to.searchParams.get('redirect_uri')).toBe('http://hub.test/stripe/connected');
-    expect(state).toMatch(/^mtst_[0-9A-Za-z]{43}$/);
+    expect(state).toMatch(/^kbst_[0-9A-Za-z]{43}$/);
     // The page may send the browser on to Stripe's authorize page.
     expect((await owner.get(`${settings}/scan`)).res.headers.get('content-security-policy')).toContain("form-action 'self' https://marketplace.stripe.com");
     // Only a hash of the state is kept.
@@ -179,7 +179,11 @@ describe('refreshing the Stripe connection (docs/audits/adversarial-review, STR-
   // Its own fake Stripe and hub: these tests break and race the connection on purpose.
   const own = fakeStripe();
   let failNext = false;
+  /** Runs once while Stripe is answering the next token request. */
+  let meanwhile: (() => Promise<unknown>) | undefined;
+  let at = new Date('2026-02-10T00:00:00Z');
   const flaky: FetchLike = async (url, init) => {
+    if (meanwhile && url.endsWith('/v1/oauth/token')) { const run = meanwhile; meanwhile = undefined; const answer = await own.fetch(url, init); await run(); return answer; }
     if (failNext && url.endsWith('/v1/oauth/token')) { failNext = false; throw new Error('connection reset'); }
     return own.fetch(url, init);
   };
@@ -194,7 +198,7 @@ describe('refreshing the Stripe connection (docs/audits/adversarial-review, STR-
     return { owner, org, projectId: p!.id };
   };
   beforeAll(async () => {
-    h = await startHub({ encryptionKey: KEY, hostedScan: true, stripeFetch: flaky, stripeApp: { clientId: 'ca_KirbegeApp', appKey: APP_KEY }, now: () => new Date('2026-02-10T00:00:00Z') });
+    h = await startHub({ encryptionKey: KEY, hostedScan: true, stripeFetch: flaky, stripeApp: { clientId: 'ca_KirbegeApp', appKey: APP_KEY }, now: () => at });
   }, 60_000);
 
   it('holds no database transaction during the exchange, and one exchange at a time per project', async () => {
@@ -228,6 +232,35 @@ describe('refreshing the Stripe connection (docs/audits/adversarial-review, STR-
     const audit = await h.db.tenant(org.orgId, (tx) => tx.query<{ detail: { reason: string } }>("select detail from audit_log where action = 'project.stripe_disconnected'"));
     expect(audit[0]!.detail.reason).toContain('interrupted');
   }, 60_000);
+
+  const stored = async (projectId: string) => (await h.db.system((tx) => tx.query<{ stripe_refresh_encrypted: string | null; stripe_refresh_lease_until: Date | null }>('select stripe_refresh_encrypted, stripe_refresh_lease_until from projects where id = $1', [projectId])))[0]!;
+
+  it('a project disconnected while Stripe was answering stays disconnected: the new token is not stored, and nothing is read', async () => {
+    const { owner, org, projectId } = await connected('gone@refresh.test');
+    meanwhile = async () => { expect((await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/stripe-disconnect`, {})).res.status).toBe(303); };
+    const before = own.calls.length;
+    const scan = await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/scan`, {});
+    expect(scan.res.status).toBe(409);
+    expect(scan.text).toContain('removed or replaced while the scan was starting');
+    expect(await stored(projectId)).toEqual({ stripe_refresh_encrypted: null, stripe_refresh_lease_until: null });
+    expect(own.calls.slice(before).map((c) => c.path)).toEqual(['/v1/oauth/token']);
+  }, 60_000);
+
+  it('a project connected again while Stripe was answering keeps the new connection, whatever the old one\'s answer', async () => {
+    const { owner, org, projectId } = await connected('again@refresh.test');
+    let token = '';
+    meanwhile = async () => {
+      at = new Date(at.getTime() + 5_000);
+      const { res } = await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/stripe-connect`, {});
+      expect((await owner.get(`/stripe/connected?code=ac_good&state=${new URL(res.headers.get('location')!).searchParams.get('state')!}`)).res.status).toBe(303);
+      token = (await stored(projectId)).stripe_refresh_encrypted!;
+    };
+    expect((await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/scan`, {})).res.status).toBe(409);
+    expect(token).not.toBe('');
+    expect(await stored(projectId)).toEqual({ stripe_refresh_encrypted: token, stripe_refresh_lease_until: null });
+    // And it works: the next scan exchanges it.
+    expect((await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/scan`, {})).res.status).toBe(303);
+  }, 60_000);
 });
 
 describe('credentials bound to their project', () => {
@@ -235,8 +268,8 @@ describe('credentials bound to their project', () => {
     const c = encrypt(KEY, 'rt_secret', 'project:a:stripe-refresh');
     expect(decrypt(KEY, c, 'project:a:stripe-refresh')).toBe('rt_secret');
     expect(() => decrypt(KEY, c, 'project:b:stripe-refresh')).toThrow();
-    expect(() => decrypt(KEY, c)).toThrow(/associated data/);
-    // Older v1 ciphertexts (Slack webhooks) still decrypt.
-    expect(decrypt(KEY, encrypt(KEY, 'hook'))).toBe('hook');
+    expect(() => decrypt(KEY, c, '')).toThrow(/associated data/);
+    // The earlier format with no binding (v1) is not read.
+    expect(() => decrypt(KEY, `v1:${c.slice(3)}`, 'project:a:stripe-refresh')).toThrow(/unknown ciphertext format/);
   });
 });

@@ -10,7 +10,8 @@ import {
   chargebeeClient, fetchChargebeeInvoices, fetchLagoInvoices, fetchOpenMeterInvoices, fetchOrbInvoices, fetchPolarInvoices, lagoClient, openmeterClient, orbClient, polarClient,
   type FetchLike,
 } from '../src/index.js';
-import { subscriptionOf } from '../src/http.js';
+import { chargebeeDigits } from '../src/chargebee.js';
+import { lagoDigits, subscriptionOf } from '../src/http.js';
 
 const MAX = Number.MAX_SAFE_INTEGER;
 const JAN = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
@@ -163,5 +164,22 @@ describe('subscriptionOf', () => {
     expect(subscriptionOf([null, undefined, ''])).toEqual({});
     expect(subscriptionOf(['sub_1'])).toEqual({ subscription: 'sub_1' });
     expect(subscriptionOf(['b', 'a', 'b', null])).toEqual({ subscription: 'a+b' });
+  });
+});
+
+describe('the decimals an invoice is written with', () => {
+  it('every reader that knows its provider\'s says so on the invoice', async () => {
+    for (const r of readers) {
+      const [inv] = (await r.read(['12'])).invoices;
+      // Polar does not document its scale, so nothing is claimed for it: its amounts are taken to be in the plan's.
+      expect(inv!.minorUnitDigits, r.name).toBe(r.name === 'Polar' ? undefined : 2);
+    }
+  });
+
+  it('Lago: ISO 4217\'s decimals, and none for the forint; Chargebee: two, but for the currencies it lists with none', () => {
+    // currency, Lago (the money gem, 7.0.2), Chargebee (its list of supported currencies). Read 2026-12-15.
+    for (const [currency, lago, chargebee] of [['USD', 2, 2], ['HUF', 0, 2], ['ISK', 0, 0], ['UGX', 0, 2], ['JPY', 0, 0], ['KWD', 3, 2], ['BHD', 3, 2], ['RWF', 0, 2], ['KRW', 0, 0]] as const) {
+      expect([currency, lagoDigits(currency), chargebeeDigits(currency)]).toEqual([currency, lago, chargebee]);
+    }
   });
 });

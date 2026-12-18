@@ -126,6 +126,44 @@ describe('migrate compare', () => {
     expect(tol.out).toContain('✓ PASS: 1 match, 1 within tolerance');
   });
 
+  it('a provider whose usage lines only a config can name: not called different usage, and told apart with one', async () => {
+    const calls: string[] = [];
+    const providerFetch = async (url: string, init: { method: string }) => {
+      const u = new URL(url);
+      calls.push(`${init.method} ${u.pathname}`);
+      const reply = (b: unknown) => ({ status: 200, text: async () => JSON.stringify(b) });
+      if (u.pathname.endsWith('/invoices')) return reply({ invoices: [{ lago_id: `inv_${u.searchParams.get('external_customer_id')}`, status: 'finalized', invoice_type: 'subscription' }], meta: { next_page: null } });
+      const who = /\/invoices\/inv_(.+)$/.exec(u.pathname)?.[1];
+      if (!who) return { status: 404, text: async () => '{}' };
+      const cents = who === 'bolt' ? 1200 : 1000;
+      return reply({ invoice: {
+        lago_id: `inv_${who}`, number: who, issuing_date: '2026-02-01', currency: 'USD', status: 'finalized', invoice_type: 'subscription', coupons_amount_cents: 0, credit_notes_amount_cents: 0,
+        taxes_amount_cents: 0, total_amount_cents: cents, customer: { external_id: who },
+        fees: [{ lago_id: `fee_${who}`, amount_cents: cents, units: '100', from_date: '2026-01-01T00:00:00Z', to_date: '2026-01-31T23:59:59Z', item: { type: 'charge', code: 'api_calls', name: 'API calls' } }],
+      } });
+    };
+    const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
+    writeFileSync(join(dir, 'old.json'), JSON.stringify(['acme', 'bolt'].map((c) => ({ id: `old_${c}`, customer: c, currency: 'usd', period, totalMinor: 1000, status: 'paid', source: 'export', lines: [{ id: `l_${c}`, kind: 'usage', quantity: '100', amountMinor: 1000, period }] }))));
+    writeFileSync(join(dir, 'lago-map.csv'), 'customer,from,to\nacme,acme,acme\nbolt,bolt,bolt\n');
+    writeFileSync(join(dir, 'lago.yml'), 'version: 1\nmeter: { eventName: api_calls }\nplans:\n  pro:\n    lago: { plan: pro, billableMetric: api_calls }\n    currency: usd\n    usage: { type: per_unit, unitPrice: "0.10" }\n');
+    const compare = (config: string) => run(['migrate', 'compare', '--from', join(dir, 'old.json'), '--to', 'lago', '--map', join(dir, 'lago-map.csv'), '--period', '2026-01', '-c', join(dir, config), '--allow-live-read'],
+      { providerFetch, env: { LAGO_API_KEY: 'k', LAGO_API_URL: 'http://localhost:3000/api/v1' } });
+
+    const without = await compare('none.yml');
+    expect(without.code).toBe(1);
+    expect(without.out).toContain('✗ bolt: MISMATCH, 10.00 USD → 12.00 USD (+2.00 USD, 20.00%)');
+    expect(without.out).toContain('usage quantity not compared: no line on Lago is read as usage (old.json bills 100)');
+    expect(without.out).toContain('usage, base fee and other lines together 10.00 → 12.00 (+2.00)');
+    expect(without.out).toContain('name it in a plan of the config (lago: { billableMetric: <code> })');
+    expect(without.out).not.toContain('counted different usage');
+    // Named in a plan, the same invoices give the quantities too: both bill 100, so only the amount differs.
+    const named = await compare('lago.yml');
+    expect(named.code).toBe(1);
+    expect(named.out).toContain('usage charges 10.00 → 12.00 (+2.00)');
+    expect(named.out).not.toMatch(/usage quantity|read as usage/);
+    expect(calls.every((c) => c.startsWith('GET '))).toBe(true);
+  });
+
   it('refuses unclear input', async () => {
     const bad = async (args: string[]) => (await run(['migrate', 'compare', ...args])).err;
     expect(await bad(['--from', 'stripe', '--to', 'stripe', '--map', join(dir, 'map.csv')])).toMatch(/both stripe/);

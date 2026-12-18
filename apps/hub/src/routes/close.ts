@@ -3,10 +3,11 @@ import { type Context } from 'hono';
 import { ROLE_RANK } from '../auth.js';
 import { HubError } from '../orgs.js';
 import { pendingCount } from '../queries.js';
-import { approvePeriod, closeCsv, closePeriods, closeSummary, parsePeriod, signOffPeriod, type PeriodKey } from '../close.js';
+import { approvePeriod, closeCsv, closePeriods, closeSummary, hasScans, parsePeriod, signOffPeriod, type PeriodKey } from '../close.js';
 import { closePage } from '../views/close.js';
 import { type HubContext, type Env } from './shared.js';
 import { csvWithPreamble } from '../exports.js';
+import { otherCurrenciesText } from '../totals.js';
 
 export function registerCloseRoutes(h: HubContext): void {
   const { app, db, now, csrfFor, page, projectAccess, materialityOf } = h;
@@ -14,16 +15,16 @@ export function registerCloseRoutes(h: HubContext): void {
   const renderClose = async (c: Context<Env>, periodText: string | undefined, error?: string) => {
     const a = await projectAccess(c);
     const at = now();
-    const { summary, periods, requireSecond, pending } = await db.tenant(a.m.orgId, async (tx) => {
+    const { summary, periods, requireSecond, pending, scans } = await db.tenant(a.m.orgId, async (tx) => {
       const periods = await closePeriods(tx, a.project.id);
       const requireSecond = (await tx.query<{ r: boolean }>('select require_second_approval as r from organizations'))[0]?.r ?? false;
       const asked = parsePeriod(periodText);
       const chosen: PeriodKey | null = asked ?? (periods[0] ? { start: periods[0].period_start, end: periods[0].period_end } : null);
-      return { periods, requireSecond, summary: chosen ? await closeSummary(tx, a.project.id, chosen, at, materialityOf(a.project)) : null, pending: chosen ? await pendingCount(tx, a.project.id, chosen) : 0 };
+      return { periods, requireSecond, scans: await hasScans(tx, a.project.id), summary: chosen ? await closeSummary(tx, a.project.id, chosen, at, materialityOf(a.project)) : null, pending: chosen ? await pendingCount(tx, a.project.id, chosen) : 0 };
     }, a.user.userId);
     if (periodText && !summary) throw new HubError('No reconciliation for this period', 404);
     return page(c, a.ctx('Close', 'close'), closePage(a.base, summary, periods, {
-      csrf: csrfFor(c.get('session')!), canSign: ROLE_RANK[a.m.role] >= ROLE_RANK.member, now: at, materialitySet: materialityOf(a.project) > 0, requireSecond, meId: a.user.userId, pendingDecisions: pending, ...(error ? { error } : {}),
+      csrf: csrfFor(c.get('session')!), canSign: ROLE_RANK[a.m.role] >= ROLE_RANK.member, now: at, materialitySet: materialityOf(a.project).minor > 0, requireSecond, meId: a.user.userId, pendingDecisions: pending, scans, ...(error ? { error } : {}),
     }), error ? 400 : 200);
   };
 
@@ -39,6 +40,7 @@ export function registerCloseRoutes(h: HubContext): void {
     c.header('Content-Disposition', `attachment; filename="close-${a.project.slug}-${p.start.toISOString().slice(0, 10)}.csv"`);
     return c.body(csvWithPreamble(c, closeCsv(s), { orgId: a.m.orgId, project: a.project, generatedAt: now(), scope: [
       `Billing period ${p.start.toISOString()} to ${p.end.toISOString()}; amounts in ${s.currency.toUpperCase()}`,
+      ...(s.others.length ? [`Open in other currencies, and not in these amounts: ${otherCurrenciesText(s.others)}`] : []),
       'expected = what your records priced; invoiced = what the provider invoiced, as of the latest run for the period',
     ] }));
   });

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pricing · Kirbege</title>
+  <title>Pricing: free to run yourself, $399 hosted · Kirbege</title>
   <meta name="description" content="Kirbege is free and open source to run yourself. The hosted hub is $399 a month in early access, and a migration check is a fixed $2,500.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -37,8 +38,9 @@
     <section class="section page-top" aria-labelledby="pricing-title">
       <div class="wrap">
         <div class="section-head">
-          <h1 id="pricing-title">Pricing</h1>
-          <p>Everything you run yourself stays free. You pay only when we run it for you or do the work with you, never a share of what it finds.</p>
+          <p class="eyebrow">Pricing</p>
+          <h1 id="pricing-title">Free to run yourself. You pay only when we run it for you.</h1>
+          <p>Everything you run yourself stays free, at any size. The hosted hub and the migration check have a fixed price, never a share of what Kirbege finds.</p>
         </div>
         <div class="plans">
           <div class="plan">
@@ -47,11 +49,13 @@
             <p class="plan-band">Run it yourself, any size</p>
             <ul>
               <li>Scan, reconciliation and migration checks</li>
-              <li>Corrections packs</li>
+              <li>Billing tests, the recorder and the drill</li>
+              <li>Corrections packs and evidence packs</li>
               <li>Every supported provider</li>
+              <li>The hub, if you host it</li>
               <li><a href="https://github.com/Kirbege/kirbege">Source on GitHub</a>, MIT licensed</li>
             </ul>
-            <a class="btn btn-secondary" href="/docs/">Read the docs</a>
+            <a class="btn btn-secondary" href="/start/">Get started</a>
           </div>
           <div class="plan featured">
             <h3>Hosted <span class="chip carbon">Early access</span></h3>
@@ -93,19 +97,31 @@
         <div class="faq-list">
           <details>
             <summary>Our billing provider already checks events. What does this add?</summary>
-            <p>Providers check the events they receive. None can see usage that never reached them: a crashed worker, a stopped queue, a request that failed and was never retried. Kirbege starts from your own records, so those show up as findings with an amount.</p>
+            <p>Providers check the events they receive. A provider cannot tell a real event from a retry sent under a new identifier, so it bills both. And it cannot see usage that never reached it: a crashed worker, a stopped queue, a request that failed and was never retried. Kirbege starts from your own records, so both show up as findings, each with its evidence.</p>
           </details>
           <details>
             <summary>Why not write our own reconciliation script?</summary>
             <p>Many teams start there. The hard part is each provider’s rules: which events it drops, when its invoice closes, what it does with late usage, and how to price a gap through tiers and minimums. That is what Kirbege models, and it is free to run yourself.</p>
           </details>
           <details>
-            <summary>How do I know a reported loss is real?</summary>
-            <p>Each finding lists its evidence and how its amount was worked out. Only what the data proves is <b>confirmed</b>, and only confirmed findings count as money. Findings that depend on a provider’s rules are <b>potential</b>. Differences nothing explains are left to <b>investigate</b>. Confirmed means the records disagree; whether a customer owes the amount depends on your contract, so check before billing anyone.</p>
+            <summary>How do I know a finding is real?</summary>
+            <p>Each finding lists its evidence and how its amount was worked out. Only what the data proves is <b>confirmed</b>, and only confirmed findings count as money. Findings that depend on a provider’s rules are <b>potential</b>. Differences nothing explains are left to <b>investigate</b>. A count above your records is potential, never confirmed on its own, and over-billing read from a provider is at most potential. Nothing read from an experimental provider, priced by volume tiers, or in a run split per model or at a price change is confirmed. Confirmed means the records disagree; whether a customer owes the amount, or is owed it, depends on your contract, so check before billing or crediting anyone.</p>
           </details>
           <details>
             <summary>Can it change my invoices or send corrections?</summary>
             <p>No. It only reads from live accounts. The corrections pack is a set of files for you to review; sending usage and billing customers stay your action.</p>
+          </details>
+          <details>
+            <summary>Do we need the hosted hub to start?</summary>
+            <p>No. A scheduled job is all a first setup needs: it fails, and your CI tells you, on a confirmed finding (with <code>failOn: potential</code>, on potential ones too, which is how you hear of over-billing). The hub adds history, statuses, alerts and the month-end close for when several people work the findings. <a href="/guides/run-it-every-day/">Run it every day</a> shows the job.</p>
+          </details>
+          <details>
+            <summary>What does the hosted hub store?</summary>
+            <p>Reports only: findings with customer IDs, amounts and evidence lines, the comments your team writes on them, and run summaries. Never your usage export. The command-line tool still runs on your machine or in your CI, with your keys. <a href="/trust/#hub">What the hub stores</a> lists each item with the code behind it.</p>
+          </details>
+          <details>
+            <summary>What does early access mean?</summary>
+            <p>The hosted hub and the migration check are open to a few teams at first, and each one is set up with you. Ask below and you get an answer within two business days. Everything you run yourself is available today, with no account.</p>
           </details>
           <details>
             <summary>Who is behind it?</summary>
@@ -160,8 +176,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

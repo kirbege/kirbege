@@ -32,6 +32,8 @@ mandatory. In short:
    failing safety check pass; report the failure instead.
 
 Checks before handing work back: `npm run typecheck`, `npm run lint`, `npm test`. Schema or backup changes: also the
-backup drill (`apps/hub/test/backup-restore.test.ts` with `HUB_TEST_DATABASE_URL` and `BACKUP_DRILL=1`).
+backup drill (`apps/hub/test/backup-restore.test.ts` with `HUB_TEST_DATABASE_URL` and `BACKUP_DRILL=1`). Changes to what
+the CLI sends to a provider or the hub, or to the hub's routes: also `npm run test:integration` (needs Docker, about a
+minute); `npm test` does not run it.
 
-Repository conventions (what is public, release steps) are in `CONTRIBUTING.md`.
+Repository conventions (what is public, how pull requests are taken in) are in `CONTRIBUTING.md`.

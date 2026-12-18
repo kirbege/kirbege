@@ -12,7 +12,7 @@ import { creditAppliedMinor, priceMinor } from './oracle/pricing.js';
 import { Q, sumQ } from './oracle/rational.js';
 import type { Injection } from './pipeline.js';
 
-export type Category = 'missing_usage' | 'duplicate_usage' | 'quantity_mismatch' | 'customer_attribution' | 'delayed_usage' | 'not_in_ledger' | 'unexplained_difference' | 'invoice_quantity' | 'pricing' | 'unbilled_overage' | 'missing_invoice' | 'identifier_mismatch' | 'unmapped_customer' | 'duplicate_invoice' | 'non_billable_usage' | 'unexpected_charge';
+export type Category = 'missing_usage' | 'duplicate_usage' | 'quantity_mismatch' | 'customer_attribution' | 'delayed_usage' | 'not_in_ledger' | 'unexplained_difference' | 'invoice_quantity' | 'pricing' | 'unbilled_overage' | 'missing_invoice' | 'identifier_mismatch' | 'unmapped_customer' | 'duplicate_invoice' | 'non_billable_usage' | 'unexpected_charge' | 'unpriced_usage';
 export type Confidence = 'confirmed' | 'potential' | 'investigate';
 
 export interface ExpectedDefect {
@@ -57,7 +57,9 @@ const SPEC: Record<FaultKind, { categories: Category[]; confidence: Confidence[]
   // Too old is a timing fault: Kirbege files it with usage that arrived outside the billed window. Either name is
   // right, as long as the money is counted.
   too_old_backfill: { categories: ['missing_usage', 'delayed_usage'], confidence: ['confirmed'] },
-  clock_skew: { categories: ['missing_usage'], confidence: ['confirmed'] },
+  // This customer's prepaid credit paid for part of their invoices, and a run on this meter is not given the balance: credit
+  // may have been left for the usage that was lost.
+  clock_skew: { categories: ['missing_usage'], confidence: ['confirmed', 'potential'] },
   shared_identifier: { categories: ['missing_usage'], confidence: ['confirmed'] },
   wrong_tier_mode: { categories: ['pricing'], confidence: ['confirmed'] },
 };
@@ -72,7 +74,7 @@ export function expectedDefects(injected: readonly Injection[], truth: OracleRes
   const moved = (keys: string[]) => sumQ(keys.map((k) => qty.get(k)!));
   const delta = (c: string, m: MeterId, change: Q) => Number(price(m, units(c, m)) - price(m, units(c, m).add(change)));
 
-  return injected.map(({ fault: f, keys }): ExpectedDefect => {
+  const built = injected.map(({ fault: f, keys }): ExpectedDefect => {
     const base = { fault: f.kind, ...SPEC[f.kind], refs: keys, matchBy: 'keys' as const };
     switch (f.kind) {
       case 'missing_events':
@@ -112,5 +114,14 @@ export function expectedDefects(injected: readonly Injection[], truth: OracleRes
       }
     }
   });
+  // Money can go back on a Stripe invoice in ways Kirbege does not read (a balance credit, a dispute), so over-billing is
+  // potential there and never confirmed (2026-12-17). A fault that moves usage has a side of each.
+  const honest = built.map((d): ExpectedDefect => {
+    const impacts = Object.values(d.impactMinor);
+    if (!impacts.some((x) => x < 0) || !d.confidence.includes('confirmed')) return d;
+    return { ...d, confidence: impacts.some((x) => x > 0) ? [...new Set<Confidence>([...d.confidence, 'potential'])] : ['potential'] };
+  });
+  // Where the contract prices by volume, more units can cost less, and Kirbege confirms nothing there (2026-12-17).
+  return honest.map((d) => (d.meters.some((m) => CONTRACT[m].price.model === 'volume') && d.confidence.includes('confirmed') ? { ...d, confidence: d.meters.length > 1 ? [...new Set<Confidence>([...d.confidence, 'potential'])] : ['potential'] } : d));
 }
 

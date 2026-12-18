@@ -3,7 +3,7 @@
  * keys that must look random and are never quoted, ciphertexts bound to their row, and a startup check that says
  * when the configured keys cannot read what is stored.
  */
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readConfig } from '../src/config.js';
 import { addSlackChannel, channelAad } from '../src/orgs.js';
@@ -30,9 +30,11 @@ describe('encryption fails closed', () => {
 
   it('a cut ciphertext, an unknown format and a plaintext are refused: there is no plaintext fallback', () => {
     expect(() => decrypt(k1, `v2:${Buffer.from(stored.slice(3), 'base64').subarray(0, 20).toString('base64')}`, 'project:p:stripe-key')).toThrow('ciphertext too short');
-    expect(() => decrypt(k1, WEBHOOK)).toThrow('unknown ciphertext format');
-    expect(() => decrypt(k1, 'rk_test_secret')).toThrow('unknown ciphertext format');
-    expect(() => decrypt(k1, stored)).toThrow('needs its associated data');
+    expect(() => decrypt(k1, WEBHOOK, 'project:p:stripe-key')).toThrow('unknown ciphertext format');
+    expect(() => decrypt(k1, 'rk_test_secret', 'project:p:stripe-key')).toThrow('unknown ciphertext format');
+    // No row named: refused, also for a caller that is not type-checked.
+    expect(() => decrypt(k1, stored, '')).toThrow('needs its associated data');
+    expect(() => (decrypt as (k: Buffer, s: string) => string)(k1, stored)).toThrow('needs its associated data');
   });
 
   it('every encryption uses a fresh IV: the same secret never gives the same ciphertext', () => {
@@ -92,14 +94,20 @@ describe('stored credentials and the configured keys', () => {
     expect(await checkStoredSecrets(hub.db, { current: k2, previous: [k1] })).toEqual({ stored: 1, undecryptable: 0, underPreviousKey: 1 });
   });
 
-  it('a webhook stored before channel binding (v1) still works, and rotation rewrites it bound to its row', async () => {
+  it('a value in the earlier format with no row binding (v1) is not read: the startup check counts it, rotation lists it and leaves it', async () => {
     const [ch] = await hub.db.system((tx) => tx.query<{ id: string }>('select id from notification_channels'));
-    await hub.db.system((tx) => tx.query('update notification_channels set target_encrypted = $2 where id = $1', [ch!.id, encrypt(k1, WEBHOOK)]));
-    expect(await checkStoredSecrets(hub.db, { current: k1, previous: [] })).toEqual({ stored: 1, undecryptable: 0, underPreviousKey: 0 });
-    const r = await rotateStoredSecrets(hub.db, { current: k1, previous: [] });
-    expect(r).toMatchObject({ checked: 1, rotated: 0, upgraded: 1, current: 0, failed: [] });
+    // Made here as the earlier format was: the same cipher and key, no associated data.
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', k1, iv, { authTagLength: 16 });
+    const body = Buffer.concat([cipher.update(WEBHOOK, 'utf8'), cipher.final()]);
+    const v1 = `v1:${Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64')}`;
+    expect(() => decrypt(k1, v1, channelAad(ch!.id))).toThrow('unknown ciphertext format');
+    // Relabelled as the current format it still does not decrypt: it was never bound to this row.
+    expect(() => decrypt(k1, `v2:${v1.slice(3)}`, channelAad(ch!.id))).toThrow('no key decrypts this ciphertext');
+    await hub.db.system((tx) => tx.query('update notification_channels set target_encrypted = $2 where id = $1', [ch!.id, v1]));
+    expect(await checkStoredSecrets(hub.db, { current: k1, previous: [] })).toEqual({ stored: 1, undecryptable: 1, underPreviousKey: 0 });
+    expect(await rotateStoredSecrets(hub.db, { current: k1, previous: [] })).toEqual({ checked: 1, rotated: 0, current: 0, failed: [`notification_channels ${ch!.id} target_encrypted`] });
     const [after] = await hub.db.system((tx) => tx.query<{ target_encrypted: string }>('select target_encrypted from notification_channels'));
-    expect(after!.target_encrypted.startsWith('v2:')).toBe(true);
-    expect(await rotateStoredSecrets(hub.db, { current: k1, previous: [] })).toMatchObject({ upgraded: 0, current: 1 });
+    expect(after!.target_encrypted).toBe(v1);
   });
 });

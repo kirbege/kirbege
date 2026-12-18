@@ -1,8 +1,9 @@
 # The Kirbege Stripe App
 
-Lets a hosted hub's users **Connect Stripe** instead of pasting a key. It is a backend-only app: no UI inside
-Stripe's dashboard. It uses OAuth 2.0 and asks for **read** permissions only, so Stripe itself refuses any write
-from it. The customer approves the permissions in Stripe and can uninstall the app there at any time.
+Lets a hosted hub's users **Connect Stripe** instead of pasting a key, and gives the account a page of its own in
+the Dashboard that runs the scan there ("The full page in the Dashboard", below). It uses OAuth 2.0 and asks for
+**read** permissions only, so Stripe itself refuses any write from it. The customer approves the permissions in
+Stripe and can uninstall the app there at any time.
 
 Source: Stripe's docs, read 2026-12-03 — [OAuth for Stripe Apps](https://docs.stripe.com/stripe-apps/api-authentication/oauth),
 [permissions](https://docs.stripe.com/stripe-apps/reference/permissions), [publishing](https://docs.stripe.com/stripe-apps/publish-app),
@@ -16,11 +17,13 @@ Source: Stripe's docs, read 2026-12-03 — [OAuth for Stripe Apps](https://docs.
 | `plan_read` | The prices on those lines (Stripe calls the price permission `plan_*`) |
 | `billing_meter_read` | The meters behind those prices |
 | `billing_meter_event_read` | Each meter's usage totals for the period (event summaries) |
+| `subscription_read` | The free-trial dates of a subscription, asked for with an invoice whose usage line charges nothing: Stripe counts usage in a trial and does not bill it |
 
 Nothing else: no customers, no payment methods, no write permission of any kind. These are exactly the calls the
 hosted scan makes (`packages/stripe/src/scan.ts`); add a permission here only when the scan needs a new read.
 Unverified: whether event summaries need `billing_meter_event_read` or are covered by `billing_meter_read`. Check
-it in a sandbox before submitting and drop the one that is not needed.
+it in a sandbox before submitting and drop the one that is not needed. Also unverified there: that `subscription_read` is
+enough for an invoice to show its subscription (`expand`). Where it is not, such a line stays potential, never confirmed.
 
 ## Set it up (you, once)
 
@@ -46,7 +49,7 @@ it in a sandbox before submitting and drop the one that is not needed.
 
 The app also has a page of its own in the Stripe Dashboard (viewport `stripe.dashboard.fullpage`, `src/views/FullPage.tsx`).
 It runs the same scan as `kirbege scan` on the account it is installed in, inside the Dashboard: the requests go
-through Stripe's own client for UI extensions (`src/scan/dashboardFetch.ts`) with the four read permissions above,
+through Stripe's own client for UI extensions (`src/scan/dashboardFetch.ts`) with the five read permissions above,
 GET only, and the result stays in the page. Nothing is sent to Kirbege or stored anywhere.
 
 Tabs: **Overview** (invoices checked, confirmed and potential amounts per currency kept apart, meters to

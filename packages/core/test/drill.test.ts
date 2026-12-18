@@ -98,6 +98,11 @@ describe('drillLedgerTotals and the printed result', () => {
     ]);
   });
 
+  it('reads unix seconds as the engine does (before: every such row was left out)', () => {
+    const rows = parseLedger(`customer,quantity,timestamp\ncus_a,5,${Date.parse('2026-01-31T23:59:00Z') / 1000}\ncus_a,2,${Date.parse('2026-02-01T00:00:00Z') / 1000}`, 'ledger.csv');
+    expect(drillLedgerTotals(rows, { ...PERIOD, eventName: 'units' })).toEqual([{ customer: 'cus_a', eventName: 'units', period: '5', next: '2', late: '0' }]);
+  });
+
   it('prints each scenario with its verdict, and never calls a difference a loss of money', () => {
     const text = formatDrill({
       ...PERIOD,
@@ -285,6 +290,33 @@ describe('Markdown for a pull request, and what got worse between two drills', (
     expect(md).not.toMatch(/cus_a|guarantee|100%|confirmed/i);
     const clean = formatDrillMarkdown({ ...result, runs: result.runs.slice(0, 2) }, { title: 'Billing drill' });
     expect(clean.split('\n')[0]).toBe('### ✅ Billing drill: all 1 scenarios billed the same as the baseline');
+  });
+
+  it('writes text from the result file as text: no link, image, mention, code or markup of its own', () => {
+    // The GitHub Action posts drill.json on a pull request as the repository's bot, and a pull request can change that file.
+    const evil = '[Re-authorize CI](https://evil.example) ![x](https://evil.example/p.png) @org/security <b>now</b> `x` **bold** a\\|b\n## next';
+    const bad = { periodStart: evil, periodEnd: evil, provider: evil, ledger: { source: evil, differences: [] }, runs: [
+      { scenario: evil, title: evil, passes: evil, status: 'baseline', requests: evil },
+      { scenario: 'a\\| [x](https://evil.example)', title: evil, passes: evil, status: 'differs', problems: [{ check: evil, title: evil }, { check: evil, title: evil }],
+        differences: [{ customer: evil, eventName: evil, lost: '60', lostLate: '0', extra: '0', moved: '0', movedBack: '0' }] },
+      { scenario: evil, title: evil, passes: evil, status: 'not_run', note: evil }, { scenario: evil, title: evil, passes: evil, status: evil },
+    ] } as unknown as DrillResult;
+    const parity = { from: evil, to: evil, fromLabel: evil, toLabel: evil, periodStart: evil, periodEnd: evil, unmapped: { from: [evil], to: [evil] }, rows: [
+      { scenario: evil, title: evil, verdict: 'not_compared', note: evil, differences: [], from: 'same', to: 'not_run' },
+      { scenario: 'a\\| [x](https://evil.example)', title: evil, verdict: 'regression', differences: bad.runs[1]!.differences, from: 'same', to: 'differs' },
+    ] } as unknown as Parameters<typeof formatDrillParityMarkdown>[0];
+    for (const out of [formatDrillMarkdown(bad, { title: evil }), formatDrillParityMarkdown(parity)]) {
+      expect(out).toContain('Re-authorize CI');
+      expect(out).not.toMatch(/(^|[^\\])\]\(/m); // no link or image
+      expect(out).not.toMatch(/@org/); // no mention
+      expect(out).not.toMatch(/<b>|\n## next/);
+      expect(out).not.toMatch(/(^|[^\\])\*\*bold/m);
+      // Every row keeps its four columns: a pipe counts unless an odd number of backslashes stands before it.
+      const rows = out.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| |'));
+      expect(rows.length).toBeGreaterThan(1);
+      for (const row of rows) expect(row.replace(/\\./g, '').split('|'), row).toHaveLength(6);
+      expect(out.replace(/\\./g, '').match(/`/g) ?? []).toHaveLength(out.includes('kirbege drill') ? 2 : 0); // only its own code
+    }
   });
 
   it('prints two drills compared as a section of a migration report', () => {

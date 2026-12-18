@@ -316,7 +316,7 @@ describe('a hosted scan\'s errors', () => {
       tenant: async (_org: string, fn: (tx: unknown) => Promise<unknown>) => {
         call++;
         if (call === failAt) throw new Error(SQL);
-        return fn({ query: async (sql: string, params: unknown[]) => {
+        return fn({ now: () => new Date(), query: async (sql: string, params: unknown[]) => {
           if (sql.includes('last_scan_error')) stored.push(params[2]);
           return sql.startsWith('select stripe_key_encrypted') ? [{ stripe_key_encrypted: encrypt(KEY, `rk_test_${'a'.repeat(24)}`, keyAad(PROJECT)), stripe_refresh_encrypted: null }] : [];
         } });

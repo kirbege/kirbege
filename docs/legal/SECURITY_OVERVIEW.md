@@ -23,7 +23,7 @@ certification or penetration-test report; it is built and run by one developer. 
 | Area | Control | Where |
 |---|---|---|
 | Tenant isolation | Postgres row-level security on every organization's table; the app role owns no table; queries for an organization run inside `db.tenant()`. Another organization's objects are "not found". | `apps/hub/src/db.ts`; `apps/hub/test/hub.test.ts`, `legal-safeguards.test.ts` |
-| Credentials at rest | Slack webhooks and hosted-scan Stripe credentials encrypted with AES-256-GCM (authenticated), bound to their row (Slack webhooks since December 2026; older ones are rewritten by rotation), key outside the database, low-entropy keys refused, rotation supported, a startup check of what the keys can read. Never returned; shown as a hint. | `apps/hub/src/secrets.ts`, `rotate.ts`; `docs/security/KEY_MANAGEMENT.md` |
+| Credentials at rest | Slack webhooks and hosted-scan Stripe credentials encrypted with AES-256-GCM (authenticated), bound to their row (Slack webhooks since December 2026), key outside the database, low-entropy keys refused, rotation supported, a startup check of what the keys can read. Never returned; shown as a hint. | `apps/hub/src/secrets.ts`, `rotate.ts`; `docs/security/KEY_MANAGEMENT.md` |
 | Secrets stored as hashes | Sessions, sign-in links, API tokens, device ids | `apps/hub/src/crypto.ts`, `auth.ts` |
 | Authentication | Email link (single use, 15 min), passkeys, Google, Microsoft, single sign-on; no passwords. Organizations can require passkeys or SSO and shorter sessions. | `apps/hub/src/routes/` |
 | Sessions | HttpOnly, SameSite=Lax, Secure cookies; 7 days idle, 30 days maximum; list and end sessions; new-device emails | `apps/hub/src/auth.ts`, `account.ts` |

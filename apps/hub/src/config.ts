@@ -48,12 +48,18 @@
  *                     github=https://ghe.example.com/_services/token (GitHub Enterprise Server).
  *   HUB_SCHEDULER     0 to run no scheduled jobs in this process (they are claimed in the database, so any
  *                     number of processes may run them; see scheduler.ts).
+ *   HUB_DB_STATEMENT_TIMEOUT_MS  The longest one database statement may run, and a transaction may sit idle, in
+ *                     milliseconds (default 60000; 0: no limit). Past it Postgres cancels the statement and the
+ *                     request is answered 503.
+ *   HUB_DB_POOL_MAX   Database connections this process keeps at most (default 10, 1 to 200). Every process has its
+ *                     own pool: keep processes x HUB_DB_POOL_MAX under the database's max_connections.
  */
 import type { WorkosConfig } from './enterprise.js';
 import type { OidcClient } from './oidc.js';
 import { DEFAULT_CI_ISSUERS, parseCiIssuers, type CiIssuer } from './ci-identity.js';
 import { parseKeyring, type Keyring } from './secrets.js';
 import { parseRateLimits, type RateLimits } from './ratelimit.js';
+import { DB_POOL_MAX, DB_STATEMENT_TIMEOUT_MS } from './db.js';
 
 /** Who can reach the hub: this machine only, other machines (remote), or a container's published port. */
 export type Exposure = 'local' | 'remote' | 'container';
@@ -92,6 +98,8 @@ export interface HubEnvConfig {
   ciIssuers: CiIssuer[];
   scheduler: boolean;
   rateLimits: RateLimits;
+  /** Database limits (db.ts): HUB_DB_STATEMENT_TIMEOUT_MS and HUB_DB_POOL_MAX. */
+  db: { statementTimeoutMs: number; poolMax: number };
   /** Each one is a reason not to start. */
   errors: string[];
   warnings: string[];
@@ -191,13 +199,22 @@ export function readConfig(env: Record<string, string | undefined>): HubEnvConfi
     if (emailToLog) warnings.push('remote access with HUB_DEV_EMAIL_TO_LOG=1: sign-in links go to this output, so only whoever reads it can sign in. For a private demo only.');
   }
 
+  const whole = (name: string, fallback: number, min: number, max: number): number => {
+    const raw = env[name]?.trim();
+    if (!raw) return fallback;
+    const n = Number(raw);
+    if (!/^\d+$/.test(raw) || n < min || n > max) { errors.push(`${name} must be a whole number from ${min} to ${max}`); return fallback; }
+    return n;
+  };
+  const db = { statementTimeoutMs: whole('HUB_DB_STATEMENT_TIMEOUT_MS', DB_STATEMENT_TIMEOUT_MS, 0, 3_600_000), poolMax: whole('HUB_DB_POOL_MAX', DB_POOL_MAX, 1, 200) };
+
   let ciIssuers = DEFAULT_CI_ISSUERS;
   try { ciIssuers = parseCiIssuers(env.HUB_CI_ISSUERS); } catch (err) { errors.push((err as Error).message); }
   let rateLimits: RateLimits = parseRateLimits({});
   try { rateLimits = parseRateLimits(env); } catch (err) { errors.push((err as Error).message); }
 
   return {
-    baseUrl, https, emailToLog, port, host, exposure, rateLimits,
+    baseUrl, https, emailToLog, port, host, exposure, rateLimits, db,
     ...(env.DATABASE_URL ? { databaseUrl: env.DATABASE_URL } : {}),
     dataDir: env.HUB_DATA_DIR ?? './.hub-data',
     ...(resend ? { resend } : {}),

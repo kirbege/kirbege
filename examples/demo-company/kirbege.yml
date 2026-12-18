@@ -18,4 +18,7 @@ assure:
   recording: data/recording.jsonl
   usage: { file: data/provider-usage.csv }
   invoices: { file: data/invoices.json }
+  # Fails on what the data proves: the two unsent events (inside the grace hour too) and, once the invoices are issued,
+  # the stale price, as data/invoices.json says nothing was credited since. With the invoices read from Stripe,
+  # over-billing is never confirmed: set failOn: potential to fail on the stale price as well.
   failOn: confirmed

@@ -7,8 +7,9 @@ Two ways to run it. Both use the same container image (`apps/hub/Dockerfile`).
 - **Hosted:** Render runs the hub (`render.yaml`), and Neon holds the database. This is the
   service customers sign in to.
 
-The hub is a Node 24 process and one Postgres database. There is no separate queue, cache or worker. The scheduled
-jobs (missed-run alerts, the weekly digest, the retention purge, hosted scans) run inside the hub, and each run is
+The hub is a Node process (22 or later; the image runs 24) and one Postgres database. There is no separate queue,
+cache or worker. The scheduled jobs (missed-run alerts, alert retries, the weekly digest, the retention purge, hosted
+scans) run inside the hub, each on its own timer so a slow one does not hold the others, and each run is
 claimed in the database (`scheduled_jobs`), so you can run more than one instance: each job still runs once per
 period, and a restart neither skips a due run nor repeats one that just finished. A claim is a lease with a token only
 its holder knows: a running job renews it, another instance takes the job over only when the lease has run out (the
@@ -109,9 +110,9 @@ Resend. Turn on MFA on each (roadmap L9).
 2. Copy the **direct** connection string (the host without `-pooler`), ending in `?sslmode=require`. This is
    `DATABASE_URL`. The owner role Neon creates can create the `hub_app` role that tenant isolation uses, so no
    extra database setup is needed.
-3. Neon's free plan suspends an idle database and counts compute hours. The hub queries it at least every 15
-   minutes (missed-run checks), so the database is rarely idle. Check compute use after the first week, and move
-   to a paid plan if it nears the free allowance.
+3. Neon's free plan suspends an idle database and counts compute hours. The hub queries it every minute (the
+   scheduler claims its jobs, and retries alerts that did not go out), so the database is never idle. Check compute
+   use after the first week, and move to a paid plan if it nears the free allowance.
 4. Backups: Neon keeps a short point-in-time restore window (its length depends on the plan: check it in Neon's
    settings, and record it in `docs/security/BACKUP_AND_RECOVERY.md`). Also take your own encrypted copies with
    `scripts/backup/backup.sh` and restore one into a scratch database on a schedule: same document.
@@ -166,14 +167,16 @@ this site all depend on it.
 
 ### 2.6 Client addresses (check once)
 
-Sign-in links are limited to 5 per email address and 30 per client address every 15 minutes. With
-`HUB_TRUST_PROXY=1` (set in `render.yaml`) the client address is the last entry in `X-Forwarded-For`. That is right
-when Render's proxy appends the address it received the request from. **This has not been checked on Render.** If
-the last entry is an address of Render's own, all users share a few addresses and a busy quarter of an hour could
-hit the limit. To check once after the first deploy: ask for 30 sign-in links in 15 minutes from one network (a
-loop with curl), then one from another network (phone data). The second should still be sent. If it is refused,
-the hub needs to read the address from another header; until then, removing `HUB_TRUST_PROXY` does not help, since
-the connection then comes from Render's proxy too.
+Sign-in links are limited to 30 per client address every 15 minutes, and to 5 per email address every 15 minutes
+and 20 a day. With `HUB_TRUST_PROXY=1` (set in `render.yaml`) the client address is the last entry in
+`X-Forwarded-For`. That is right when Render's proxy appends the address it received the request from. **This has
+not been checked on Render.** If the last entry is an address of Render's own, all users share a few addresses and a
+busy quarter of an hour could hit the limit. To check once after the first deploy: ask for 30 sign-in links in 15
+minutes from one network (a loop with curl), each for a different email address you can read (`you+1@…`,
+`you+2@…`), so the per-address limit is not what stops them. Then ask for one more, for yet another address, from
+another network (phone data). The page answers the same whether a link was sent or not, so look for the email: the
+last one should arrive. If it does not, the hub needs to read the address from another header; until then, removing
+`HUB_TRUST_PROXY` does not help, since the connection then comes from Render's proxy too.
 
 ### 2.7 Day to day
 

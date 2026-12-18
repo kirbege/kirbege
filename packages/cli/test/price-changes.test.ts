@@ -5,13 +5,15 @@
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { priceSegments, type AssuranceReport } from '../../core/src/index.js';
 import { main } from '../src/cli.js';
 
 const CUST = '6410b767-5e62-43ff-b8aa-e5d2ca386f0e';
 const TOK = 'cde97f98-6d14-4b04-9f43-2e1d7890980e';
+/** A metric of its own for the second plan, where a test gives it one: it takes the largest value. */
+const LATER = '0b1f4a52-53a2-4c1e-9b55-2f6f3f0f7a11';
 const P_TOK = 'f0a300c2-35b9-4a95-863a-9fb1e06bcc75';
 const USD = { id: 'c', name: 'USD (cents)' };
 
@@ -29,18 +31,21 @@ ${extra}`);
   return join(dir, 'kirbege.yml');
 }
 
-function fake() {
+function fake(aggregation = 'sum', status = 'DRAFT') {
   const windows: string[] = [];
   const fetch = async (url: string, init: { method: string; body?: string }) => {
     const u = new URL(url);
     const body = (() => {
       if (u.pathname === '/v1/customers') return { data: [{ id: CUST }], next_page: null };
+      if (u.pathname === `/v1/billable-metrics/${TOK}`) return { data: { id: TOK, aggregation_type: aggregation, aggregation_key: 'tokens' } };
+      if (u.pathname === `/v1/billable-metrics/${LATER}`) return { data: { id: LATER, aggregation_type: 'max', aggregation_key: 'tokens' } };
+      if (u.pathname === '/v2/contracts/list') return { data: [] }; // none that override the price
       if (u.pathname === '/v1/usage') {
         const b = JSON.parse(init.body ?? '{}') as { starting_on: string };
         windows.push(b.starting_on);
         return { data: [{ customer_id: CUST, billable_metric_id: TOK, value: b.starting_on.startsWith('2026-12-01') ? 1000 : 5000 }], next_page: null };
       }
-      if (u.pathname === `/v1/customers/${CUST}/invoices`) return { data: [{ id: 'inv-dec', customer_id: CUST, status: 'DRAFT', type: 'USAGE', total: 1700, credit_type: USD, start_timestamp: '2026-12-01T00:00:00+00:00', end_timestamp: '2027-01-01T00:00:00+00:00', line_items: [
+      if (u.pathname === `/v1/customers/${CUST}/invoices`) return { data: [{ id: 'inv-dec', customer_id: CUST, status, type: 'USAGE', total: 1700, credit_type: USD, start_timestamp: '2026-12-01T00:00:00+00:00', end_timestamp: '2027-01-01T00:00:00+00:00', line_items: [
         { name: 'mt-output-tokens', type: 'usage', product_id: P_TOK, quantity: 1000, total: 200, credit_type: USD, starting_at: '2026-12-01T00:00:00+00:00', ending_before: '2026-12-03T00:00:00+00:00' },
         { name: 'mt-output-tokens', type: 'usage', product_id: P_TOK, quantity: 5000, total: 1500, credit_type: USD, starting_at: '2026-12-03T00:00:00+00:00', ending_before: '2027-01-01T00:00:00+00:00' },
       ] }], next_page: null };
@@ -51,10 +56,10 @@ function fake() {
   return { windows, fetch };
 }
 
-async function run(cfg: string, f = fake()) {
+async function run(cfg: string, f = fake(), now = '2026-12-03T05:00:00Z') {
   let out = '';
   let err = '';
-  const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-12-03T05:00:00Z'), env: { METRONOME_API_TOKEN: 'tok' }, metronomeFetch: f.fetch };
+  const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date(now), env: { METRONOME_API_TOKEN: 'tok' }, metronomeFetch: f.fetch };
   return { code: await main(['assure', '-c', cfg, '--json'], io), out, err, windows: f.windows };
 }
 
@@ -63,8 +68,59 @@ describe('priceChanges', () => {
     const r = await run(setup());
     expect(r.code).toBe(0);
     const report = JSON.parse(r.out) as { discrepancies: { confidence: string; impact: { amountMinor: number }; dimension?: { value: string } }[] };
-    expect(report.discrepancies).toEqual([expect.objectContaining({ confidence: 'confirmed', impact: expect.objectContaining({ amountMinor: 80 }), dimension: { key: 'price from', value: '2026-12-01T00:00:00Z' } })]);
+    expect(report.discrepancies).toEqual([expect.objectContaining({ confidence: 'potential', notKnown: ['pricing'], impact: expect.objectContaining({ amountMinor: 80 }), dimension: { key: 'price from', value: '2026-12-01T00:00:00Z' } })]);
     expect(r.windows).toEqual(['2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z']);
+  });
+
+  it('with the invoices alone, a metric that takes the largest value confirms nothing in any part', async () => {
+    const cfg = setup();
+    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace('usage: metronome, ', ''));
+    const of = async (aggregation: string) => (JSON.parse((await run(cfg, fake(aggregation, 'FINALIZED'), '2027-01-10T05:00:00Z')).out) as AssuranceReport).discrepancies.map((d) => [d.confidence, d.impact.amountMinor, d.evidence.find((e) => e.ref === 'unit')!.detail.includes('takes the largest value')]);
+    // (One customer alone shows no unit, whatever the metric.)
+    expect(await of('sum')).toEqual([['potential', 80, false]]);
+    expect(await of('max')).toEqual([['potential', 80, true]]);
+    // Counted elsewhere from the change on: that metric is asked too.
+    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace(/(v2: .*billableMetric: )[\w-]+/, `$1${LATER}`));
+    expect(await of('sum')).toEqual([['potential', 80, true]]);
+  });
+
+  it('ledger rows of other periods are left out, as without a price change; a row with no time is refused with the reason', async () => {
+    const cfg = setup();
+    const ledger = join(dirname(cfg), 'ledger.csv');
+    const rows = readFileSync(ledger, 'utf8');
+    // November's and January's usage in the same export.
+    writeFileSync(ledger, `${rows}mt-tok-nov,mt-acme,900,2026-11-28T10:00:00Z\nmt-tok-jan,mt-acme,700,2027-01-02T10:00:00Z\n`);
+    const r = await run(cfg);
+    expect(r.err).not.toMatch(/No plan|error/i);
+    expect(r.code).toBe(0);
+    const report = JSON.parse(r.out) as AssuranceReport;
+    expect(report.discrepancies.map((d) => [d.category, d.confidence, d.dimension?.value, d.impact.amountMinor])).toEqual([['missing_usage', 'potential', '2026-12-01T00:00:00Z', 80]]);
+    expect(report.summary.ledgerUnits).toBe('6400');
+
+    writeFileSync(ledger, `${rows}mt-tok-undated,mt-acme,900,\n`);
+    const undated = await run(cfg);
+    expect(undated.code).not.toBe(0);
+    expect(undated.err).toContain('1 row has no timestamp, and priceChanges prices each row with the price in force at its time');
+  });
+
+  it('places a ledger time written as unix seconds in its part, as the engine reads it: the same report as with ISO times', async () => {
+    const iso = setup();
+    const expected = JSON.parse((await run(iso)).out) as AssuranceReport;
+    const cfg = setup();
+    const ledger = join(dirname(cfg), 'ledger.csv');
+    const [header, ...rows] = readFileSync(ledger, 'utf8').trimEnd().split('\n');
+    const col = header!.split(',').indexOf('timestamp');
+    // The same instants, as whole seconds since 1970: what many usage tables hold.
+    writeFileSync(ledger, `${[header, ...rows.map((r) => r.split(',').map((c, i) => (i === col ? String(Date.parse(c) / 1000) : c)).join(','))].join('\n')}\n`);
+    expect(readFileSync(ledger, 'utf8')).toMatch(/,\d{10}\n/);
+    const r = await run(cfg);
+    expect(r.err).not.toMatch(/error/i);
+    const report = JSON.parse(r.out) as AssuranceReport;
+    const shape = (x: AssuranceReport) => x.discrepancies.map((d) => [d.category, d.confidence, d.dimension?.value, d.impact.amountMinor]);
+    expect(shape(report)).toEqual(shape(expected));
+    expect(shape(report).some(([category]) => category === 'unpriced_usage')).toBe(false);
+    expect(report.summary).toMatchObject({ ledgerUnits: expected.summary.ledgerUnits, ledgerRecords: expected.summary.ledgerRecords });
+    expect(JSON.stringify(report)).not.toContain('(outside)');
   });
 
   it('a single plan for a period the change does not cut; a change off midnight UTC is refused', async () => {
@@ -147,7 +203,7 @@ describe('priceChanges with Stripe', () => {
     const rows = r.report!.customers.map((c) => [c.dimension?.value, c.ledgerUsage, c.billedUsage, c.invoicedUsage]);
     expect(rows).toEqual([['2027-03-01T00:00:00Z', '140', '140', '100'], ['2027-03-10T00:00:00Z', '200', '200', '200']]);
     expect(r.report!.discrepancies).toEqual([expect.objectContaining({
-      confidence: 'confirmed', category: 'invoice_quantity', customer: 'cus_late', impact: expect.objectContaining({ amountMinor: 400 }),
+      confidence: 'potential', notKnown: ['pricing'], category: 'invoice_quantity', customer: 'cus_late', impact: expect.objectContaining({ amountMinor: 400 }),
       dimension: { key: 'price from', value: '2027-03-01T00:00:00Z' },
       recovery: expect.objectContaining({ action: 'invoice_item', text: expect.stringContaining('Stripe billed the usage before the price change when the change was made (2027-03-10 00:00 UTC)') }),
     })]);
@@ -155,10 +211,11 @@ describe('priceChanges with Stripe', () => {
     expect(r.report!.warnings.join(' ')).not.toMatch(/several plans|proration/);
   });
 
-  it('proration_behavior "none": the part before the change is not billed at all, and is a confirmed finding', async () => {
+  it('proration_behavior "none": the part before the change is not billed at all, which a customer who started that day looks like too: potential', async () => {
     const r = await runStripe(stripeSetup(), stripeFake([PRORATED[1]!]), '2027-04-01T01:30:00Z');
     const before = r.report!.discrepancies.filter((d) => d.dimension?.value === '2027-03-01T00:00:00Z');
-    expect(before.map((d) => [d.confidence, d.impact.amountMinor, d.recovery?.action])).toEqual([['confirmed', 1400, 'invoice_item']]);
+    expect(before.map((d) => [d.confidence, d.impact.amountMinor, d.recovery?.action])).toEqual([['potential', 1400, 'invoice_item']]);
+    expect(before[0]!.evidence.find((e) => e.ref === 'subscribed')!.detail).toContain('whether they were billed for that time is not known (they were billed for 2027-03-10T00:00:00Z to 2027-04-01T00:00:00Z)');
   });
 
   it('before the change, usage for the part before it can be sent until the change, not the period end', async () => {

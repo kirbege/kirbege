@@ -53,7 +53,7 @@ describe('rotating stored credentials', () => {
 
     const ring = { current: k2, previous: [k1] };
     const first = await rotateStoredSecrets(hub.db, ring);
-    expect(first).toEqual({ checked: 4, rotated: 3, current: 0, upgraded: 0, failed: [`projects ${strangerProject} stripe_key_encrypted`] });
+    expect(first).toEqual({ checked: 4, rotated: 3, current: 0, failed: [`projects ${strangerProject} stripe_key_encrypted`] });
     const [p] = await hub.db.system((tx) => tx.query<{ stripe_key_encrypted: string; stripe_refresh_encrypted: string }>('select stripe_key_encrypted, stripe_refresh_encrypted from projects where id = $1', [projectId]));
     const [ch] = await hub.db.system((tx) => tx.query<{ id: string; target_encrypted: string }>('select id, target_encrypted from notification_channels where org_id = $1', [org.orgId]));
     expect(decrypt(k2, p!.stripe_key_encrypted, keyAad(projectId))).toBe(`rk_test_${'a'.repeat(30)}`);

@@ -3,7 +3,6 @@
  * period, with the recorder standing in for the provider, and scores each run against the one where nothing failed.
  * Local only: the recorder listens on 127.0.0.1 and nothing is sent to a provider.
  */
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Command } from 'commander';
@@ -12,6 +11,7 @@ import {
   type DrillResult, type DrillRun, type DrillScenario, type DrillUnits, type TestFile,
 } from '@kirbege/core';
 import { startRecordingServer, type FaultPreset } from '@kirbege/recorder';
+import { runChild } from './child.js';
 import { hubTarget, uploadDrillScorecard, type HubTarget } from './hub-client.js';
 import { EXIT, nowOf, type Io } from './io.js';
 
@@ -69,14 +69,6 @@ function seconds(v: string): number {
   const m = /^(\d+(?:\.\d+)?)(s|m|h|d)?$/.exec(v.trim());
   if (!m) throw new ConfigError(`--every expects a duration such as 30m, 1h or 12h (got "${v}")`);
   return Number(m[1]) * { s: 1, m: 60, h: 3600, d: 86400 }[(m[2] ?? 's') as 's' | 'm' | 'h' | 'd'];
-}
-
-function runChild(command: string[], env: Record<string, string | undefined>): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command[0]!, command.slice(1), { stdio: ['ignore', 2, 2], env, shell: process.platform === 'win32' });
-    child.on('error', (err) => reject(new ConfigError(`cannot run ${command[0]}: ${err.message}`)));
-    child.on('exit', (status, signal) => resolve(status ?? (signal ? 1 : 0)));
-  });
 }
 
 export async function drill(command: string[], opts: DrillOptions, io: Io): Promise<number> {
@@ -138,7 +130,7 @@ export async function drill(command: string[], opts: DrillOptions, io: Io): Prom
         ...env, KIRBEGE_RECORDER_URL: server.url, KIRBEGE_DRILL_SCENARIO: s.name, KIRBEGE_DRILL_DIR: dir,
         KIRBEGE_DRILL_PERIOD_START: opts.periodStart, KIRBEGE_DRILL_PERIOD_END: opts.periodEnd,
         KIRBEGE_DRILL_DOWN_FROM: s.down?.from ?? '', KIRBEGE_DRILL_DOWN_TO: s.down?.to ?? '',
-      });
+      }, ['ignore', 2, 2]); // the command's output goes to stderr: stdout is the scorecard's
     } finally {
       await server.close();
     }

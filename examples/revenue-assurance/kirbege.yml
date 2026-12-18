@@ -17,5 +17,8 @@ assure:
   period: 2026-01
   recording: recording.jsonl
   usage: { file: provider-usage.csv }     # or: stripe / metronome (read-only; add allowLiveRead: true for live data)
-  invoices: { file: invoices.json }       # or: stripe / metronome
-  failOn: confirmed                       # a scheduled job fails only on findings the data proves
+  invoices: { file: invoices.json }       # or: stripe / metronome; read from a provider, over-billing is at most potential
+  # A scheduled job fails only on findings the data proves: usage not billed, found even while the invoice is a draft,
+  # and here over-billing too, since invoices.json says what was credited since. With invoices read from a provider,
+  # over-billing is never confirmed: set failOn: potential to fail on it as well.
+  failOn: confirmed

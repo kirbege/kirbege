@@ -7,9 +7,10 @@
  * What it reads is the provider's answer where the log holds one, and otherwise the provider's rules as Kirbege
  * models them: nothing here is a measured loss.
  */
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import { METER_PROFILES, METER_PROFILE_NAMES, arrivalError, parseTimestamp, type MeterConfig, type MeterProfile } from './meter.js';
 import { providerName } from './labels.js';
+import { maxOf, minOf } from './extent.js';
 import { parseRecording, type RecordedEvent, type RecordingOptions } from './recorded.js';
 
 export type SendCheckName =
@@ -29,6 +30,8 @@ export interface SendFinding {
   events: number;
   /** Units concerned, where the finding has an amount. */
   units?: string;
+  /** Units given back (a refund, a correction: sent as a negative quantity), never taken off `units`. */
+  unitsGivenBack?: string;
   /** Up to five, as "line 12: <identifier> · <customer> · 40 units · 2026-01-31T23:10:00Z". */
   examples: string[];
 }
@@ -121,7 +124,7 @@ function read(text: string, source: string, opts: RecordingOptions): { sessions:
   return { sessions, requests, failedLines, ...(provider !== undefined ? { provider } : {}) };
 }
 
-interface Tally { events: number; units: Decimal; examples: string[]; extra: number; latest: number }
+interface Tally { events: number; units: Decimal; back: Decimal; examples: string[]; extra: number; latest: number }
 const example = (s: Sent, note = '') => `line ${s.line}: ${s.hasId ? s.e.id : '(no identifier)'} · ${s.e.customer} · ${s.e.quantity} ${s.e.quantity === '1' ? 'unit' : 'units'}${Number.isNaN(s.at) ? '' : ` · sent ${iso(s.at)}`}${note ? ` · ${note}` : ''}`;
 
 /** Calendar month starts (UTC) from `from` to `to`, both included. */
@@ -161,22 +164,24 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
   }
   const all = [...sessions.values()].flat();
   const arrivals = all.map((s) => s.at).filter((t) => !Number.isNaN(t));
-  const first = arrivals.length ? Math.min(...arrivals) : undefined;
-  const last = arrivals.length ? Math.max(...arrivals) : undefined;
+  // minOf and maxOf loop: a recording of a few hundred thousand requests is past what Math.min(...list) can take.
+  const first = arrivals.length ? minOf(arrivals) : undefined;
+  const last = arrivals.length ? maxOf(arrivals) : undefined;
 
   const given = (opts.periodEnds ?? []).map((p) => {
     const t = parseTimestamp(p);
     if (t === null) throw new Error(`"${p}" is not an ISO-8601 time with a timezone`);
     return t;
   });
-  const ends = given.length ? given : first !== undefined && last !== undefined ? monthStarts(first, last) : [];
+  // In date order, each once: which period an event belongs to is read from the end before it.
+  const ends = given.length ? [...new Set(given)].sort((a, b) => a - b) : first !== undefined && last !== undefined ? monthStarts(first, last) : [];
   const assumed = given.length === 0;
 
   const tallies = new Map<SendCheckName, Tally>();
   const tally = (check: SendCheckName, s: Sent | null, units?: Decimal | null, note?: string) => {
-    const t = tallies.get(check) ?? { events: 0, units: new Decimal(0), examples: [], extra: 0, latest: 0 };
+    const t = tallies.get(check) ?? { events: 0, units: new Decimal(0), back: new Decimal(0), examples: [], extra: 0, latest: 0 };
     t.events++;
-    if (units) t.units = t.units.plus(units);
+    if (units?.isNegative()) t.back = t.back.plus(units.neg()); else if (units) t.units = t.units.plus(units);
     if (s && t.examples.length < 5) t.examples.push(example(s, note));
     tallies.set(check, t);
     return t;
@@ -213,8 +218,6 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
       }
       tally('identifier_reused', s, null, `the provider holds ${prior.e.quantity} for ${prior.e.customer} under it (line ${prior.line})`);
     }
-    for (const [id, s] of grown) tally('resend_grew', s, s.q!.minus(held.get(id)!.q!), `${held.get(id)!.e.quantity} were counted under it (line ${held.get(id)!.line})`);
-    for (const [id, s] of unsettled) if (!held.has(id)) tally('never_resent', s, s.q, s.failed ? 'failed' : 'refused');
     for (const [, r] of repeats) if (r.n >= 3) tally('refused_repeatedly', r.s, null, `sent again ${r.n} times`).extra += r.n;
 
     for (const s of delivered) {
@@ -239,19 +242,66 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
       }
     }
 
-    // Usage dated in a period that arrived after the period ended.
-    for (const end of ends) {
+    // What a send that did not arrive, or came too late, leaves out of the bill. On a meter that adds events up it is
+    // what the send carried. On one that keeps the last value (of a period, or of each hour or day), a send is the total
+    // so far: the next one to arrive holds it, and where none did, only what it was above the one before it is missing.
+    const periodOf = (t: number) => ends.filter((e) => e <= t).length;
+    const replaces = meter.aggregation === 'last' || Boolean(meter.eventTimeWindow);
+    // Events of which the meter keeps one, in the order that decides which: by their own time, or by arrival in a window.
+    const slotOf = (s: Sent): string | null => {
+      if (meter.eventTimeWindow) return windowOf(s);
+      return s.ts === null ? null : `${s.e.eventName}\u0000${s.e.customer}\u0000${periodOf(s.ts)}`;
+    };
+    const rank = (s: Sent): number => (meter.eventTimeWindow ? (Number.isNaN(s.at) ? s.line : s.at) : s.ts!);
+    const after = (a: Sent, b: Sent) => rank(a) > rank(b) || (rank(a) === rank(b) && a.line > b.line);
+    const lastOf = (list: Sent[]) => list.reduce<Sent | undefined>((m, s) => (m === undefined || after(s, m) ? s : m), undefined);
+    const slots = new Map<string, Sent[]>();
+    if (replaces) {
       for (const s of delivered) {
-        if (s.ts === null || Number.isNaN(s.at) || s.ts >= end || s.at < end) continue;
-        // On a meter with a time window, a report that arrives after the invoice closed for a window the invoice
-        // already counted replaces that value and is not usage the invoice missed.
-        const counted = meter.eventTimeWindow ? (windows.get(windowOf(s) ?? '') ?? []).some((o) => o !== s && !Number.isNaN(o.at) && o.at <= end + grace) : false;
-        if (s.at > end + grace && counted) continue;
-        if (s.at > end + grace) tally('after_invoice_closed', s, s.q, `dated ${s.e.timestamp}, ${span(s.at - end)} after the period ended`);
-        else {
-          const t = tally('arrived_in_grace', s, s.q, `${span(end + grace - s.at)} before the invoice closed`);
-          t.latest = Math.max(t.latest, s.at - end);
-        }
+        const k = slotOf(s);
+        if (k !== null) slots.set(k, [...(slots.get(k) ?? []), s]);
+      }
+    }
+    /** The units each of these sends leaves out, beside what `counted` says the meter holds; a send that changes nothing is not in it. */
+    const leftOut = (missing: Sent[], counted: (s: Sent) => Sent[]): Map<Sent, Decimal | null> => {
+      const out = new Map<Sent, Decimal | null>();
+      const open = new Map<string, Sent[]>();
+      for (const s of missing) {
+        const k = replaces ? slotOf(s) : null;
+        if (k === null) { out.set(s, s.q); continue; }
+        if (!counted(s).some((o) => after(o, s))) open.set(k, [...(open.get(k) ?? []), s]);
+      }
+      for (const list of open.values()) {
+        const last = lastOf(list)!;
+        const was = lastOf(counted(last))?.q ?? new Decimal(0);
+        // The last of them holds the others: it alone carries the units. One that says no more than what is already held
+        // lacks no usage (a total that falls, and a value that replaces a higher one, are findings of their own).
+        if (last.q?.lessThanOrEqualTo(was)) continue;
+        for (const s of list) out.set(s, s === last && s.q !== null ? s.q.minus(was) : null);
+      }
+      return out;
+    };
+    const holds = (s: Sent) => slots.get(slotOf(s) ?? '') ?? [];
+    for (const [id, s] of grown) {
+      const before = held.get(id)!;
+      const units = replaces ? leftOut([s], holds) : new Map([[s, s.q!.minus(before.q!)]]);
+      if (units.has(s)) tally('resend_grew', s, units.get(s) ?? null, `${before.e.quantity} were counted under it (line ${before.line})`);
+    }
+    const never = [...unsettled].filter(([id]) => !held.has(id)).map(([, s]) => s);
+    for (const [s, units] of leftOut(never, holds)) tally('never_resent', s, units, s.failed ? 'failed' : 'refused');
+
+    // Usage dated in a period that arrived after the period ended.
+    // It belongs to one period, the one that ends first after its time: later ends are not asked about it again.
+    for (const [i, end] of ends.entries()) {
+      const inPeriod = delivered.filter((s) => s.ts !== null && !Number.isNaN(s.at) && s.ts < end && s.at >= end && !(i > 0 && s.ts < ends[i - 1]!));
+      const closed = inPeriod.filter((s) => s.at > end + grace);
+      // What the invoice was made from: everything there in time for it.
+      const onInvoice = (s: Sent) => holds(s).filter((o) => Number.isNaN(o.at) || o.at <= end + grace);
+      for (const [s, units] of leftOut(closed, onInvoice)) tally('after_invoice_closed', s, units, `dated ${s.e.timestamp}, ${span(s.at - end)} after the period ended`);
+      for (const s of inPeriod) {
+        if (s.at > end + grace) continue;
+        const t = tally('arrived_in_grace', s, replaces ? null : s.q, `${span(end + grace - s.at)} before the invoice closed`);
+        t.latest = Math.max(t.latest, s.at - end);
       }
     }
 
@@ -287,20 +337,29 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
 
   const delivered = all.filter((s) => !s.failed && !s.refused).length;
   const window = meter.eventTimeWindow ?? 'window';
+  /** "40 units", "40 units, and 10 given back": what was used and what was taken back are never netted. */
+  const units = (t: Tally, is?: string, are?: string) => {
+    const verb = (n: Decimal) => (is ? ` ${n.equals(1) ? is : are}` : '');
+    const used = `${fmt(t.units)} ${t.units.equals(1) ? 'unit' : 'units'}`;
+    const back = `${fmt(t.back)} ${t.back.equals(1) ? 'unit' : 'units'} given back`;
+    if (t.back.isZero()) return `${used}${verb(t.units)}`;
+    if (t.units.isZero()) return `${back}${verb(t.back)}`;
+    return `${used}, and ${back}${are ? `, ${are}` : ''}`;
+  };
   const TEXT: Record<SendCheckName, { level: SendCheckLevel; title: (t: Tally) => string; advice: string }> = {
     resend_grew: {
       level: 'problem',
-      title: (t) => `${plural(t.events, 'send')} repeated an identifier ${providerWord} already held, carrying more units than the first: ${fmt(t.units)} ${t.units.equals(1) ? 'unit was' : 'units were'} not counted`,
+      title: (t) => `${plural(t.events, 'send')} repeated an identifier ${providerWord} already held, carrying more units than the first: ${units(t, 'was', 'were')} not counted`,
       advice: 'The provider keeps the first event under an identifier and refuses the rest, whatever they carry. An application that sends a difference again after it has grown, under the same identifier, loses the growth when it takes "already exists" as delivered. Record what is being sent before sending it; on a retry send that same amount, and send the rest under a new identifier.',
     },
     never_resent: {
       level: 'problem',
-      title: (t) => `${plural(t.events, 'event')} failed or ${t.events === 1 ? 'was' : 'were'} refused and never reached ${providerWord} afterwards: ${fmt(t.units)} ${t.units.equals(1) ? 'unit' : 'units'}`,
+      title: (t) => `${plural(t.events, 'event')} failed or ${t.events === 1 ? 'was' : 'were'} refused and never reached ${providerWord} afterwards: ${units(t)}`,
       advice: 'Each was sent, got an error, and its identifier is not in the log again. Keep a failed send until it is accepted, for longer than the provider\'s worst outage, and alert on what is left over.',
     },
     after_invoice_closed: {
       level: 'problem',
-      title: (t) => `${plural(t.events, 'event')} dated in a billing period reached ${providerWord} more than ${span(grace || 60_000)} after it ended: ${fmt(t.units)} ${t.units.equals(1) ? 'unit is' : 'units are'} not on that period's invoice`,
+      title: (t) => `${plural(t.events, 'event')} dated in a billing period reached ${providerWord} more than ${span(grace || 60_000)} after it ended: ${units(t, 'is', 'are')} not on that period's invoice`,
       advice: `By ${providerWord}'s rules as Kirbege models them, a period's invoice is cut ${grace ? `${span(grace)} after` : 'when'} the period ends (set meter.lateArrivalGraceSeconds to your account's). Send usage as it happens, flush queues before the period ends, or lengthen the grace period.`,
     },
     total_fell: {
@@ -351,7 +410,7 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
   };
   const order: SendCheckLevel[] = ['problem', 'risk', 'note'];
   const findings: SendFinding[] = [...tallies.entries()]
-    .map(([check, t]) => ({ check, level: TEXT[check].level, title: TEXT[check].title(t), advice: TEXT[check].advice, events: t.events, ...(t.units.isZero() ? {} : { units: fmt(t.units) }), examples: t.examples }))
+    .map(([check, t]) => ({ check, level: TEXT[check].level, title: TEXT[check].title(t), advice: TEXT[check].advice, events: t.events, ...(t.units.isZero() ? {} : { units: fmt(t.units) }), ...(t.back.isZero() ? {} : { unitsGivenBack: fmt(t.back) }), examples: t.examples }))
     .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
 
   const notChecked: string[] = ['Whether all usage was sent: that needs your own record of what was used (kirbege assure --ledger).'];

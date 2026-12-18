@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -61,8 +62,8 @@
       <p>Create one under Connections → API tokens, ideally scoped read-only by Metronome support.</p>
 <h3 id="midnight"><code>must be a UTC midnight for Metronome usage queries</code></h3>
       <p>Metronome answers usage for whole UTC days. Use a period like <code>2026-01</code> or <code>last-month</code>, or dates without times.</p>
-<h3 id="scan-skipped"><code>kirbege scan</code>: <code>Not compared: … transforms the quantity (packages)</code></h3>
-      <p>The scan compares invoice quantities with meter totals. A price that bundles units into packages, or a meter that bills the last value instead of a sum, can't be compared that way, so it is listed and left out. Draft invoices are left out too, since their usage can still change. Use <code>kirbege assure</code> with invoices for these.</p>
+<h3 id="scan-skipped"><code>kirbege scan</code>: <code>Not compared: Meter … bills the last value in the period</code></h3>
+      <p>The scan compares invoice quantities with meter totals. A meter that bills the last value instead of a sum can't be compared that way, so it is listed and left out. Draft invoices are left out too, since their usage can still change. Use <code>kirbege assure</code> with invoices for these.</p>
 <h3 id="scan-potential"><code>kirbege scan</code>: a gap is potential, not confirmed</h3>
       <p>Stripe's meter totals can only be read by the whole minute. When an invoice line's period doesn't start and end on a whole minute, events near its edges may belong to the next or previous period, so the gap stays potential. Billed more than counted is always potential: check before crediting.</p>
 <h3 id="no-error-code"><code>no error code column (error_code or code)</code></h3>
@@ -74,6 +75,10 @@
       <p>Rename the column in your query (<code>select account_id as customer …</code>), or use one of the <a href="/guides/export-your-usage/#columns">recognised names</a>.</p>
 <h3 id="quantity"><code>quantity "…" is not a decimal number</code></h3>
       <p>Quantities must be plain numbers: <code>1200</code> or <code>0.5</code>, without thousands separators, currency or units. Export the raw column rather than a formatted one.</p>
+<h3 id="uneven-rows"><code>row 12: 5 cells where the header has 4</code></h3>
+      <p>The row does not line up with the header, so its values would be read from the wrong columns. More cells is usually a value with a comma and no quotes: write <code>"Acme, Inc"</code>. Fewer is usually an export that stopped part-way (run it again) or a line break inside a value (remove it in the query).</p>
+<h3 id="empty-export"><code>has a header and no rows</code></h3>
+      <p>The export query returned nothing. Check its dates and conditions, and that it reads the right database.</p>
 <h3 id="no-zone"><code>timestamps have no timezone, so the period they fall in is ambiguous</code></h3>
       <p>Export UTC with a zone: <code>PGTZ=UTC</code> with a <code>timestamptz</code> column in Postgres, <code>format_timestamp("%Y-%m-%dT%H:%M:%SZ", …)</code> in BigQuery. <a href="/guides/export-your-usage/#time">Timestamps</a>.</p>
 <h3 id="millis"><code>timestamps look like milliseconds</code></h3>
@@ -90,8 +95,8 @@
 <h3 id="too-old"><code>arrived too old for the provider to accept</code></h3>
       <p>Usage sent after the provider’s age limit (Stripe 35 days) is refused. Send usage as it happens, and alert on a growing backlog. What was refused can only be billed by hand now.</p>
 <h2 id="hub">The hub</h2>
-<h3 id="hub-token"><code>--upload needs KIRBEGE_HUB_TOKEN</code></h3>
-      <p>Create a token on the project’s Connect page and set <code>KIRBEGE_HUB_TOKEN</code> and <code>KIRBEGE_HUB_URL</code>.</p>
+<h3 id="hub-token"><code>--upload needs a hub token</code></h3>
+      <p>Create a token on the project’s Connect page and set <code>KIRBEGE_HUB_TOKEN</code> and <code>KIRBEGE_HUB_URL</code>. From CI you can upload without a token instead: trust the repository in the hub’s Settings → API access, give the job an ID token (GitHub Actions: <code>permissions: id-token: write</code>; GitLab CI: <code>id_tokens</code> named <code>KIRBEGE_ID_TOKEN</code>), and set <code>KIRBEGE_HUB_PROJECT</code> to the project id shown with the trust rule.</p>
 <h3 id="hub-https"><code>the hub address must use https</code></h3>
       <p>Plain http is only allowed for localhost, so tokens never cross the network unencrypted.</p>
 <h3 id="hub-refused"><code>the hub refused the request (HTTP 401)</code></h3>
@@ -111,8 +116,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

@@ -23,7 +23,9 @@
  *   outages:       by the clock: every request in [from, to) gets 503 (or `status`); not recorded.
  *   unanswered:    by the clock: every request in [from, to) is accepted and recorded, and its answer never arrives,
  *                  retries included: the application's NEXT run, believing nothing was sent, is what is tested.
- *   preset:        a named set from FAULT_PRESETS ('lost-response', 'timeout', 'rate-limited', 'flaky-network', ...).
+ *   unknownCustomers: customer IDs the provider does not know: Stripe refuses a meter event for one with 404, not
+ *                  recorded; other providers accept the event and never bill it.
+ *   preset:       a named set from FAULT_PRESETS ('lost-response', 'timeout', 'rate-limited', 'flaky-network', ...).
  *
  * A request the provider would refuse is answered with its refusal (Stripe: HTTP 400 for an identifier it already
  * holds; Metronome: 400 for a request with an out-of-range event), so your error handling runs too. See log.ts.

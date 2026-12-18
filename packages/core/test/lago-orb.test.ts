@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRecordedEvents, parseRecording, parseTestFile } from '../src/index.js';
+import { checkRecordedEvents, parseRecording, parseTestFile, submittedFromRecording } from '../src/index.js';
 
 const T = '2026-01-15T12:00:00Z';
 const ts = 1768478400; // 2026-01-15T12:00:00Z in unix seconds
@@ -67,5 +67,28 @@ describe('Orb', () => {
     const r = checkRecordedEvents(file, recorded, { period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' } });
     expect(r.customers.acct_a!.usage).toBe('75');
     expect(r.notCounted.map((n) => [n.id, n.status])).toEqual([['k4', 'late']]);
+  });
+});
+
+describe('a send is matched under the identifier your records hold', () => {
+  const plansFile = (profile: 'lago' | 'openmeter') => parseTestFile({ version: 1, meter: { eventName: 'tokens', profile }, plans });
+  const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
+  const lagoLine = (tx: string, sub: string) => JSON.stringify({ provider: 'lago', sentAt: T, body: { event: { transaction_id: tx, external_subscription_id: sub, external_customer_id: 'acct_a', code: 'tokens', timestamp: ts, properties: { tokens: '100' } } } });
+
+  it('Lago: the transaction_id alone, though Lago deduplicates it with the subscription', () => {
+    const recorded = parseRecording([lagoLine('t1', 'sub_a'), lagoLine('t2', 'sub_a')].join('\n'), 'r', { quantityProperty: 'tokens' });
+    expect(recorded.map((e) => [e.id, e.idempotencyKey, e.scope])).toEqual([['t1', 't1|sub_a', 'sub_a'], ['t2', 't2|sub_a', 'sub_a']]);
+    expect(submittedFromRecording(plansFile('lago'), recorded, period).map((e) => [e.id, e.status])).toEqual([['t1', 'counted'], ['t2', 'counted']]);
+  });
+
+  it('Lago: one transaction_id on two subscriptions keeps the pair, the only thing that tells the two sends apart', () => {
+    const recorded = parseRecording([lagoLine('t1', 'sub_a'), lagoLine('t1', 'sub_b'), lagoLine('t2', 'sub_a')].join('\n'), 'r', { quantityProperty: 'tokens' });
+    expect(submittedFromRecording(plansFile('lago'), recorded, period).map((e) => [e.id, e.status])).toEqual([['t1|sub_a', 'counted'], ['t1|sub_b', 'counted'], ['t2', 'counted']]);
+  });
+
+  it('OpenMeter: the event id alone, though OpenMeter deduplicates it with the source', () => {
+    const line = (id: string) => JSON.stringify({ provider: 'openmeter', sentAt: T, body: { specversion: '1.0', id, source: 'api', type: 'tokens', subject: 'acct_a', time: T, data: { tokens: '100' } } });
+    const recorded = parseRecording([line('o1'), line('o2')].join('\n'), 'r', { quantityProperty: 'tokens' });
+    expect(submittedFromRecording(plansFile('openmeter'), recorded, period).map((e) => e.id)).toEqual(['o1', 'o2']);
   });
 });

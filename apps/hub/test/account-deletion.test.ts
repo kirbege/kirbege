@@ -53,6 +53,7 @@ async function busyMember(email: string, role = 'member') {
   expect((await b.post(`${A.base}/discrepancies/${findingId}/assign`, { assignee: id })).res.status).toBe(303);
   await hub.db.system(async (tx) => {
     await tx.query("insert into passkeys (id, user_id, credential_id, public_key, name) values (gen_random_uuid(), $1, $2, '\\x00', 'Laptop')", [id, `cred-${id}`]);
+    await tx.query('insert into passkey_requests (org_id, user_id, passkey_id) select $2, user_id, id from passkeys where user_id = $1', [id, A.orgId]);
     await tx.query("insert into user_identities (provider, subject, user_id, email, created_at) values ('google', $2, $1, $3, now())", [id, `google-${id}`, email]);
     await tx.query("insert into auth_flows (key_hash, kind, purpose, user_id, expires_at) values ($2, 'passkey', 'register', $1, now() + interval '10 minutes')", [id, id.replace(/-/g, '').padEnd(64, '0')]);
     await tx.query("insert into login_tokens (token_hash, email, expires_at) values ($2, $1, now() + interval '15 minutes')", [email, id.replace(/-/g, '').padEnd(64, 'f')]);
@@ -149,7 +150,7 @@ describe('deleting an account', () => {
     expect(links.length).toBeGreaterThan(0);
     const failing: Db = {
       ...hub.db,
-      system: (fn) => hub.db.system((tx) => fn({ query: async (sql, params) => {
+      system: (fn) => hub.db.system((tx) => fn({ ...tx, query: async (sql, params) => {
         if (/^delete from users/.test(sql)) throw new Error('disk full');
         return tx.query(sql, params);
       } })),

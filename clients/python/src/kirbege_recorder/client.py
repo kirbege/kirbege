@@ -16,6 +16,8 @@ _FAULTS = {
     "rate_limit_requests": "rateLimitRequests",
     "delay_requests": "delayRequests",
     "outages": "outages",
+    "unanswered": "unanswered",
+    "unknown_customers": "unknownCustomers",
     "preset": "preset",
 }
 
@@ -108,7 +110,9 @@ class Session:
 
     def reset(self, **faults: Any) -> str:
         """Starts the session afresh with these faults: lose_responses=[2], fail_requests=[1], timeout_requests,
-        rate_limit_requests, delay_requests={3: 3600}, outages=[{"from": .., "to": ..}], preset="flaky-network"."""
+        rate_limit_requests, delay_requests={3: 3600}, outages=[{"from": .., "to": ..}],
+        unanswered=[{"from": .., "to": ..}] (every answer in the window is lost, retries included),
+        unknown_customers=["cus_gone"] (refused with 404, as Stripe does), preset="flaky-network"."""
         unknown = set(faults) - set(_FAULTS)
         if unknown:
             raise TypeError(f"unknown fault(s): {', '.join(sorted(unknown))}; known: {', '.join(_FAULTS)}")

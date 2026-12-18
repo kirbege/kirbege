@@ -7,8 +7,9 @@
  * left the period for the next one moved. What each scenario bills is the provider's rules as Kirbege models
  * them, applied to what the application sent: a drill result is a test result, never a measured loss.
  */
-import { Decimal } from 'decimal.js';
-import { METER_PROFILES, METER_PROFILE_NAMES, parseTimestamp, processEvents, type MeterConfig, type MeterProfile, type UsageEvent } from './meter.js';
+import { Decimal } from './decimal.js';
+import { METER_PROFILES, METER_PROFILE_NAMES, ledgerTime, parseTimestamp, processEvents, type MeterConfig, type MeterProfile, type UsageEvent } from './meter.js';
+import { mdText } from './markdown.js';
 import { parseRecording, type RecordingOptions } from './recorded.js';
 import type { LedgerRow } from './reconcile.js';
 
@@ -147,7 +148,7 @@ export function drillLedgerTotals(rows: LedgerRow[], opts: { periodStart: string
   const out = new Map<string, { period: Decimal; next: Decimal }>();
   for (const r of rows) {
     if (r.billable === false || r.timestamp === undefined) continue;
-    const t = parseTimestamp(r.timestamp);
+    const t = ledgerTime(r.timestamp);
     if (t === null || t < start || t >= end + (end - start)) continue;
     const c = out.get(r.customer) ?? { period: new Decimal(0), next: new Decimal(0) };
     let q: Decimal;
@@ -568,7 +569,13 @@ export function formatDrillParity(p: DrillParity): string {
 // ---------------------------------------------------------------------------------------------------------------
 // Markdown, for a pull request comment or a sign-off report.
 
-const cell = (t: string) => t.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+/**
+ * A drill's result can be read back from a file (the GitHub Action posts `drill.json` on a pull request under the
+ * repository's name), so every text in it is written as text: no link, no @mention, no markup, whatever the file holds.
+ */
+const md = (t: unknown) => mdText(String(t ?? ''));
+/** A scenario's own name, as code. One that is not such a name came from somewhere else, and is written as text. */
+const scenarioName = (s: string) => (/^[a-z0-9][a-z0-9-]*$/.test(s) ? `\`${s}\`` : md(s));
 const NOTICE = 'What is billed is the provider\'s rules as Kirbege models them, applied to what the application sent. A test result, not a measured loss.';
 
 /** A drill's result as Markdown: one table row a scenario. Totals only, as the text form prints them. */
@@ -584,18 +591,18 @@ export function formatDrillMarkdown(r: DrillResult, opts: { title?: string; runU
     : differs === 0 && notRun === 0 ? `all ${compared} scenarios billed the same as the baseline`
     : `${differs} of ${compared} ${differs === 1 ? 'scenario differs' : 'scenarios differ'} from the baseline${notRun ? `, ${notRun} not run` : ''}`;
   const out: string[] = [];
-  out.push(`### ${ok ? '✅' : '❌'} ${opts.title ?? 'Usage reporting drill'}: ${head}`);
+  out.push(`### ${ok ? '✅' : '❌'} ${md(opts.title ?? 'Usage reporting drill')}: ${head}`);
   out.push('');
-  out.push(`Billing period under test: ${r.periodStart} to ${r.periodEnd}. Each scenario must bill the same customers the same units in the same period as the run where nothing failed.`);
+  out.push(`Billing period under test: ${md(r.periodStart)} to ${md(r.periodEnd)}. Each scenario must bill the same customers the same units in the same period as the run where nothing failed.`);
   if (r.ledger) out.push('', ledgerDiffers ? `**With nothing failing, the baseline does not match the application's own record of usage:** ${describeDifferences(r.ledger.differences)}, for ${n(r.ledger.differences)}.` : 'With nothing failing, the baseline matches the application\'s own record of usage.');
   out.push('', '| | Scenario | Result | What the send log shows |', '|---|---|---|---|');
   for (const run of r.runs) {
     const mark = run.status === 'differs' ? '❌' : run.status === 'not_run' ? '❔' : '✅';
-    const result = run.status === 'baseline' ? `Baseline: ${run.requests ?? 0} requests`
+    const result = run.status === 'baseline' ? `Baseline: ${md(run.requests ?? 0)} requests`
       : run.status === 'same' ? 'Same as the baseline'
-      : run.status === 'differs' ? `**${describeDifferences(run.differences ?? [])}**, for ${n(run.differences ?? [])}. To pass: ${run.passes}`
-      : `Not run: ${run.note ?? 'no result'}`;
-    out.push(`| ${mark} | ${cell(run.title)}<br>\`${run.scenario}\` | ${cell(result)} | ${cell((run.problems ?? []).map((p) => p.title).join('<br>')) || '—'} |`);
+      : run.status === 'differs' ? `**${describeDifferences(run.differences ?? [])}**, for ${n(run.differences ?? [])}. To pass: ${md(run.passes)}`
+      : `Not run: ${md(run.note ?? 'no result')}`;
+    out.push(`| ${mark} | ${md(run.title)}<br>${scenarioName(run.scenario)} | ${result} | ${(run.problems ?? []).map((p) => md(p.title)).join('<br>') || '—'} |`);
   }
   out.push('', `<sub>${NOTICE}${opts.runUrl ? ` [Workflow run](${opts.runUrl}).` : ''}</sub>`);
   return `${out.join('\n')}\n`;
@@ -606,20 +613,21 @@ export function formatDrillParityMarkdown(p: DrillParity): string {
   const n = (ds: DrillDifference[]) => { const c = new Set(ds.map((d) => d.customer)).size; return `${c} ${c === 1 ? 'customer' : 'customers'}`; };
   const pass = drillParityPasses(p);
   const count = (v: DrillParityVerdict) => p.rows.filter((r) => r.verdict === v).length;
-  const label: Record<DrillParityVerdict, string> = { match: 'Same', improvement: `Better on ${p.toLabel}`, regression: 'New with the switch', differs: 'Billed differently', not_compared: 'Not compared' };
+  const [from, to] = [md(p.fromLabel), md(p.toLabel)];
+  const label: Record<DrillParityVerdict, string> = { match: 'Same', improvement: `Better on ${to}`, regression: 'New with the switch', differs: 'Billed differently', not_compared: 'Not compared' };
   const out: string[] = [];
   out.push('## Reporting under failure', '');
-  out.push(`**${pass ? 'PASS' : 'FAIL'}**: ${p.rows.length - count('regression') - count('differs') - count('not_compared')} of ${p.rows.length} scenarios bill the same${count('improvement') ? ' or better' : ''} on ${p.toLabel}${count('regression') ? `; ${count('regression')} new with the switch` : ''}${count('differs') ? `; ${count('differs')} billed differently` : ''}${count('not_compared') ? `; ${count('not_compared')} not compared` : ''}.`);
-  out.push('', `The usage reporting written for ${p.toLabel} and the one in use for ${p.fromLabel} were each run through the same failures around the end of the billing period ${p.periodStart} to ${p.periodEnd}, against a stand-in for the provider (\`kirbege drill\`). For the same usage and the same failure, both must bill each customer the same units in the same period.`);
+  out.push(`**${pass ? 'PASS' : 'FAIL'}**: ${p.rows.length - count('regression') - count('differs') - count('not_compared')} of ${p.rows.length} scenarios bill the same${count('improvement') ? ' or better' : ''} on ${to}${count('regression') ? `; ${count('regression')} new with the switch` : ''}${count('differs') ? `; ${count('differs')} billed differently` : ''}${count('not_compared') ? `; ${count('not_compared')} not compared` : ''}.`);
+  out.push('', `The usage reporting written for ${to} and the one in use for ${from} were each run through the same failures around the end of the billing period ${md(p.periodStart)} to ${md(p.periodEnd)}, against a stand-in for the provider (\`kirbege drill\`). For the same usage and the same failure, both must bill each customer the same units in the same period.`);
   out.push('', '| | Scenario | Result | Difference |', '|---|---|---|---|');
   for (const r of p.rows) {
     const mark = r.verdict === 'match' || r.verdict === 'improvement' ? '✅' : r.verdict === 'not_compared' ? '❔' : '❌';
     const diff = r.verdict === 'not_compared' ? r.note ?? ''
       : r.differences.length ? `${p.toLabel} has ${describeDifferences(r.differences, `what ${p.fromLabel} billed`)}, for ${n(r.differences)}`
       : r.from === 'differs' && r.scenario !== 'baseline' ? 'None; both differ from their own baseline' : 'None';
-    out.push(`| ${mark} | ${cell(r.title)}<br>\`${r.scenario}\` | ${label[r.verdict]} | ${cell(diff)} |`);
+    out.push(`| ${mark} | ${md(r.title)}<br>${scenarioName(r.scenario)} | ${label[r.verdict]} | ${md(diff)} |`);
   }
-  for (const [side, ids] of [[p.fromLabel, p.unmapped.from], [p.toLabel, p.unmapped.to]] as const) {
+  for (const [side, ids] of [[from, p.unmapped.from], [to, p.unmapped.to]] as const) {
     if (ids.length) out.push('', `${ids.length} ${ids.length === 1 ? 'customer' : 'customers'} billed by ${side} ${ids.length === 1 ? 'is' : 'are'} not in the map and compared by provider ID.`);
   }
   out.push('', `<sub>${NOTICE.replace('the provider\'s rules', 'each provider\'s rules').replace('what the application sent', 'what each application sent')} It does not replace the comparison of invoices above.</sub>`);

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Estimate what AI usage cost · Kirbege</title>
+  <meta name="description" content="Estimate what your AI usage cost at the model provider, from your own token counts and price book, by customer and model. An estimate, not a bill.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Usage costs</span></nav>
+      <h1>Estimate what AI usage cost</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
+
+      <p class="lede"><code>kirbege costs</code> estimates what the AI usage in your export cost at the model provider: the token counts you recorded, priced with a price book you keep. It breaks the cost down by customer, model, provider, feature or any mix, and can fail a scheduled job when a budget is passed. It reads files only: your export, your price book and, if you give them, the provider’s own reports. No provider is contacted and no key is needed.</p>
+      <!-- on-this-page -->
+
+      <h2 id="estimate">What the figure is, and is not</h2>
+      <p>It is an <b>estimate</b>: your records times your prices. It is not what the provider charged you. Discounts, credits, commitments, taxes and any usage your records do not hold are outside it, and every output says so.</p>
+      <p>It is also not a finding. Nothing here is under- or over-billing, and no cost figure enters an <code>assure</code> report or its revenue at risk. To check the estimate, set it <a href="#reported">beside the provider’s own report</a>, and compare the total with the provider’s invoice.</p>
+
+      <h2 id="try">Try it on the example</h2>
+      <p>The repository has a month of made-up usage across OpenAI, Anthropic and Gemini, with a price book whose figures are made up too (<a href="https://github.com/Kirbege/kirbege/tree/main/examples/token-costs">examples/token-costs</a>):</p>
+<pre class="code"><span class="c">$ cd examples/token-costs
+$ npx kirbege costs</span>
+Estimated provider cost, 2026-11-01 to 2026-12-01 (UTC, end not included)
+
+usage.csv priced with prices.yml. Estimated from your records: not what the provider charged.
+
+Total: 46.16 USD estimated, for 7 requests. Incomplete: some usage is not priced (below).
+Of which with no customer: 2.25 USD (1 request).
+
+By customer, provider, model:
+  bolt · anthropic · claude-sonnet-4-5                24.00 USD  1 request: input 3,000,000, output 1,000,000
+  acme · anthropic · claude-sonnet-4-5                19.05 USD  2 requests: input 3,000,000, cache_read 1,000,000, cache_write 200,000, output 500,000
+  (no customer) · anthropic · claude-sonnet-4-5        2.25 USD  1 request: input 500,000, output 50,000
+  bolt · openai · gpt-4o-mini                          0.50 USD  1 request: input 500,000, output 500,000
+  acme · openai · gpt-4o-mini                          0.36 USD  1 request: input 600,000, cache_read 400,000, output 250,000
+  bolt · gemini · gemini-2.5-pro                     not priced  1 request; not priced: input 100,000, output 20,000
+
+Not priced (left out of the total):
+  gemini gemini-2.5-pro: 100,000 input in 1 request: prices.yml has no price for this model
+  gemini gemini-2.5-pro: 20,000 output in 1 request: prices.yml has no price for this model
+
+Budgets:
+  Budget for the period: 46.16 USD of 40 USD (115.4%): over the limit
+  Budget for customer bolt: 24.50 USD of 25 USD (98.0%): within the limit
+…</pre>
+      <p>Usage with no price is listed and left out of the total, never costed at zero or at another model’s price, and the total is marked incomplete. A row with no customer is kept and totalled apart: usage nobody is billed for still cost something. The run exits 1 here because a budget is passed.</p>
+
+      <h2 id="config">The costs: section</h2>
+      <p>In <code>kirbege.yml</code>, beside the sections <code>assure</code> uses. <code>costs</code> reads only this one.</p>
+<pre class="code"><span class="k">costs:</span>
+  <span class="k">ledger:</span> usage.csv          <span class="c"># CSV, TSV or JSON Lines. Default: assure.ledger</span>
+  <span class="k">period:</span> 2026-11            <span class="c"># as for assure. Default: assure.period</span>
+  <span class="k">prices:</span> prices.yml         <span class="c"># your price book</span>
+  <span class="k">columns:</span>
+    <span class="k">id:</span> request_id
+    <span class="k">timestamp:</span> startTime
+    <span class="k">provider:</span> provider       <span class="c"># or, when every row is one provider, provider: openai one level up</span>
+    <span class="k">model:</span> model
+    <span class="k">customer:</span> end_user
+    <span class="k">feature:</span> metadata.feature
+  <span class="k">tokens:</span>                    <span class="c"># the raw counts, as your export has them</span>
+    <span class="k">input:</span> prompt_tokens
+    <span class="k">cacheRead:</span> cached_tokens
+    <span class="k">cacheWrite:</span> cache_write_tokens
+    <span class="k">output:</span> completion_tokens
+  <span class="k">budgets:</span>
+    - { limit: "500" }
+    - { limit: "50", customer: acme }</pre>
+      <div class="table-scroll"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody>
+        <tr><td><code>columns</code></td><td>Where each field is read from: <code>id</code>, <code>timestamp</code>, <code>provider</code>, <code>model</code>, <code>customer</code>, <code>project</code>, <code>feature</code>, <code>environment</code>. Each is an expression as in <a href="/guides/config-reference/#ledgercolumns"><code>ledgerColumns</code></a>: a column, a field inside a JSON column, a text in quotes.</td></tr>
+        <tr><td><code>provider</code></td><td>The provider of every row, in place of <code>columns.provider</code>.</td></tr>
+        <tr><td><code>tokens</code></td><td>The raw counts: <code>input</code>, <code>cacheRead</code>, <code>cacheWrite</code>, <code>output</code>, <code>reasoning</code>.</td></tr>
+        <tr><td><code>quantities</code></td><td>Anything else the provider prices, under the name your price book gives it: <code>web_search_requests: searches</code>.</td></tr>
+        <tr><td><code>attributes</code></td><td>What a price may depend on besides the model: <code>service_tier: tier</code>.</td></tr>
+        <tr><td><code>conventions</code></td><td>How a provider’s raw counts overlap, for a provider Kirbege has no rule for, or to override one.</td></tr>
+        <tr><td><code>groupBy</code></td><td>How the cost is broken down. Default <code>[customer, provider, model]</code>; also <code>--group-by feature,model</code>.</td></tr>
+        <tr><td><code>budgets</code></td><td>Limits on the period’s estimated cost, in the price book’s currency: see <a href="#budgets">Budgets</a>.</td></tr>
+        <tr><td><code>reported</code></td><td>The provider’s own usage and cost reports, as files you saved: see <a href="#reported">below</a>.</td></tr>
+        <tr><td><code>failOn</code></td><td><code>budget</code> (default), <code>unpriced</code> or <code>never</code>.</td></tr>
+        <tr><td><code>output</code>, <code>markdown</code></td><td>Also write the report as JSON or Markdown, as <code>-o</code> and <code>--markdown</code>.</td></tr>
+      </tbody></table></div>
+      <p>A row that cannot be read (a time with no zone, a count that is not a number, a mapped column the file does not have) stops the run and names the row. So does an export with a header and no rows: an export that returned nothing would otherwise cost nothing and keep every budget.</p>
+
+      <h2 id="tokens">Which tokens are which</h2>
+      <p>Providers do not agree on what each count holds. Kirbege turns the raw counts into four classes that never overlap, <code>input</code>, <code>cache_read</code>, <code>cache_write</code> and <code>output</code> (reasoning included), and prices those. How a provider’s counts become the classes is its convention, taken from the providers’ documentation (read 2026-12-14; not checked against a live account):</p>
+      <div class="table-scroll"><table><thead><tr><th>Provider</th><th>Cached tokens</th><th>Reasoning tokens</th></tr></thead><tbody>
+        <tr><td><code>openai</code></td><td>Inside the input count: taken out of it</td><td>Inside the output count</td></tr>
+        <tr><td><code>gemini</code></td><td>Inside the input count: taken out of it</td><td>Beside the output count: added to it</td></tr>
+        <tr><td><code>anthropic</code></td><td>Beside the input count</td><td>Inside the output count</td></tr>
+        <tr><td><code>bedrock</code></td><td>Beside the input count</td><td>Not stated: set it</td></tr>
+      </tbody></table></div>
+      <p>So <code>prompt_tokens: 1000</code> with <code>cached_tokens: 400</code> is 600 input and 400 cache-read on OpenAI, and 1,000 input and 400 cache-read on Anthropic. Nothing is guessed: for a provider not in the table, or a count it does not cover, the run stops and asks for the setting under <code>conventions</code>.</p>
+      <p>An export from a gateway that rewrites every provider’s counts into OpenAI’s shape changes what the columns mean, and nothing in the file can show it. Check one cached request by hand against the provider’s console, and set <code>conventions</code> to match.</p>
+
+      <h2 id="prices">The price book</h2>
+      <p>Kirbege ships no prices. A provider’s list price changes often and differs by region, tier and contract; the book is your own file, with the dates each price holds from:</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">currency:</span> usd
+<span class="k">prices:</span>
+  - <span class="k">provider:</span> anthropic
+    <span class="k">model:</span> claude-sonnet-4-5
+    <span class="k">from:</span> 2026-01-01                  <span class="c"># midnight UTC, or a time with a zone</span>
+    <span class="k">source:</span> contract schedule B, read 2026-12-14
+    <span class="k">rates:</span> { input: "3", cache_read: "0.30", cache_write: "3.75", output: "15" }   <span class="c"># per 1,000,000</span>
+
+  - <span class="k">provider:</span> anthropic               <span class="c"># a price change: in force from this date on</span>
+    <span class="k">model:</span> claude-sonnet-4-5
+    <span class="k">from:</span> 2026-11-16
+    <span class="k">rates:</span> { input: "4", cache_read: "0.40", cache_write: "5", output: "20" }</pre>
+      <p>An entry prices an event when the provider and the model match (<code>model</code> is the exact name, or a prefix ending in <code>*</code>), every attribute under <code>when</code> matches, and the event’s time is in force: <code>from</code> is included, <code>until</code> is not. Of what is left, the most specific wins. Two entries that tie are never chosen between. Rates are per 1,000,000 units unless an entry sets <code>per</code>; write them in quotes to keep them exact. Each entry gets a version ID made from its terms, and the report lists the versions behind every figure.</p>
+
+      <h2 id="reported">Beside the provider’s own report</h2>
+      <p>The provider keeps its own count and its own cost figure. Save the answers of its usage and cost endpoints as files, and <code>costs</code> sets them beside your records and the estimate, model by model:</p>
+<pre class="code"><span class="k">costs:</span>
+  <span class="k">reported:</span>
+    <span class="k">usage:</span> [reported/anthropic-usage.json, reported/openai-usage.json]
+    <span class="k">cost:</span> [reported/anthropic-cost.json, reported/openai-costs.json]
+    <span class="k">modelAliases:</span> { claude-sonnet-4-5: claude-sonnet-4-5-20250929 }   <span class="c"># your name for a model: the provider's</span>
+    <span class="k">tolerancePercent:</span> 1                                                 <span class="c"># differences up to this are a match</span></pre>
+      <p>Or <code>--reported-usage</code> and <code>--reported-cost</code> on the command line. It reads OpenAI’s and Anthropic’s reports. On the example, Anthropic reports 400,000 more input tokens than the records hold. That can be requests your records never saw, and usage nobody recorded is usage nobody billed.</p>
+      <p>Every difference is something to look into, never a confirmed amount, and it never fails the run. The provider’s report covers the whole organization, so it can hold usage your application was never meant to record. It is the provider’s report, not its invoice. Kirbege does not fetch these reports: you run the request with your own administrator key and save the answer, and the key never reaches Kirbege. The file shapes are written from each provider’s API reference and have not been checked against a real account’s export yet.</p>
+
+      <h2 id="budgets">Budgets and exit codes</h2>
+      <p>A budget is a limit on the period’s estimated cost, for everything or for what it names: any of <code>customer</code>, <code>provider</code>, <code>model</code>, <code>project</code>, <code>feature</code> and <code>environment</code>. It is passed when the estimate is more than the limit. Usage that is not priced, or came without its counts, is not counted against a budget, so one that reads as within its limit may not be while the report is incomplete.</p>
+      <div class="table-scroll"><table><thead><tr><th><code>--fail-on</code></th><th>Exit 1 when</th></tr></thead><tbody>
+        <tr><td><code>budget</code> (default)</td><td>A budget is passed. With no budgets, never</td></tr>
+        <tr><td><code>unpriced</code></td><td>A budget is passed, or some usage has no price or came without its counts</td></tr>
+        <tr><td><code>never</code></td><td>Never</td></tr>
+      </tbody></table></div>
+      <p>Exit 2 is a problem with the config, the price book or the export. A daily job:</p>
+<pre class="code"><span class="c">$ npx kirbege costs --period this-month --fail-on unpriced -o costs.json --markdown costs.md</span></pre>
+      <p><code>-o costs.json</code> writes the report as data, with every cost as an exact decimal string and a rounded figure beside it. It is a report of its own kind, not a part of the <code>assure</code> report, and the hub does not take it.</p>
+
+      <h2 id="limits">What it does not do</h2>
+      <ul>
+        <li>It does not fetch anything from a provider. The provider’s report is read from files you save.</li>
+        <li>It compares with the provider over the whole period, model by model: not day by day, and not by customer.</li>
+        <li>It does not compute margin. Cost and what you charged are two reports today.</li>
+        <li>It does not convert currencies, forecast, or keep history between runs.</li>
+        <li>It is never in the request path. It reads records after the fact.</li>
+      </ul>
+      <p>To check what customers were billed for their tokens, that is <a href="/guides/ai-token-billing/">Reconcile AI token billing</a>. The full reference is <a href="https://github.com/Kirbege/kirbege/blob/main/docs/costs.md">docs/costs.md</a>.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/ai-token-billing/">Next: Reconcile AI token billing →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

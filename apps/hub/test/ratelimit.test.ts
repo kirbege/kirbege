@@ -86,6 +86,10 @@ describe('the sliding-window counter', () => {
     expect(classifyRequest('POST', '/confirm/email')).toEqual({ limit: 'account', by: 'user' });
     expect(classifyRequest('POST', '/o/x/p/y/discrepancies/z/comments')).toEqual({ limit: 'write', by: 'user' });
     expect(classifyRequest('GET', '/o/x/p/y/discrepancies')).toBeNull();
+    // The router answers a HEAD by running the GET route and dropping the body: it costs the same and counts the same.
+    for (const [path, query] of [['/o/x/p/y/discrepancies.csv'], ['/o/x/settings/export'], ['/o/x/audit.csv'], ['/o/x/p/y/evidence/z/pack.md'], ['/o/x/audit', '?full=1'], ['/o/x/p/y/discrepancies'], ['/o/x/audit']] as [string, string?][]) {
+      expect(classifyRequest('HEAD', path, query), path).toEqual(classifyRequest('GET', path, query));
+    }
     expect(classifyRequest('POST', '/api/v1/reports')).toBeNull();
   });
 });
@@ -170,6 +174,17 @@ describe('limits for signed-in people', () => {
     expect(text).toContain('Too many requests');
     // Pages that are not exports are not affected.
     expect((await first.get(`${a.base}/discrepancies`)).res.status).toBe(200);
+    await hub.db.close();
+  }, 120_000);
+
+  it('a HEAD for an export is counted with the GETs: asking without the body is no way around the limit', async () => {
+    const hub = await startHub({ rateLimits: tight({ EXPORT: { max: 3, windowMs: 600_000 } }) });
+    const b = await new hub.Browser().signIn('head@limits.test');
+    const a = await b.setUp('Heads');
+    const ask = async (method: string, path: string) => (await hub.app.request(`http://hub.test${path}`, { method, headers: { Cookie: b.cookie } })).status;
+    expect([await ask('HEAD', `${a.base}/discrepancies.csv`), await ask('HEAD', `/o/${a.orgId}/audit.csv`), await ask('GET', `${a.base}/discrepancies.csv`)]).toEqual([200, 200, 200]);
+    expect([await ask('HEAD', `${a.base}/discrepancies.csv`), await ask('HEAD', `/o/${a.orgId}/audit?full=1`), await ask('GET', `${a.base}/discrepancies.csv`)]).toEqual([429, 429, 429]);
+    expect(await ask('HEAD', `${a.base}/discrepancies`)).toBe(200);
     await hub.db.close();
   }, 120_000);
 

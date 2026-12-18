@@ -1,0 +1,27 @@
+# Your price book: what each model provider charges you, per 1,000,000 tokens, and from when.
+#
+# THE FIGURES BELOW ARE MADE UP FOR THIS EXAMPLE. They are not any provider's prices. Kirbege ships no prices:
+# write in the ones on your own contract or the provider's price page, with the date you read them under `source`.
+version: 1
+currency: usd
+prices:
+  - provider: openai
+    model: gpt-4o-mini
+    from: 2026-01-01
+    source: example figures, not a real price list
+    rates: { input: "0.20", cache_read: "0.10", output: "0.80" }
+
+  - provider: anthropic
+    model: claude-sonnet-4-5
+    from: 2026-01-01
+    source: example figures, not a real price list
+    rates: { input: "3", cache_read: "0.30", cache_write: "3.75", output: "15" }
+
+  # A price change in the middle of the month: usage from 16 November on is priced with this entry.
+  - provider: anthropic
+    model: claude-sonnet-4-5
+    from: 2026-11-16
+    source: example figures, not a real price list
+    rates: { input: "4", cache_read: "0.40", cache_write: "5", output: "20" }
+
+  # gemini-2.5-pro is in the usage and has no price here. The run lists it as not priced.

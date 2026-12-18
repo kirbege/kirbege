@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/" aria-current="true">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -97,7 +98,9 @@
           <tr><td>Polar</td><td>422 for the whole request: a timestamp over 5 seconds ahead or without a time zone.</td><td>Polar's source; not run</td></tr>
         </tbody>
       </table></div>
-      <p>The recorder is a model of the provider, not the provider. A passing test says your code sends what the model bills as you expect. It does not say that the real provider answers the same, and these are not simulated at all: Stripe's 404 for an unknown customer and its 400 for a payload without the customer key (the recorder does not know your customers), Stripe's v2 meter event stream (answered 404), authentication, and rate limits other than the ones you inject. Error messages other than Stripe's “An event already exists with identifier …” and “must be at most 100 characters” are Kirbege's wording: match on the status and <code>error.type</code>. <code>kirbege providers stripe</code> prints the list, and <code>kirbege stripe probe</code> compares the Stripe rules with your own test-mode account.</p>
+      <p>The recorder is a model of the provider, not the provider. A passing test says your code sends what the model bills as you expect. It does not say that the real provider answers the same, and these are not simulated at all: Stripe's 400 for a payload without the customer key, Stripe's later notice of a v2 event it rejected, authentication, and rate limits other than the ones you inject. The recorder does not know your customers: to test Stripe's 404 for an unknown one, name it in the body of <code>reset</code>, <code>{"unknownCustomers": ["cus_gone"]}</code>. Error messages other than Stripe's “An event already exists with identifier …” and “must be at most 100 characters” are Kirbege's wording: match on the status and <code>error.type</code>. <code>kirbege providers stripe</code> prints the list, and <code>kirbege stripe probe</code> compares the Stripe rules with your own test-mode account.</p>
+
+      <p><strong>Stripe's v2 meter events</strong> are recorded too: <code>/v2/billing/meter_event_session</code> hands out a token, and <code>/v2/billing/meter_event_stream</code> and <code>/v2/billing/meter_events</code> are recorded, one line a request. Point both of the SDK's hosts at the recorder, since the stream goes to <code>meter-events.stripe.com</code>. Stripe answers a v2 request before it has checked the events, so the recorder accepts every readable one and the bill judges them afterwards: read rejections from <code>/__kirbege/bill</code>, not from the reply. A v2 event for a customer named in <code>unknownCustomers</code> is accepted, and the recorder's bill still counts it, where Stripe would not.</p>
 
       <h3 id="recorder-retries">Retries and Idempotency-Key</h3>
       <p>A lost response is recorded and then the connection drops, which is the case that double-bills. What the retry gets depends on how it is sent. An official Stripe SDK retries with the same <code>Idempotency-Key</code> header: the recorder answers the same key and body with the first answer again and ingests nothing twice (from Stripe's documentation of idempotent requests; not measured for meter events). Your own retry without that header reaches the meter again: with the same <code>identifier</code> Stripe answers 400, “An event already exists”. The usage was counted the first time, so treat that 400 after an unanswered attempt as delivered. Without an identifier the event is counted twice.</p>
@@ -214,7 +217,7 @@ kirbege run -b billing-baseline.json -t 5 <span class="c"># allow up to 5% chang
       <p>Signed events can trigger real side effects, so only local and private addresses are accepted unless you pass <code>--test-environment</code>. A reference handler that passes every check is in <a href="https://github.com/Kirbege/kirbege/tree/main/examples/webhook-handler"><code>examples/webhook-handler</code></a>.</p>
 
       <h2 id="github-action">GitHub Action</h2>
-      <p><strong>Coming at launch:</strong> the action is published with the first npm release of the CLI, and the example below works from then on. The daily revenue check needs no action: a scheduled workflow runs <code>npx kirbege assure</code> (see <a href="/guides/run-it-every-day/">Run it every day</a>).</p>
+      <p>The action is published as <a href="https://github.com/Kirbege/action"><code>Kirbege/action</code></a> and holds everything it runs, so the job installs nothing. The daily revenue check needs no action: a scheduled workflow runs <code>npx kirbege assure</code> (see <a href="/guides/run-it-every-day/">Run it every day</a>).</p>
 <pre class="code"><span class="k">permissions:</span>
   <span class="k">contents:</span> read
   <span class="k">pull-requests:</span> write   <span class="c"># only for the PR comment</span>
@@ -233,9 +236,10 @@ kirbege run -b billing-baseline.json -t 5 <span class="c"># allow up to 5% chang
         <div><dt><code>tolerance</code> <small>Default: <code>0</code></small></dt><dd>Allowed percent change.</dd></div>
         <div><dt><code>comment</code> <small>Default: <code>true</code></small></dt><dd>One PR comment, created only when something failed or changed, then kept up to date.</dd></div>
         <div><dt><code>junit-path</code> <small>Default: <code>kirbege-results.xml</code></small></dt><dd>JUnit report location; empty to skip.</dd></div>
+        <div><dt><code>drill-result</code> <small>Default: none</small></dt><dd>The folder an earlier step wrote with <code>kirbege drill --out</code>. Its scorecard goes in the job summary and a comment of its own; a scenario that bills differently fails the check, unless <code>drill-fail-on</code> is <code>never</code>.</dd></div>
         <div><dt><code>working-directory</code> <small>Default: <code>.</code></small></dt><dd>Base directory for the paths.</dd></div>
       </dl>
-      <p>Outputs: <code>passed</code>, <code>failed</code>, <code>errored</code>, <code>regressions</code>, <code>invoices-changed</code>, <code>largest-change</code>, <code>junit-path</code>.</p>
+      <p>Outputs: <code>passed</code>, <code>failed</code>, <code>errored</code>, <code>regressions</code>, <code>invoices-changed</code>, <code>largest-change</code>, <code>junit-path</code>; with <code>drill-result</code>, also <code>drill-differing</code> and <code>drill-not-run</code>.</p>
       <p>On pull requests from forks the token is read-only; the action warns and the check still reflects only your billing tests. For GitLab CI, see <a href="/guides/test-your-integration/#ci">Test your integration</a>.</p>
       <!-- docs-pager -->
     </main>
@@ -255,8 +259,9 @@ kirbege run -b billing-baseline.json -t 5 <span class="c"># allow up to 5% chang
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

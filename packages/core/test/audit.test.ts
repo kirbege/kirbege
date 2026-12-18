@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { auditInputFromData, buildAudit, formatAuditMarkdown, reconcileRevenue, sha256Text, type AssuranceInput } from '../src/index.js';
+import { auditInputFromData, buildAudit, formatAuditMarkdown, sha256Text, type AssuranceInput } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const input: AssuranceInput = {

@@ -3,10 +3,8 @@
  * when the provider's own data proves it. Given usage records alone, nothing is ever confirmed.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  buildCorrections, correctionsSummary, csvPreamble, DIAGNOSTIC_NOTICE, DIAGNOSTIC_NOTICE_SHORT, formatAssuranceMarkdown, parseLedger, reconcileRevenue,
-  type AssuranceReport, type Discrepancy,
-} from '../src/index.js';
+import { buildCorrections, correctionsSummary, csvPreamble, DIAGNOSTIC_NOTICE, DIAGNOSTIC_NOTICE_SHORT, formatAssuranceMarkdown, parseLedger, type AssuranceReport, type Discrepancy } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const plan = { name: 'std', model: { currency: 'usd', includedUnits: 10, usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
@@ -40,6 +38,16 @@ describe('the diagnostic notice', () => {
     const p = csvPreamble({ generatedAt: '2026-02-02T00:00:00.000Z', scope: ['Project A', 'evil\n=HYPERLINK("x")'] });
     expect(p.trimEnd().split('\n').every((l) => l.startsWith('# '))).toBe(true);
     expect(p).toContain(DIAGNOSTIC_NOTICE_SHORT);
+  });
+
+  it('a name with a separator in it starts no formula in a spreadsheet cell of its own', () => {
+    for (const name of ['A,=HYPERLINK("http://x","y")', 'A, =1+1', 'A;+1+1', 'A\t-1+1', 'A," @SUM(1)', 'A|=1', 'A,,=1']) {
+      const line = csvPreamble({ generatedAt: 'now', scope: [`Organization x, project ${name} (slug)`] }).split('\n')[1]!;
+      for (const cell of line.split(/[,;|\t]/)) expect(cell, name).not.toMatch(/^["\s]*[=+\-@]/);
+      expect(line.startsWith('# '), name).toBe(true);
+    }
+    // An ordinary name is left as it is.
+    expect(csvPreamble({ generatedAt: 'now', scope: ['Organization x, project A, B & Co - EU (a-b)'] })).toContain('\n# Organization x, project A, B & Co - EU (a-b)\n');
   });
 });
 

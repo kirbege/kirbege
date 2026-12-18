@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { alertAnomalies, alertNewConfirmed } from '../src/alerts.js';
+import { alertAnomalies, alertNewConfirmed, alertReopened } from '../src/alerts.js';
 import { compareSubmitted } from '../src/anomalies.js';
 import { silentLogger } from '../src/log.js';
 import { Notifier, passesRule, type FetchImpl } from '../src/notify.js';
@@ -56,6 +56,15 @@ describe('alert rules', () => {
     await alertNewConfirmed(notifier, ctx, result([{ impactMinor: 60_000 }]));
     expect(slack.map((s) => s.url).sort()).toEqual([HOOK('1'), HOOK('2')]);
     expect(hub.mailer.sent.filter((m) => m.to === 'cfo@rules.test')).toHaveLength(1);
+
+    // A fix that did not take, on a finding that is potential: not for a channel that asked for confirmed ones only.
+    const reopened = (confidence: string) => ({ duplicate: false, newConfirmed: [], reopened: [{ id: 'disc_1', customer: 'cus_1', reason: 'r', impactMinor: 60_000, confidence }] }) as unknown as IngestResult;
+    slack = [];
+    await alertReopened(notifier, ctx, reopened('potential'));
+    expect(slack.map((s) => s.url)).toEqual([HOOK('2')]);
+    slack = [];
+    await alertReopened(notifier, ctx, reopened('confirmed'));
+    expect(slack.map((s) => s.url).sort()).toEqual([HOOK('1'), HOOK('2')]);
 
     // Operational alerts ignore money rules.
     slack = []; hub.mailer.sent.length = 0;

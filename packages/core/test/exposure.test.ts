@@ -121,5 +121,25 @@ describe('recovered money and its document', () => {
     expect(e.recoveredMinor).toBe(1200); // 1000 with its document + 200 corrected before the close
     expect(e.refundedMinor).toBe(0);
     expect(e.unevidencedMinor).toBe(800);
+    // A credit does not settle usage nobody billed, nor does billing more settle over-billing.
+    const wrong = exposureOf([
+      { ...base, id: 'a', amountMinor: 1000, resolution: 'credited', recoveredMinor: 1000, recoveredRef: 'cn_1' },
+      { ...base, id: 'b', amountMinor: -300, resolution: 'invoiced', recoveredMinor: 300, recoveredRef: 'ii_1' },
+    ], { currency: 'usd', now: new Date('2026-02-10T00:00:00Z') });
+    expect([wrong.recoveredMinor, wrong.refundedMinor, wrong.outcomes.billedAfter.minor, wrong.outcomes.credited.minor]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('a credit on a finding with no amount, or an amount of nothing, counts with its document: it is not known to be usage that was not billed', async () => {
+    // Before: counted nowhere, neither as credited nor as recovered (2026-12-16 code review).
+    const { exposureOf } = await import('../src/index.js');
+    const base = { customer: 'c', period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, category: 'duplicate_usage', confidence: 'confirmed' as const, currency: 'usd', status: 'resolved', resolution: 'credited' };
+    const e = exposureOf([
+      { ...base, id: 'a', amountMinor: null, recoveredMinor: 5000, recoveredRef: 'cn_1' },
+      { ...base, id: 'b', amountMinor: 0, recoveredMinor: 700, recoveredRef: 'cn_2' },
+      { ...base, id: 'c', amountMinor: null, recoveredMinor: 300 },
+      { ...base, id: 'd', amountMinor: null, resolution: 'invoiced', recoveredMinor: 900, recoveredRef: 'ii_1' },
+    ], { currency: 'usd', now: new Date('2026-02-10T00:00:00Z') });
+    expect([e.refundedMinor, e.recoveredMinor, e.unevidencedMinor]).toEqual([5700, 900, 300]);
+    expect([e.outcomes.credited, e.outcomes.billedAfter]).toEqual([{ minor: 5700, count: 3 }, { minor: 900, count: 1 }]);
   });
 });

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applyMeterRejections, causeInfo, meterRejectionNotes, parseLedger, parseRecording, parseStripeMeterErrors, parseTestFile, reconcileRevenue, submittedFromRecording,
-  type RecordedEvent,
-} from '../src/index.js';
+import { applyMeterRejections, causeInfo, meterRejectionNotes, parseLedger, parseRecording, parseStripeMeterErrors, parseTestFile, submittedFromRecording, type RecordedEvent } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 // The shape of a fetched v1.billing.meter.error_report_triggered event, from Stripe's documentation.
 const report = (samples: { id: string; code: string; message?: string }[], extra: Record<string, unknown> = {}) => ({
@@ -101,6 +99,21 @@ describe('rejected events in reconciliation', () => {
     expect(r.summary.confirmedUnderBilledMinor).toBe(0);
   });
 
+  it('a list without times marks as many sends as it lists: a resend it does not list may have been accepted (2026-12-16 review)', () => {
+    const csv = (rows: number) => parseStripeMeterErrors(`identifier,error_code\n${'e2,meter_event_customer_not_found\n'.repeat(rows)}`, 'invalid.csv');
+    // In the log's order or not, the first to arrive is the one that was rejected.
+    const sent = submittedFromRecording(file, [rec('e1'), rec('e2'), rec('e2', '2026-01-11T09:00:00Z')], period, 'rec.jsonl');
+    for (const log of [sent, [...sent].reverse()]) {
+      const once = applyMeterRejections(log, csv(1));
+      expect([once.matched, once.submitted.filter((e) => e.status === 'rejected').map((e) => e.receivedAt)]).toEqual([1, [T]]);
+      const r = reconcileRevenue({ period, plan, aggregation: 'sum', usage, detectedAt: T, submitted: once.submitted });
+      expect([r.discrepancies.map((d) => d.confidence), r.summary.confirmedUnderBilledMinor]).toEqual([['potential'], 0]);
+    }
+    const both = applyMeterRejections(sent, csv(2));
+    expect(both.matched).toBe(2);
+    expect(reconcileRevenue({ period, plan, aggregation: 'sum', usage, detectedAt: T, submitted: both.submitted }).summary.confirmedUnderBilledMinor).toBe(70);
+  });
+
   it('too-old events are not offered for resending', () => {
     const old = parseStripeMeterErrors('identifier,error_code\ne2,timestamp_too_far_in_past\n');
     const match = applyMeterRejections(submittedFromRecording(file, [rec('e1'), rec('e2')], period, 'rec.jsonl'), old);
@@ -141,13 +154,14 @@ describe('requests the send log records as refused', () => {
     expect(d.title).toContain('the provider rejected it (HTTP 404)');
     expect(d.evidence.find((e) => e.kind === 'provider_rejected')?.detail).toContain('answered the request with an error');
     expect(causeInfo(d.cause).label).toBe('events were refused by the provider when sent (HTTP 404)');
-    // A 4xx is about the event; a 5xx, 429 or 408 is not, and the advice says to send it again as it is.
+    // A 4xx is about the event, and a 429 is not. A 5xx, a timeout or a conflict does not say whether it was counted.
     expect(causeInfo(d.cause).advice).toContain('fix it and send the events again');
-    for (const status of [503, 429, 408]) {
+    for (const status of [503, 408, 409]) {
       const advice = causeInfo(`dropped:rejected:http:${status}`).advice;
-      expect(advice).toContain('Nothing is wrong with the events');
+      expect(advice).toContain('does not say whether the event was counted');
       expect(advice).not.toContain('customer ID');
     }
     expect(causeInfo('dropped:rejected:http:429').advice).toContain('limiting requests');
+    expect(causeInfo('dropped:rejected:http:429').advice).toContain('Nothing is wrong with the events');
   });
 });

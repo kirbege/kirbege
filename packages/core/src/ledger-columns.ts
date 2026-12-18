@@ -20,10 +20,10 @@
  *
  * An empty cell makes the field empty: arithmetic never treats a missing value as zero.
  */
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import { ConfigError } from './config.js';
 
-const D = Decimal.clone({ precision: 50, rounding: Decimal.ROUND_HALF_EVEN });
+const D = Decimal.clone({ rounding: Decimal.ROUND_HALF_EVEN });
 /** Decimal places kept when a division does not terminate. */
 export const LEDGER_DIVISION_PLACES = 12;
 

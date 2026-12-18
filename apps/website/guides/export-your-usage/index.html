@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -40,10 +41,13 @@
       <div class="article-meta"><span>Updated December 2026</span><span>9 minute read</span></div>
 
       <p class="lede">Kirbege compares <em>your</em> record of usage with what the billing provider counted and invoiced. That record is a file you export from your own database: one row per usage event.</p>
+      <p><strong>For a first run you do not need the rows.</strong> If the usage is in Postgres, BigQuery or Snowflake, <a href="#export"><code>kirbege ledger export --totals</code></a> sums it per customer in the database and saves one line per customer. That is enough to find a gap and price it; the rows are for naming the events behind one.</p>
+      <p><strong>Usage kept by a tool, not a table of your own?</strong> <a href="/guides/ai-token-billing/">Reconcile AI token billing</a> walks through LiteLLM’s spend log and Langfuse’s export, and <a href="/guides/production-send-log/">the send log</a> writes the record from your app as it sends.</p>
       <!-- on-this-page -->
 
       <h2 id="columns">The columns</h2>
       <p>A CSV with a header row, a tab-separated file (as <code>mysql --batch</code> or <code>psql -A</code> write it), or JSON Lines (one JSON object per line). Columns are found by name; the first name that matches is used, and <code>ledger check</code> prints which one it picked. When yours have other names, or need adding up, you <a href="#map">map them</a> instead of changing your export.</p>
+      <p>Every row needs as many cells as the header. A value with a comma in it goes in quotes (<code>"Acme, Inc"</code>), as database exports write it, and a value cannot hold a line break. A row that does not line up is refused by its number, because reading it would put a quantity or a customer in the wrong column.</p>
       <div class="table-scroll"><table>
         <thead><tr><th>What</th><th>Column names it recognises</th><th></th></tr></thead>
         <tbody>
@@ -129,7 +133,7 @@ from billing.usage_events as u
 where u.occurred_at &gt;= timestamptz '2026-01-01T00:00:00Z'
   and u.occurred_at &lt; timestamptz '2026-02-01T00:00:00Z'
 ) to stdout with csv header;</pre>
-      <p>The adding up and the identifiers stay in the mapping, where they are exact and the same in every database. Add <code>--where "not is_test"</code> for your own condition. In a scheduled job, write the query on each run so the period moves: <code>--period closing</code> picks the month whose invoice closes next. Each dialect prints how to run it:</p>
+      <p>The adding up and the identifiers stay in the mapping, where they are exact and the same in every database. Add <code>--where "not is_test"</code> for your own condition: one condition, as you would write it after <code>and</code>. A semicolon, a comment, or a parenthesis that closes more than it opens is refused, and so is a backslash inside quotes (except on BigQuery). It is your SQL and runs as written, so never build it from text someone else supplies. In a scheduled job, write the query on each run so the period moves: <code>--period closing</code> picks the month whose invoice closes next. Each dialect prints how to run it:</p>
       <ul>
         <li><strong>BigQuery:</strong> <code>bq query --format=csv --use_legacy_sql=false --max_rows=100000000 "$(cat usage.sql)" &gt; usage.csv</code>. The time column must be a <code>TIMESTAMP</code>.</li>
         <li><strong>Snowflake:</strong> <code>snowsql -f usage.sql -o output_format=csv -o header=true -o timing=false -o friendly=false &gt; usage.csv</code>.</li>
@@ -146,11 +150,16 @@ where u.occurred_at &gt;= timestamptz '2026-01-01T00:00:00Z'
 <span class="c">$ GOOGLE_CLOUD_PROJECT=acme npx kirbege ledger export --dialect bigquery --table acme.analytics.usage_events --location EU</span>
 BigQuery dry run: a single SELECT reading 2.50 GB.
 
-<span class="c"># Snowflake: key-pair auth preferred, npm install snowflake-sdk</span>
+<span class="c"># Snowflake: key-pair auth preferred (SNOWFLAKE_PRIVATE_KEY_PASSPHRASE for an encrypted key), npm install snowflake-sdk</span>
 <span class="c">$ SNOWFLAKE_ACCOUNT=xy12345 SNOWFLAKE_USER=usage_reader SNOWFLAKE_PRIVATE_KEY_PATH=~/.keys/reader.p8 \
   SNOWFLAKE_ROLE=USAGE_READER SNOWFLAKE_WAREHOUSE=REPORTING npx kirbege ledger export --dialect snowflake --table ANALYTICS.PUBLIC.USAGE_EVENTS</span></pre>
+      <p>Add <code>--totals</code> to any of the three and the database does the adding up: the file has one line per customer (and per model or tier, when the price depends on one), and no usage row leaves the database. It works for meters that sum or count, with the quantity in one column; anything else is refused with the reason, and you export the rows. When a run finds something, <code>--customers-from report.json</code> exports the rows of the customers with a finding, and nobody else’s.</p>
+<pre class="code"><span class="c">$ npx kirbege ledger export --table billing.usage_events --totals -o usage.csv</span>
+<span class="c">$ npx kirbege assure -o report.json</span>
+<span class="c">$ npx kirbege ledger export --table billing.usage_events --customers-from report.json -o detail.csv</span></pre>
       <p>BigQuery and Snowflake have no read-only transaction, so Kirbege checks the query another way. On BigQuery it first runs a dry run, which costs nothing, and refuses anything BigQuery does not classify as a single SELECT: a <code>--where</code> that tries to add a second statement never runs. The dry run also says how much data the query will read.</p>
       <p>On Snowflake it sends exactly one statement, with a statement timeout and the session in UTC. Rows are read in batches, so a large month never sits in memory at once.</p>
+      <p>On Postgres, a column or table created with a capital letter in its name, such as <code>startTime</code> or <code>LiteLLM_SpendLogs</code>, is only found when the name is quoted. Prisma, Sequelize and TypeORM name them this way. Write such a name exactly as it was created, in <code>ledgerColumns</code> and in <code>--table</code>, and the query quotes it. A name written in lower case is left as it is. <a href="/guides/ai-token-billing/">Reconcile AI token billing</a> walks through LiteLLM’s spend log.</p>
       <p class="muted">Postgres export was checked against a real Postgres 16 with a read-only user. BigQuery and Snowflake export are tested against the drivers’ documented interfaces, not yet against a live warehouse.</p>
 
       <h2 id="sql-by-hand">SQL by hand</h2>
@@ -180,6 +189,7 @@ where created_at &gt;= dateadd(month, -1, date_trunc(month, current_date()))
       <p>Then download the result as CSV, or <code>snowsql -o output_format=csv -o header=true -o timing=false -o friendly=false</code>.</p>
 
       <h2 id="check">Check it</h2>
+      <p>Nothing installed yet? <a href="/try/">The Try it page</a> runs the same engine in your browser on files you load, with nothing uploaded: your export, what the provider counted, and your column mapping are enough for a first answer with one plan. With the CLI:</p>
 <pre class="code"><span class="c">$ npx kirbege ledger check usage.csv --period last-month</span>
 usage.csv: 48210 rows (CSV), 48102 billable, 312 customers, 9120443 units
 Columns: customer ← account_id, quantity ← tokens, timestamp ← created_at, id ← request_id
@@ -203,8 +213,9 @@ IDs: 48102 distinct on 48102 rows
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

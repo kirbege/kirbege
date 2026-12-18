@@ -180,7 +180,7 @@ describe('a baseline keeps how many events were counted and refused', () => {
 
 describe('an event absent from the send log, against what the provider counted', () => {
   it('is not a confirmed loss when the provider\'s count holds it', async () => {
-    const { reconcileRevenue } = await import('../src/index.js');
+    const { reconcileRevenue } = await import('./known.js');
     const usage = parseLedger(['id,customer,quantity,timestamp', 'e1,c1,10,2026-01-10T00:00:00Z', 'e2,c1,10,2026-01-11T00:00:00Z', 'e3,c1,10,2026-01-12T00:00:00Z'].join('\n'), 'ledger.csv');
     const plan = { name: 'p', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '1' } } };
     const day: Record<string, string> = { e1: '10', e2: '11', e3: '12' };

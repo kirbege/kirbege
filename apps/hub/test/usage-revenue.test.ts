@@ -38,6 +38,9 @@ describe('usage revenue watched', () => {
     expect(page).toContain('Please move to Growth ($399 a month, up to $1,000,000). Nothing stops: monitoring and alerts carry on as before.');
     expect(page).toContain('Average of the last three complete months: <b>93,333.33 USD</b>');
     expect(page).toContain('EUR is shown as measured and compared by hand, not converted.');
+    // A customer whose plan the run could not tell is priced at a guess: it counts toward no band.
+    await hub.db.tenant(org.orgId, (tx) => tx.query(`update runs set customers = customers || '[{"customer":"guess","ledgerUsage":"1","expectedChargeMinor":900000000,"priceUnknown":true}]'::jsonb`));
+    expect((await hub.db.tenant(org.orgId, (tx) => usageRevenueWatched(tx, 'starter', at))).averageUsdMinor).toBe(9_333_333n);
     // One month above is not enough; a plan without a band never asks.
     expect((await hub.db.tenant(org.orgId, (tx) => usageRevenueWatched(tx, 'growth', at))).upgradeTo).toBeNull();
     expect((await hub.db.tenant(org.orgId, (tx) => usageRevenueWatched(tx, 'enterprise', at))).monthsAbove).toBe(0);

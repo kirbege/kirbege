@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createContext, D, type Draft } from '../src/engine/context.js';
 import { checkInvoices, collectInvoices } from '../src/engine/invoices.js';
-import { parseInvoices, type AssuranceInput, type NormalizedInvoice, type NormalizedInvoiceLine } from '../src/assurance.js';
+import { parseInvoices, reconcileRevenue, type AssuranceInput, type NormalizedInvoice, type NormalizedInvoiceLine } from '../src/assurance.js';
 import { MinorUnitRangeError } from '../src/minor.js';
 import type { Decimal } from 'decimal.js';
 
@@ -22,7 +22,7 @@ function check(invoices: NormalizedInvoice[], o: { ledger?: Record<string, numbe
   const ctx = createContext(base({ invoices, ...(o.plan ? { plan: o.plan } : {}) }));
   const layer = collectInvoices(ctx, 'provider');
   const customers = [...new Set([...Object.keys(o.ledger ?? {}), ...layer.invoicesFor.keys()])].sort();
-  const totals = checkInvoices(ctx, customers, m(o.ledger ?? {}), 'provider', m(o.billed ?? o.ledger ?? {}), layer);
+  const { invoiceTotals: totals } = checkInvoices(ctx, customers, m(o.ledger ?? {}), 'provider', m(o.billed ?? o.ledger ?? {}), layer);
   const dups = ctx.drafts.filter((d: Draft) => d.category === 'duplicate_invoice');
   return { ctx, layer, totals, dups, kept: (c = 'a') => (layer.invoicesFor.get(c) ?? []).map((i) => i.id) };
 }
@@ -158,5 +158,60 @@ describe('sums of invoice amounts', () => {
     const fee = (id: string, sub: string) => inv({ id, subscription: sub, lines: [line({ id: `${id}_u`, quantity: '0', amountMinor: 0 }), line({ id: `${id}_b`, kind: 'base_fee', amountMinor: 2 ** 52 })] });
     expect(() => check([fee('in_1', 's1'), fee('in_2', 's2')], { ledger: { a: 0 }, plan: withBase })).toThrow(MinorUnitRangeError);
     expect(check([fee('in_1', 's1')], { ledger: { a: 0 }, plan: withBase }).ctx.drafts).toEqual([]);
+  });
+});
+
+describe('duplicate invoices: what a match rests on, stated in full', () => {
+  const fee = (over: Partial<NormalizedInvoiceLine> = {}) => line({ id: 'f', kind: 'base_fee', quantity: undefined, amountMinor: 4900, ...over });
+
+  it('the finding names both invoices, with each one\'s usage lines', () => {
+    const lines = [line({ id: 'u1' }), line({ id: 'u2', quantity: undefined, amountMinor: 50 }), fee()];
+    const r = check([inv({ id: 'in_1', status: undefined, subscription: 's', lines }), inv({ id: 'in_2', subscription: 's', lines })], { ledger: { a: 10 } });
+    expect(r.dups).toEqual([{
+      category: 'duplicate_invoice', confidence: 'potential', customer: 'a', key: 'duplicate:in_2', cause: 'duplicate_invoice',
+      title: 'Invoice in_2 repeats invoice in_1 for a: the same lines for the same period, 50.50 USD',
+      expected: '0', actual: '5050', measure: 'amount_minor', amountMinor: -5050,
+      method: "the duplicate invoice's lines in the period (50.50); matched on subscription, prices, quantities, amounts and periods; potential until the provider shows both invoices stand (not voided, not two subscriptions billed on purpose)",
+      evidence: [{ kind: 'invoice', ref: 'in_1', detail: 'finalized: quantity 10, 1.00; quantity ?, 0.50' }, { kind: 'invoice', ref: 'in_2', detail: 'paid: quantity 10, 1.00; quantity ?, 0.50' }],
+    }]);
+  });
+
+  it('a subscription, or the price of every usage line, identifies them; other lines need no price, and one unpriced usage line is too many', () => {
+    const basis = (over: Partial<NormalizedInvoice>) => {
+      const r = check([inv({ id: 'in_1', ...over }), inv({ id: 'in_2', ...over })], { ledger: { a: 10 } });
+      return [r.layer.duplicateInvoices.get('a')!.map((d) => d.basis), r.ctx.warnings.length];
+    };
+    expect(basis({ subscription: 's' })).toEqual([['identity'], 0]);
+    expect(basis({ lines: [line({ priceRef: 'p' }), fee()] })).toEqual([['identity'], 0]);
+    expect(basis({ lines: [line({ priceRef: 'p' }), line({ id: 'u2' })] })).toEqual([['amounts'], 1]);
+  });
+
+  it('a run longer than a billing cycle: one invoice a month with the same fee and usage is three charges, not duplicates', () => {
+    const month = (m: number) => ({ start: `2026-0${m}-01T00:00:00Z`, end: `2026-0${m + 1}-01T00:00:00Z` });
+    const monthly = (m: number, o: Partial<NormalizedInvoice> = {}) => inv({ id: `in_${m}`, customer: 'acme', period: month(m), totalMinor: 5900,
+      lines: [{ id: 'fee', kind: 'base_fee', amountMinor: 4900 }, { id: 'use', kind: 'usage', quantity: '100', amountMinor: 1000 }], ...o });
+    const run = (invoices: NormalizedInvoice[]) => reconcileRevenue({
+      period: { start: '2026-01-01T00:00:00Z', end: '2026-04-01T00:00:00Z' }, aggregation: 'sum', detectedAt: '2026-05-10T00:00:00Z', providerSource: 'meter',
+      plan: { name: 'std', model: { currency: 'usd', baseFee: '49.00', usage: { type: 'per_unit', unitPrice: '0.10' } } },
+      usage: [1, 2, 3].map((m) => ({ id: `e${m}`, customer: 'acme', quantity: '100', timestamp: `2026-0${m}-10T12:00:00Z` })), invoices, providerTotals: { acme: '300' },
+    });
+    for (const subscription of [undefined, 'sub_1']) {
+      const r = run([1, 2, 3].map((m) => monthly(m, subscription ? { subscription } : {})));
+      expect(r.discrepancies.filter((d) => d.category === 'duplicate_invoice'), String(subscription)).toEqual([]);
+      expect(r.warnings.filter((w) => w.includes('possible duplicate')), String(subscription)).toEqual([]);
+    }
+    // The same month's invoice twice is still one charge and a duplicate.
+    const twice = run([monthly(1), monthly(2), monthly(2, { id: 'in_2b' }), monthly(3)]);
+    expect(twice.discrepancies.filter((d) => d.category === 'duplicate_invoice').map((d) => d.title)).toEqual([expect.stringContaining('Invoice in_2b repeats invoice in_2')]);
+  });
+
+  it('a period that differs at one end only, and invoices with no usage, are not set aside', () => {
+    const at = (start: string, end: string) => line({ period: { start: `2026-01-${start}T00:00:00Z`, end: `2026-01-${end}T00:00:00Z` } });
+    for (const other of [at('02', '20'), at('01', '21')]) expect(check([inv({ id: 'in_1', lines: [at('01', '20')] }), inv({ id: 'in_2', lines: [other] })]).dups).toEqual([]);
+    expect(check([inv({ id: 'in_1', lines: [fee()] }), inv({ id: 'in_2', lines: [fee()] })]).kept()).toEqual(['in_1', 'in_2']);
+  });
+
+  it('an amount that cannot be held is refused with its invoice and line', () => {
+    expect(() => check([inv({ lines: [line({ amountMinor: 10.5 })] })])).toThrow(/^Invoice in_1 line il_1: 10\.5 is not a whole number/);
   });
 });

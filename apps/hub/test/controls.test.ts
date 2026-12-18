@@ -3,7 +3,7 @@
  * period sign-offs and decisions that settle findings (maker-checker).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { audit, auditHash, canonicalJson, verifyAuditChain } from '../src/orgs.js';
+import { audit, auditHash, canonicalJson, checkAuditChain, verifyAuditChain } from '../src/orgs.js';
 import { bulkSetStatus } from '../src/queries.js';
 import { BASE, EX, startHub } from './helpers.js';
 import { join } from 'node:path';
@@ -36,7 +36,6 @@ describe('audit hash chain', () => {
   it('every entry of a new organization is chained, and the chain checks out', async () => {
     const r = await verify();
     expect(r.entries).toBeGreaterThan(2);
-    expect(r.unchained).toBe(0);
     expect(r.broken).toBeNull();
     expect(r.headHash).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -60,6 +59,24 @@ describe('audit hash chain', () => {
     const r = await verify();
     expect(r.broken).toMatchObject({ id: mid!.id, reason: expect.stringContaining('changed after it was written') });
     await hub.db.system((tx) => tx.query('update audit_log set detail = $2 where id = $1', [mid!.id, JSON.stringify(mid!.detail)]));
+    expect((await verify()).broken).toBeNull();
+  });
+
+  it('an entry with no hash breaks the chain, wherever it is: nothing counts as "from before the chain"', async () => {
+    const rows = await hub.db.system((tx) => tx.query<{ id: string; hash: string; prev_hash: string | null }>('select id::text as id, hash, prev_hash from audit_log where org_id = $1 order by id', [org.orgId]));
+    for (const at of [0, 3, rows.length - 1]) {
+      const row = rows[at]!;
+      await hub.db.system((tx) => tx.query('update audit_log set hash = null, prev_hash = null where id = $1', [row.id]));
+      expect((await verify()).broken, `entry ${at}`).toMatchObject({ id: row.id, reason: 'this entry has no hash' });
+      // The page view's shorter check (from the last checkpoint) finds it too, or falls back to the full one.
+      expect((await hub.db.tenant(org.orgId, (tx) => checkAuditChain(tx, org.orgId))).broken, `entry ${at}`).not.toBeNull();
+      await hub.db.system((tx) => tx.query('update audit_log set hash = $2, prev_hash = $3 where id = $1', [row.id, row.hash, row.prev_hash]));
+      expect((await verify()).broken).toBeNull();
+    }
+    // The first entries stripped of their hashes, as a log "from before the chain" would look: broken at the first.
+    await hub.db.system((tx) => tx.query('update audit_log set hash = null, prev_hash = null where id in ($1, $2)', [rows[0]!.id, rows[1]!.id]));
+    expect((await verify()).broken).toMatchObject({ id: rows[0]!.id, reason: 'this entry has no hash' });
+    for (const row of rows.slice(0, 2)) await hub.db.system((tx) => tx.query('update audit_log set hash = $2, prev_hash = $3 where id = $1', [row.id, row.hash, row.prev_hash]));
     expect((await verify()).broken).toBeNull();
   });
 
@@ -362,6 +379,39 @@ describe('second approval of decisions on findings', () => {
 
 // The CLI carries statuses over from its previous report (--previous). On a finding the hub has not seen, a decision
 // that settles it used to apply on upload, with the upload token alone: no second person, even where one is required.
+describe('a proposed decision met by several answers at once', () => {
+  it('is decided once: one approval or one withdrawal, never both, and the money is recorded once', async () => {
+    const maker = await new hub.Browser().signIn('maker@race.test');
+    const org = await maker.setUp('Race Co');
+    await hub.assure(org.token);
+    await maker.post(`/o/${org.orgId}/settings/members`, { email: 'checker@race.test', role: 'member' });
+    const checker = await new hub.Browser().signIn('checker@race.test');
+    expect((await maker.post(`/o/${org.orgId}/settings/second-approval`, { on: '1' })).res.status).toBe(303);
+    const one = async () => (await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string; status: string; resolution: string | null; recovered_minor: string | null; pending: unknown; impact_minor: string }>(
+      "select id, status, resolution, recovered_minor::text, pending, impact_minor::text from discrepancies where cause = 'never_sent' order by id limit 1")))[0]!;
+    const d = await one();
+    for (let round = 0; round < 3; round++) {
+      await hub.db.system((tx) => tx.query("update discrepancies set status = 'open', resolution = null, recovered_minor = null, recovered_ref = null, pending = null, pending_by = null, pending_at = null, approved_by = null, approved_at = null where id = $1 and org_id = $2", [d.id, org.orgId]));
+      expect((await maker.post(`${org.base}/discrepancies/${d.id}/status`, { status: 'recovered', resolution: 'invoiced', reference: 'ii_1QxRACE', recovered: '0.50', note: 'n' })).res.status).toBe(303);
+      const mark = (await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select max(id)::text as id from audit_log')))[0]!.id;
+      const answers = await Promise.all([
+        checker.post(`${org.base}/discrepancies/${d.id}/approve`, { note: '' }), checker.post(`${org.base}/discrepancies/${d.id}/approve`, { note: '' }),
+        maker.post(`${org.base}/discrepancies/${d.id}/reject`, { note: '' }), checker.post(`${org.base}/discrepancies/${d.id}/reject`, { note: '' }),
+        maker.post(`${org.base}/discrepancies/${d.id}/approve`, { note: '' }),
+      ]);
+      const decided = (await hub.db.tenant(org.orgId, (tx) => tx.query<{ action: string }>("select action from audit_log where target = $1 and id > $2::bigint and action like 'discrepancy.decision_%' order by id", [d.id, mark]))).map((r) => r.action);
+      expect(decided, `round ${round}`).toHaveLength(1);
+      expect(answers.filter((a) => a.res.status === 303), `round ${round}`).toHaveLength(1);
+      // The proposer's own approval is never the one that went through.
+      expect(answers[4]!.res.status).not.toBe(303);
+      const after = await one();
+      expect(after.pending).toBeNull();
+      if (decided[0] === 'discrepancy.decision_approved') expect(after).toMatchObject({ status: 'resolved', resolution: 'invoiced', recovered_minor: '50' });
+      else expect(after).toMatchObject({ status: 'open', resolution: null, recovered_minor: null });
+    }
+  }, 60_000);
+});
+
 describe('decisions an uploaded report carries', () => {
   type Row = { id: string; status: string; resolution: string | null; recovered_minor: string | null; recovered_ref: string | null; status_note: string | null; pending: Record<string, unknown> | null; impact_minor: string; approved_by: string | null };
   const rows = async (orgId: string) => new Map((await hub.db.tenant(orgId, (tx) => tx.query<Row>('select id, status, resolution, recovered_minor, recovered_ref, status_note, pending, impact_minor, approved_by from discrepancies'))).map((r) => [r.id, r]));

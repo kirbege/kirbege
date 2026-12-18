@@ -57,3 +57,12 @@ export function sumMinor(values: Iterable<number | bigint | string | null | unde
   if (total > LIMIT || total < -LIMIT) throw outside(what, total.toString());
   return Number(total);
 }
+
+/** An amount written with `from` decimals, in `to`: exactly, or null when it would have to be rounded. */
+export function minorInDigits(minor: number, from: number, to: number, what = 'amount'): number | null {
+  const v = BigInt(exactMinor(minor, what));
+  if (from === to) return Number(v);
+  const factor = 10n ** BigInt(Math.abs(to - from));
+  if (to > from) return exactMinor(v * factor, what);
+  return v % factor === 0n ? Number(v / factor) : null;
+}

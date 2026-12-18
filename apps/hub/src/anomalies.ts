@@ -4,9 +4,10 @@
  * latest run of each), so one odd month does not set off the next. Customers too small to matter (both under 1% of
  * the baseline total) are skipped. The thresholds are the project's (default: below half, or above three times).
  */
-import { Decimal } from 'decimal.js';
+import { Decimal } from '@kirbege/core';
 import type { Tx } from './db.js';
 import { audit, HubError } from './orgs.js';
+import { BILLING_PERIOD_RUN } from './totals.js';
 
 export interface Thresholds { dropBelow: number; spikeAbove: number }
 
@@ -100,14 +101,15 @@ export function baselineOf(runs: CustomerTotals[]): CustomerTotals {
 }
 
 /** Judges a run against its baseline and stores what is new. Returns the anomalies not seen before. */
-export async function detectAnomalies(tx: Tx, orgId: string, projectId: string, run: { id: string; periodStart: string; periodEnd: string; customers: CustomerTotals }, now: Date): Promise<Anomaly[]> {
+export async function detectAnomalies(tx: Tx, orgId: string, projectId: string, run: { id: string; periodStart: string; periodEnd: string; currency: string; customers: CustomerTotals }, now: Date): Promise<Anomaly[]> {
   if (new Date(run.periodEnd) > now) return [];
-  // The latest run of each of up to six earlier ended periods.
+  // The latest run of each of up to six earlier ended periods, in the same currency: a run in another holds other
+  // customers. A Stripe scan is of no period and holds no usage: six of them between two months were a baseline of zero.
   const earlier = await tx.query<{ customers: CustomerTotals }>(
     `select customers from (select distinct on (period_end) period_end, customers from runs
-       where project_id = $1 and period_end <= $2 and id <> $3 order by period_end desc, generated_at desc) r
+       where project_id = $1 and period_end <= $2 and id <> $3 and lower(currency) = lower($5) and ${BILLING_PERIOD_RUN} order by period_end desc, generated_at desc) r
      order by period_end desc limit $4`,
-    [projectId, run.periodStart, run.id, BASELINE_PERIODS],
+    [projectId, run.periodStart, run.id, BASELINE_PERIODS, run.currency],
   );
   if (earlier.length === 0) return [];
   const [p] = await tx.query<{ d: string; s: string }>('select anomaly_drop_below as d, anomaly_spike_above as s from projects where id = $1', [projectId]);

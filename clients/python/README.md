@@ -39,7 +39,9 @@ E   → cus_a's excess of 2 equals one event that repeats an earlier quantity se
   `unmatched()`, `reset(**faults)` and `set_clock(iso)`. `kirbege_recorder` is the server for the run.
 - **Faults.** `@pytest.mark.kirbege(...)` takes `lose_responses`, `fail_requests`, `timeout_requests`,
   `rate_limit_requests` (request numbers, 1 = the test's first usage request), `delay_requests={3: 3600}`,
-  `outages=[{"from": iso, "to": iso}]` and `preset="flaky-network"`.
+  `outages=[{"from": iso, "to": iso}]`, `unanswered=[{"from": iso, "to": iso}]` (every answer in the window is
+  lost, retries included), `unknown_customers=["cus_gone"]` (refused with 404, as Stripe does) and
+  `preset="flaky-network"`.
 - **Requests that are not usage requests** fail the test, naming the route they likely meant. Allow them with
   `@pytest.mark.kirbege(allow_unexpected=True)`.
 - **The server.** Under `npx kirbege record --config billing-tests.yml -- pytest`, the plugin uses that server

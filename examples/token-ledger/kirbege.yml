@@ -1,0 +1,27 @@
+# AI tokens, priced by model. Run `kirbege assure` from this folder (or `kirbege assure -c kirbege.yml`).
+# usage.csv is one row per request, as `kirbege ledger export --table LiteLLM_SpendLogs` writes LiteLLM's spend log.
+# Any table with a customer, a model and token counts is mapped the same way.
+version: 1
+meter: { eventName: llm_tokens, profile: stripe, unit: tokens }   # profile: your billing provider
+
+ledgerColumns:
+  id: request_id
+  customer: end_user
+  quantity: prompt_tokens + completion_tokens   # the tokens your meter counts: see the README before adding more
+  timestamp: startTime
+
+# Your prices to your customers, per token, by model.
+dimension:
+  key: model
+  plans:
+    gpt-4o-mini: mini
+    claude-sonnet-4-5: sonnet
+    # gemini-2.5-pro is in the usage and has no plan here. The run says so, customer by customer.
+plans:
+  mini: { currency: usd, usage: { type: per_unit, unitPrice: "0.000002" } }     # 2 USD per million tokens
+  sonnet: { currency: usd, usage: { type: per_unit, unitPrice: "0.00002" } }    # 20 USD per million tokens
+
+assure:
+  ledger: usage.csv
+  period: 2026-11
+  usage: { file: provider-usage.csv }   # or: stripe, metronome, lago, orb, openmeter (read-only)

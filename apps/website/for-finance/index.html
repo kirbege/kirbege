@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/" aria-current="page">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -54,14 +55,14 @@
       <h2 id="proves">What a finding proves, and what it does not</h2>
       <ul>
         <li><strong>Confirmed:</strong> provable from your data and the provider’s data alone. Only confirmed amounts are counted as money.</li>
-        <li><strong>Potential:</strong> depends on Kirbege’s model of the provider’s rules, or on a match by customer, quantity and time. It is shown on its own line, and the final figure may be lower.</li>
+        <li><strong>Potential:</strong> depends on Kirbege’s model of the provider’s rules, on a match by customer, quantity and time, or on your records holding all of a customer’s usage, or something a confirmed amount needs is not known, such as a discount. A count above your records is potential, never confirmed on its own. So is everything read from Orb, OpenMeter, Polar, Chargebee or 3scale, priced by volume tiers, or in a run split per model or at a price change. It is shown on its own line, and the final figure may be lower.</li>
         <li><strong>To investigate:</strong> a difference nothing explains, or a pattern worth a look. It is never given an amount.</li>
       </ul>
-      <p>Confirmed means the records disagree. Whether a customer owes the amount depends on your contract, so check before billing anyone. Findings are diagnostic: decisions about what a customer owes stay yours. A clean result is also a possible outcome, and a useful one.</p>
+      <p>Confirmed means the records disagree. Whether a customer owes the amount, or is owed it, depends on your contract, so check before billing or crediting anyone. A wrong over-billing finding would mean crediting money the customer owed, which is why over-billing read from a billing provider is at most potential: Kirbege cannot see everything given back since, such as a credit note, a refund or a balance credit. Only an invoice file that states the credit notes of every invoice can confirm it. Findings are diagnostic: decisions about what a customer owes stay yours. A clean result is also a possible outcome, and a useful one.</p>
       <p>Kirbege is new and has no customer results to publish yet. Both reports below are generated from the example data in its repository, with made-up customers and amounts. <a href="/trust/#accuracy">How accurate it is</a> says what has been measured and what that measurement does not cover.</p>
 
       <h2 id="evidence">One customer: the evidence pack</h2>
-      <p>For a customer who questions their January invoice. The pack holds their data only, and names no other customer, with the CSV of every event behind it.</p>
+      <p>For a customer who questions their January invoice. The pack holds their data only, and names no other customer, with the CSV of every event behind it. Its over-charge is confirmed because the example’s invoices are a file that states every credit note; read from a billing provider, the same finding would be potential.</p>
       <p><a href="/samples/evidence/cus_bolt.md" download>Download the pack (Markdown)</a> · <a href="/samples/evidence/cus_bolt-events.csv" download>the events (CSV)</a> · <a href="/docs/report/">How to read a report</a></p>
       <!-- sample:evidence/cus_bolt.md -->
 
@@ -78,7 +79,7 @@
       </ul>
       <figure class="hub-film">
         <div class="hub-frame">
-          <img src="/media/hub/hub-close.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="Month-end close in the hub for January 2026: 567.00 USD invoiced, 567.00 USD expected from the usage records, 300.00 USD confirmed not billed, 4 issues still open, and a table of where the money went">
+          <img src="/media/hub/hub-close.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="Month-end close in the hub for January 2026: 607.00 USD invoiced, 607.00 USD expected from the usage records, 300.00 USD confirmed not billed, 4 issues still open, and a table of where the money went">
         </div>
         <figcaption class="shot-caption">The Close page on the hub's built-in sample data. Customers and amounts are made up.</figcaption>
       </figure>
@@ -110,7 +111,7 @@
 
       <h2 id="ask">Ask before you evaluate</h2>
       <p>Write to <a href="mailto:support@kirbege.com">support@kirbege.com</a> and you will get an answer within two business days, from the person who builds it.</p>
-      <nav class="guide-next" aria-label="More"><a href="/try/">Run the sample in your browser</a><a href="/pricing/">Pricing →</a></nav>
+      <nav class="guide-next" aria-label="More"><a href="/try/?sample=1">Run the sample in your browser</a><a href="/pricing/">Pricing →</a></nav>
     </article>
   </main>
   <footer class="site-footer">
@@ -125,8 +126,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/" aria-current="page">For finance</a>
           <a href="/providers/">Providers</a>

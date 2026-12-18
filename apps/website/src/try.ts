@@ -2,10 +2,8 @@
  * Revenue assurance in the browser: the same engine as `kirbege assure`, on files pasted or loaded here.
  * Nothing is uploaded; every value read from the files is rendered with textContent.
  */
-import {
-  aggregateLedger, parseInvoices, parseLedger, parseRecording, parseTestFileText, reconcileRevenue, resolveMeter, resolvePeriod, resolvePlan,
-  submittedFromRecording, categoryLabel, type AssuranceReport, type Discrepancy,
-} from '@kirbege/core/browser';
+import { groupMoney, categoryLabel, type AssuranceReport, type Discrepancy } from '@kirbege/core/browser';
+import { reportOf } from './try-report';
 import sampleLedger from '../../../examples/revenue-assurance/ledger.csv?raw';
 import sampleRecording from '../../../examples/revenue-assurance/recording.jsonl?raw';
 import sampleProvider from '../../../examples/revenue-assurance/provider-usage.csv?raw';
@@ -47,31 +45,17 @@ function money(minor: number, digits: number, currency: string): string {
 function run() {
   report.replaceChildren();
   try {
-    if (!field('ledger').value.trim()) throw new Error('Add your usage records first (or load the sample).');
-    const file = parseTestFileText(field('config').value || SAMPLE_CONFIG, 'meter and price');
-    const plans = Object.keys(file.plans);
-    if (plans.length !== 1) throw new Error('Give one plan in "Meter and price" for this demo (the CLI handles several).');
-    const period = resolvePeriod($<HTMLInputElement>('period').value);
-    const usage = parseLedger(field('ledger').value, 'usage records');
-    const submitted = field('recording').value.trim() ? submittedFromRecording(file, parseRecording(field('recording').value, 'recording'), period, 'recording') : undefined;
-    const providerTotals = field('provider').value.trim() ? aggregateLedger(parseLedger(field('provider').value, 'provider totals'), 'sum') : undefined;
-    const invoices = field('invoices').value.trim() ? parseInvoices(field('invoices').value, 'invoices') : undefined;
-    const meter = resolveMeter(file);
-    const provider = file.meter.profile ?? 'stripe';
-    const r = reconcileRevenue({
-      period, plan: { name: plans[0]!, model: resolvePlan(file, plans[0]!) }, aggregation: file.meter.aggregation ?? 'sum',
-      usage, usageSource: 'your records',
-      ...(submitted ? { submitted, submittedSource: 'what was sent' } : {}),
-      ...(providerTotals ? { providerTotals, providerSource: 'provider totals' } : {}),
-      ...(invoices ? { invoices, invoicesSource: 'invoices' } : {}),
-      detectedAt: new Date().toISOString(),
-      rules: { provider, verified: provider === 'stripe', maxEventAgeDays: meter.maxEventAgeDays, cancelWindowHours: meter.cancelWindowHours, lateArrivalGraceSeconds: meter.lateArrivalGraceSeconds },
-      ...(file.meter.unit ? { unit: file.meter.unit } : {}),
-    });
-    render(r);
+    render(reportOf({ ledger: field('ledger').value, provider: field('provider').value, invoices: field('invoices').value, recording: field('recording').value, config: field('config').value || SAMPLE_CONFIG, period: $<HTMLInputElement>('period').value }));
   } catch (err) {
     report.append(el('p', { class: 'try-error', role: 'alert' }, (err as Error).message));
   }
+  reveal();
+}
+
+/** On a narrow screen the report is below the inputs, so a run would change nothing the visitor can see: bring it into view. */
+function reveal() {
+  if (report.getBoundingClientRect().top < window.innerHeight - 120) return;
+  report.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 function render(r: AssuranceReport) {
@@ -80,9 +64,10 @@ function render(r: AssuranceReport) {
   const tile = (label: string, value: string, note: string, cls = '') => el('div', { class: 'try-tile' }, el('span', { class: 'label' }, label), el('strong', { class: cls }, value), el('small', {}, note));
   report.append(
     el('div', { class: 'try-tiles' },
-      tile('Confirmed, not billed', m(s.confirmedUnderBilledMinor), 'proven by the data', s.confirmedUnderBilledMinor ? 'bad' : ''),
+      // Over-billed first, as the command line's report gives them.
       tile('Confirmed, over-billed', m(s.confirmedOverBilledMinor), 'refund and dispute exposure', s.confirmedOverBilledMinor ? 'warn' : ''),
-      tile('Potential', `${m(s.potentialUnderBilledMinor)} / ${m(s.potentialOverBilledMinor)}`, 'not billed / over-billed, not yet confirmed'),
+      tile('Confirmed, not billed', m(s.confirmedUnderBilledMinor), 'proven by the data', s.confirmedUnderBilledMinor ? 'bad' : ''),
+      tile('Potential', `${m(s.potentialOverBilledMinor)} / ${m(s.potentialUnderBilledMinor)}`, 'over-billed / not billed, not yet confirmed'),
       tile('Findings', String(s.discrepancies), `${s.byConfidence.confirmed} confirmed · ${s.customers} customers`)),
     el('p', { class: 'sub' }, `Compared: ${r.compared.join('; ') || 'nothing yet: add what the provider counted'}.`),
   );
@@ -93,7 +78,8 @@ function render(r: AssuranceReport) {
   if (r.groups.length) {
     report.append(el('h2', {}, 'Causes, largest first'));
     for (const g of r.groups) {
-      const parts = [g.confirmedMinor ? `confirmed ${m(g.confirmedMinor)}` : '', g.potentialMinor ? `potential ${m(g.potentialMinor)}` : ''].filter(Boolean).join(' · ') || 'no money impact';
+      const x = groupMoney(r.discrepancies, g.id);
+      const parts = [x.confirmedUnder ? `confirmed, not billed ${m(x.confirmedUnder)}` : '', x.confirmedOver ? `confirmed, over-billed ${m(x.confirmedOver)}` : '', x.potentialUnder ? `potential, not billed ${m(x.potentialUnder)}` : '', x.potentialOver ? `potential, over-billed ${m(x.potentialOver)}` : ''].filter(Boolean).join(' · ') || 'no money impact';
       const findings = r.discrepancies.filter((d) => d.group === g.id);
       report.append(el('section', { class: 'try-cause' },
         el('h3', {}, g.title), el('p', { class: 'try-money' }, parts), g.advice ? el('p', { class: 'sub' }, g.advice) : null,
@@ -123,4 +109,9 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[type=file
 }
 $('sample').addEventListener('click', loadSample);
 $('run').addEventListener('click', run);
+// Enter in a field reconciles; the form is never sent anywhere. (A listener, not an onsubmit attribute: the site's
+// content policy runs no inline handlers.)
+document.getElementById('inputs')!.addEventListener('submit', (e) => { e.preventDefault(); run(); });
 field('config').value = SAMPLE_CONFIG;
+// The site's "Run the sample" buttons lead to /try/?sample=1: the visitor asked for a result, not for an empty form.
+if (new URLSearchParams(location.search).has('sample')) loadSample();

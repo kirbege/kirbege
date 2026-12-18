@@ -42,7 +42,7 @@ function handle(event) {
   }
 }
 
-createServer((req, res) => {
+const server = createServer((req, res) => {
   let raw = '';
   req.on('data', (c) => { raw += c; });
   req.on('end', () => {
@@ -58,4 +58,4 @@ createServer((req, res) => {
       send(400, { error: err.message });
     }
   });
-}).listen(Number(process.env.PORT ?? 4242), () => console.log(`listening on ${process.env.PORT ?? 4242}`));
+}).listen(Number(process.env.PORT ?? 4242), () => console.log(`listening on ${server.address().port}`)); // PORT=0: any free port

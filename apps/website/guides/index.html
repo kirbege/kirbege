@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="page">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -38,16 +39,16 @@
       <h1>Guides</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
-      <p class="lede">Start with a quick start: about 30 minutes from nothing to your first report. The other guides go deeper into one step each.</p>
+      <p class="lede">Start with the worked over-billing example, which runs on sample data, or with a quick start: about 30 minutes from nothing to your first report on your own data. The other guides go deeper into one step each.</p>
 
       <h2 id="start">Start here</h2>
       <div class="guide-cards">
-        <a class="guide-card" href="/guides/usage-based-billing-reconciliation/"><b>Usage-based billing reconciliation: a checklist</b><span>The four ledgers, eleven steps, the SQL for doing it by hand, and the mistakes that make a reconciliation lie.</span></a>
+        <a class="guide-card" href="/guides/find-over-billing/"><b>Find over-billing before the invoice closes</b><span>A worked example with six customers: the ways a customer is billed for more than they used, what counts as proof, and what can still be fixed. Runs with one command, on sample data.</span></a>
         <a class="guide-card" href="/guides/quick-start-stripe/"><b>Quick start: Stripe</b><span>A five-minute scan with a read-only key, then your first full report. 30 minutes.</span></a>
         <a class="guide-card" href="/guides/quick-start-metronome/"><b>Quick start: Metronome</b><span>The same with Metronome. 30 minutes.</span></a>
-        <a class="guide-card" href="/providers/"><b>Provider verification matrix</b><span>Duplicates, time limits, invoice close: what each provider does, and whether it is verified.</span></a>
+        <a class="guide-card" href="/guides/other-providers/"><b>Quick start: Lago, Orb, OpenMeter, Polar, Chargebee, 3scale</b><span>Link your plan, set the key, run. 15 minutes. Lago is checked against a real instance; the other five are experimental.</span></a>
+        <a class="guide-card" href="/guides/ai-token-billing/"><b>Reconcile AI token billing</b><span>Tokens priced per model, from your gateway’s table. LiteLLM’s spend log is the worked example, with Langfuse’s export as a second source.</span></a>
         <a class="guide-card" href="/guides/switch-billing-providers/"><b>Switch billing providers safely</b><span>Compare every customer’s invoice on the old and new provider before you cut over, with a report finance can sign off.</span></a>
-        <a class="guide-card" href="/guides/other-providers/"><b>Quick start: Lago, Orb, OpenMeter, Polar, Chargebee</b><span>Link your plan, set the key, run. 15 minutes.</span></a>
         <a class="guide-card" href="/try/"><b>Try it in your browser</b><span>A sample report, or your own files, with nothing to install.</span></a>
       </div>
 
@@ -62,19 +63,23 @@
       <div class="guide-cards">
         <a class="guide-card" href="/guides/run-it-every-day/"><b>Run it every day</b><span>GitHub Actions, GitLab CI or cron, with alerts through the hub.</span></a>
         <a class="guide-card" href="/guides/production-send-log/"><b>Name the event in production</b><span>A two-line send log, so findings say which event went missing.</span></a>
+        <a class="guide-card" href="/guides/estimate-ai-usage-cost/"><b>Estimate what AI usage cost</b><span>Your token counts priced with your own price book, by customer and model, with budgets. An estimate, not the provider’s bill.</span></a>
         <a class="guide-card" href="/guides/troubleshooting/"><b>Troubleshooting</b><span>Every message you might see, and what to do about it.</span></a>
       </div>
 
       <h2 id="understand">Understand the findings</h2>
       <div class="guide-cards">
         <a class="guide-card" href="/guides/how-discrepancies-work/"><b>How discrepancies work</b><span>Matching, categories, confirmed vs potential, money and deadlines, chain coverage and outcomes.</span></a>
-        <a class="guide-card" href="/guides/stripe-rejected-events/"><b>Find usage Stripe refused</b><span>Events Stripe refused, at once or after accepting them: find and price each one.</span></a>
+        <a class="guide-card" href="/guides/usage-based-billing-reconciliation/"><b>Usage-based billing reconciliation: a checklist</b><span>The four ledgers, eleven steps, the SQL for doing it by hand, and the mistakes that make a reconciliation lie.</span></a>
+        <a class="guide-card" href="/providers/"><b>Provider verification matrix</b><span>Duplicates, time limits, invoice close: what each provider does, and whether it is verified.</span></a>
         <a class="guide-card" href="/guides/duplicate-usage-events/"><b>Stop retries billing twice</b><span>The most common cause of double billing, and the fix.</span></a>
+        <a class="guide-card" href="/guides/stripe-rejected-events/"><b>Find usage Stripe refused</b><span>Events Stripe refused, at once or after accepting them: find and price each one.</span></a>
       </div>
 
       <h2 id="test">Test your integration</h2>
       <div class="guide-cards">
         <a class="guide-card" href="/guides/test-your-integration/"><b>Test your integration</b><span>Catch billing bugs in pull requests: record your app's usage requests in its own tests, and check webhooks.</span></a>
+        <a class="guide-card" href="/guides/drill-your-usage-reporting/"><b>Drill your usage reporting</b><span>Run your reporting through outages, lost answers, rate limits and your own job being down at the end of a period, with no provider account.</span></a>
       </div>
       <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a></nav>
     </article>
@@ -91,8 +96,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

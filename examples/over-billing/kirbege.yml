@@ -1,0 +1,14 @@
+# Six customers, one month, five ways a customer is billed for more than they used (and one that was never billed).
+# Run it with no flags: `kirbege assure` from this folder. The README says what each finding rests on.
+version: 1
+meter: { eventName: tokens, profile: stripe, unit: tokens }
+plans:
+  ai:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.00001" }   # 10 USD per million tokens
+assure:
+  ledger: ledger.csv
+  period: 2026-03
+  recording: recording.jsonl             # what your app sent; leave it out and only the totals are compared
+  usage: { file: provider-usage.csv }    # or: stripe / metronome (read-only)
+  invoices: { file: invoices.json }      # or: stripe / metronome; read from a provider, over-billing is at most potential

@@ -16,7 +16,7 @@ describe.skipIf(!hasPytest || !built)('pytest plugin (clients/python)', () => {
     const r = spawnSync('python3', ['-m', 'pytest', 'clients/python/tests', '-q', '-p', 'no:cacheprovider'], {
       cwd: root, encoding: 'utf8', env: { ...process.env, PYTHONPATH: `${root}clients/python/src` }, timeout: 120_000,
     });
-    expect(r.stdout + r.stderr).toMatch(/6 passed/);
+    expect(r.stdout + r.stderr).toMatch(/7 passed/);
     expect(r.status).toBe(0);
   }, 150_000);
 });

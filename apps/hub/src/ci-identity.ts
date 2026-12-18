@@ -16,10 +16,22 @@
  * name someone took, no longer matches. GitHub's `sub` claim changes format for repositories created after
  * 2026-07-15, so it is not used; repository_id and repository_owner_id are (docs.github.com, OIDC reference, read
  * 2026-12-10). GitLab: project_path, project_id, namespace_id, ref, ref_type, ref_protected, environment
- * (docs.gitlab.com, ID token authentication, read 2026-12-10).
+ * (docs.gitlab.com, ID token authentication, read 2026-12-10). GitHub jobs get a token only for the events in
+ * GITHUB_UPLOAD_EVENTS (event_name): others carry the default branch's ref while acting for someone else.
  */
 import { createPublicKey, verify } from 'node:crypto';
-import type { OidcFetch } from './oidc.js';
+import { signingKey, type Jwk, type OidcFetch } from './oidc.js';
+
+/** Clock skew allowed on an ID token's times: it is still accepted up to this long after its exp. */
+export const CI_TOKEN_SKEW_S = 60;
+
+/**
+ * The GitHub events a job may upload from: each runs code already on the ref it names. Others (pull_request_target,
+ * workflow_run, issue_comment, review and discussion events, check runs) carry the default branch's ref while often
+ * acting for an outside contributor, so a rule for main would let them in. merge_group runs on GitHub's own
+ * gh-readonly-queue ref, which a rule names on purpose.
+ */
+export const GITHUB_UPLOAD_EVENTS: ReadonlySet<string> = new Set(['push', 'schedule', 'workflow_dispatch', 'release', 'merge_group']);
 
 export const CI_TOKEN_TTL_MS = 30 * 60_000;
 export type CiProvider = 'github' | 'gitlab';
@@ -57,11 +69,13 @@ export interface CiIdentity {
    * (its token does not say whether an environment has protection rules).
    */
   environmentProtected: boolean | null;
+  /** The token's own id (jti) and its expiry (exp, seconds): an ID token is exchanged once (routes/ci.ts). */
+  jti: string;
+  exp: number;
   /** The workflow run (GitHub run_id) or pipeline (GitLab pipeline_id), for the audit log. */
   runId: string | null;
 }
 
-interface Jwk { kid?: string; kty: string; n?: string; e?: string }
 const keyCache = new Map<string, { at: number; keys: Jwk[] }>();
 const KEY_REFETCH_MS = 60_000;
 /** For tests: forget cached discovery documents and keys. */
@@ -76,7 +90,7 @@ export const CI_UNAVAILABLE_RETRY_S = RETRY_AFTER_FAILURE_MS / 1000;
 /** The issuer's signing keys, through its discovery document. The keys must be served from the issuer's own host. */
 async function issuerKeys(fetchImpl: OidcFetch, issuer: string, kid: string, now: number): Promise<Jwk | undefined> {
   const cached = keyCache.get(issuer);
-  const hit = cached && now - cached.at < 3_600_000 ? cached.keys.find((k) => k.kid === kid) : undefined;
+  const hit = cached && now - cached.at < 3_600_000 ? cached.keys.find((k) => signingKey(k, kid)) : undefined;
   if (hit) return hit;
   // A key id the issuer did not publish a minute ago is most likely made up: asked again at most once a minute, so
   // tokens naming keys that do not exist cannot make this hub fetch from the CI provider on every request. (A key
@@ -97,7 +111,8 @@ async function issuerKeys(fetchImpl: OidcFetch, issuer: string, kid: string, now
   }
   failedAt.delete(issuer);
   keyCache.set(issuer, { at: now, keys });
-  return keys.find((k) => k.kid === kid);
+  // signingKey: a key the issuer publishes for encryption, or for another algorithm, signs nothing here.
+  return keys.find((k) => signingKey(k, kid));
 }
 
 async function fetchKeys(fetchImpl: OidcFetch, issuer: string): Promise<Jwk[]> {
@@ -139,7 +154,7 @@ export async function verifyCiToken(idToken: string, o: { audience: string; issu
   const issuer = o.issuers.find((i) => i.issuer === unverified.iss);
   if (!issuer) throw new CiTokenError('ID token from a CI provider this hub does not accept');
   const jwk = await issuerKeys(o.fetch, issuer.issuer, header.kid, o.now.getTime());
-  if (jwk?.kty !== 'RSA' || !jwk.n || !jwk.e) throw new CiTokenError('unknown ID token signing key');
+  if (!jwk || typeof jwk.n !== 'string' || typeof jwk.e !== 'string') throw new CiTokenError('unknown ID token signing key');
   // A key that cannot be read, or a signature of the wrong shape, is a token that does not verify, not a fault here.
   let verified = false;
   try {
@@ -150,7 +165,7 @@ export async function verifyCiToken(idToken: string, o: { audience: string; issu
   const c = unverified;
 
   const t = o.now.getTime() / 1000;
-  const skew = 60;
+  const skew = CI_TOKEN_SKEW_S;
   if (typeof c.exp !== 'number' || c.exp < t - skew) throw new CiTokenError('ID token expired');
   if (typeof c.iat === 'number' && c.iat > t + skew) throw new CiTokenError('ID token issued in the future');
   if (typeof c.nbf === 'number' && c.nbf > t + skew) throw new CiTokenError('ID token not valid yet');
@@ -158,18 +173,27 @@ export async function verifyCiToken(idToken: string, o: { audience: string; issu
   if (!(aud === o.audience || (Array.isArray(aud) && aud.length === 1 && aud[0] === o.audience))) {
     throw new CiTokenError(`ID token is for another audience: ask your CI for one with audience ${o.audience}`);
   }
+  // GitHub and GitLab both give each ID token its own id: without one, the hub could not refuse a token used twice.
+  const jti = str(c.jti);
+  if (!jti || jti.length > 255) throw new CiTokenError('ID token without its id (jti)');
+  const exp = c.exp;
 
   if (issuer.provider === 'github') {
     const repository = str(c.repository); const repositoryId = str(c.repository_id); const ownerId = str(c.repository_owner_id); const ref = str(c.ref);
     if (!repository || !repositoryId || !ownerId || !ref) throw new CiTokenError('ID token without the repository claims');
-    return { provider: 'github', issuer: issuer.issuer, repository: repository.toLowerCase(), repositoryId, ownerId, ref, refProtected: null, environment: str(c.environment), environmentProtected: null, runId: str(c.run_id) };
+    // Only events that run the ref's own code get a token, whatever the rule (GITHUB_UPLOAD_EVENTS).
+    const event = str(c.event_name);
+    if (!event || !GITHUB_UPLOAD_EVENTS.has(event)) {
+      throw new CiTokenError(`A ${event ?? 'job without an event_name'}${event ? ' job' : ''} cannot get a token: only push, schedule, workflow_dispatch, release and merge_group jobs can, because other events can run someone else's code under the branch's name.`);
+    }
+    return { provider: 'github', issuer: issuer.issuer, repository: repository.toLowerCase(), repositoryId, ownerId, ref, refProtected: null, environment: str(c.environment), environmentProtected: null, runId: str(c.run_id), jti, exp };
   }
   const repository = str(c.project_path); const repositoryId = str(c.project_id); const ownerId = str(c.namespace_id); const name = str(c.ref);
   if (!repository || !repositoryId || !ownerId || !name) throw new CiTokenError('ID token without the project claims');
   const ref = c.ref_type === 'tag' ? `refs/tags/${name}` : `refs/heads/${name}`;
   const refProtected = c.ref_protected === true || c.ref_protected === 'true';
   const environmentProtected = c.environment_protected === true || c.environment_protected === 'true';
-  return { provider: 'gitlab', issuer: issuer.issuer, repository: repository.toLowerCase(), repositoryId, ownerId, ref, refProtected, environment: str(c.environment), environmentProtected, runId: str(c.pipeline_id) };
+  return { provider: 'gitlab', issuer: issuer.issuer, repository: repository.toLowerCase(), repositoryId, ownerId, ref, refProtected, environment: str(c.environment), environmentProtected, runId: str(c.pipeline_id), jti, exp };
 }
 
 export interface CiRule { id: string; org_id: string; project_id: string; provider: CiProvider; issuer: string; repository: string; repository_id: string | null; owner_id: string | null; ref: string | null; environment: string | null; scope: 'read' | 'write' }
@@ -189,6 +213,15 @@ export function ruleMatches(r: CiRule, id: CiIdentity): boolean {
   if (r.ref !== null && (r.ref !== id.ref || id.refProtected === false)) return false;
   if (r.environment !== null && (r.environment !== id.environment || (r.ref === null && id.environmentProtected !== true))) return false;
   return true;
+}
+
+/**
+ * The access a rule gives. Uploads need a rule that names a branch or tag (or, on GitLab, a protected environment):
+ * with neither, any branch of the repository could upload, a pull request's branch included. A rule saved with upload
+ * access and no ref (possible before this check) gives read access only, and Settings says so.
+ */
+export function effectiveScope(r: Pick<CiRule, 'provider' | 'ref' | 'environment' | 'scope'>): 'read' | 'write' {
+  return r.scope === 'write' && (r.ref !== null || (r.provider === 'gitlab' && r.environment !== null)) ? 'write' : 'read';
 }
 
 /** A repository path as people type it: owner/name, or a GitLab group path. Lowercased; null if not one. */

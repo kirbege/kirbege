@@ -2,14 +2,15 @@
  * The usage ledger: reading the usage your application recorded (CSV, TSV, JSON Lines), totalling it per customer,
  * and checking it before the first run (`kirbege ledger check`). The comparison itself is in assurance.ts.
  */
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
+import { repeatKey } from './engine/ledger.js';
 import { ConfigError } from './config.js';
-import { parseTimestamp, type MeterConfig } from './meter.js';
+import { ledgerTime, ledgerTimeProblem, parseTimestamp, type MeterConfig } from './meter.js';
 import { suggestLedgerColumns, suggestionYaml, type LedgerSuggestion } from './ledger-suggest.js';
-import { TOTALS_REPEAT_QUANTITY_COLUMN, TOTALS_REPEAT_ROWS_COLUMN, TOTALS_ROWS_COLUMN } from './ledger-sql.js';
+import { TOTALS_FIRST_TIME_COLUMN, TOTALS_REPEAT_QUANTITY_COLUMN, TOTALS_REPEAT_ROWS_COLUMN, TOTALS_ROWS_COLUMN } from './ledger-sql.js';
 import { columnRefs, assertMappedColumnsExist, compileLedgerColumns, evalColumnExpr, headerIndex, LedgerValueError, objectGetter, type CellGetter, type CompiledColumns, type LedgerColumns, type LedgerField } from './ledger-columns.js';
 
-const D = Decimal.clone({ precision: 50 });
+const D = Decimal;
 
 export interface LedgerRow {
   customer: string;
@@ -23,6 +24,8 @@ export interface LedgerRow {
   fields?: Record<string, string>;
   /** How many rows of the export this row stands for, when rows were summed while reading (compact). Default 1. */
   count?: number;
+  /** With `count`: the earliest time among the rows it stands for (`timestamp` is the latest). Unknown when not set. */
+  firstTimestamp?: string;
 }
 
 const CUSTOMER_KEYS = ['customer', 'customer_id', 'stripe_customer_id', 'customerId', 'account_id', 'user_id', 'workspace_id', 'org_id', 'team_id', 'tenant', 'tenant_id'];
@@ -70,7 +73,7 @@ export function splitCsvLine(line: string): string[] {
  * Tab-separated exports, as database clients write them (mysql --batch, psql -A -F with a tab): no quoting,
  * tabs and newlines inside values escaped as \t and \n, and NULL for an empty value.
  */
-function splitTsvLine(line: string): string[] {
+export function splitTsvLine(line: string): string[] {
   return line.split('\t').map((v) => {
     const t = v.trim();
     if (t === 'NULL' || t === '\\N') return '';
@@ -78,6 +81,28 @@ function splitTsvLine(line: string): string[] {
   });
 }
 const isTsvHeader = (line: string) => line.includes('\t');
+
+/**
+ * Why a row of a CSV or tab-separated export cannot be read by its header, or undefined when it can. A row with cells
+ * missing or left over puts values under the wrong columns or leaves them out, and every figure after it would be off
+ * with nothing to show for it, so it is refused and never guessed at. What is not a difference: empty cells past the
+ * header's last column, and no cell for a last column that has no name (a comma at the end of every line, or only of
+ * the header).
+ */
+export function rowWidthProblem(line: string, cells: readonly string[], header: readonly string[], tsv: boolean): string | undefined {
+  if (cells.length === header.length) return undefined;
+  if (cells.length > header.length ? cells.slice(header.length).every((c) => c === '') : header.slice(cells.length).every((h) => h === '')) return undefined;
+  const count = `${cells.length} ${cells.length === 1 ? 'cell' : 'cells'} where the header has ${header.length}`;
+  if (!tsv && line.split('"').length % 2 === 0) return `${count}, and a quote with no pair: a line break inside a value is not supported, so export the value without it`;
+  if (cells.length < header.length) return `${count}: the row is cut short (an export that was interrupted?)`;
+  return `${count}: ${tsv ? 'a tab inside a value must be written \\t' : 'a value with a comma in it needs quotes ("Acme, Inc")'}`;
+}
+/**
+ * A row of a tab-separated export without the spaces, carriage return or byte-order mark at its ends. The tabs
+ * stay: an empty first or last cell is a tab at the end of the line (psql -A writes an empty value as nothing), and
+ * taking it away would move every other cell one column over.
+ */
+const tsvRow = (line: string) => line.replace(/^[^\S\t]+|[^\S\t]+$/g, '');
 
 const pick = (row: Record<string, unknown>, keys: string[]) => {
   for (const k of keys) if (row[k] !== undefined && row[k] !== null && row[k] !== '') return String(row[k]);
@@ -107,24 +132,30 @@ export type LedgerParseOptions = {
    * engine could not tell repeats apart afterwards.
    */
   duplicates?: Map<string, { rows: number; quantity: Decimal }>;
+  /** The same repeats by the value of one kept field (a pricing dimension), then by customer: each value is compared on its own. */
+  duplicatesByValue?: { key: string; values: Map<string, Map<string, { rows: number; quantity: Decimal }>> };
   /**
    * Set to true when the export is warehouse totals (`ledger sql --totals`): each line then stands for many rows
    * (`count`), and the exact repeats it counted go to `duplicates`. Such a file has no rows to compare one by one.
    */
   totals?: { found: boolean };
+  /** The exact repeats' keys already seen: give one set to every file of a run that reads several, so a row two files hold is counted once. */
+  seen?: Set<string>;
 };
+
+/** A row with no value for the pricing dimension. */
+export const NO_VALUE = '(none)';
 
 export function parseLedger(text: string, source: string, opts: LedgerParseOptions = {}): LedgerRow[] {
   let pos = 0;
   return parseLedgerLines(() => {
-    while (pos <= text.length) {
-      let nl = text.indexOf('\n', pos);
-      if (nl === -1) nl = text.length;
-      const line = text.slice(pos, nl).trim();
-      pos = nl + 1;
-      if (line) return line;
-    }
-    return null;
+    if (pos > text.length) return null;
+    let nl = text.indexOf('\n', pos);
+    if (nl === -1) nl = text.length;
+    // As it is: parseLedgerLines skips a blank line and takes the ends off, by the rules of the format it finds.
+    const line = text.slice(pos, nl);
+    pos = nl + 1;
+    return line;
   }, source, opts);
 }
 
@@ -142,9 +173,30 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
   const compact = opts.compact;
   const cStart = compact ? parseTimestamp(compact.period.start)! : 0;
   const cEnd = compact ? parseTimestamp(compact.period.end)! : 0;
-  const groups = new Map<string, { row: LedgerRow; sum: Decimal; t: number | null }>();
+  // `first`: the earliest time in the group; null once a row stands for others and does not say when they start.
+  const groups = new Map<string, { row: LedgerRow; sum: Decimal; t: number | null; first: { t: number; at: string } | null }>();
+  const firstOf = (r: LedgerRow) => {
+    const at = (r.count ?? 1) > 1 ? r.firstTimestamp : r.timestamp;
+    const t = at === undefined ? null : ledgerTime(at);
+    return t === null ? null : { t, at: at! };
+  };
   const dupes = compact ? opts.duplicates : undefined;
-  const seenIds = new Set<string>();
+  const byValue = compact ? opts.duplicatesByValue : undefined;
+  const addRepeat = (into: Map<string, { rows: number; quantity: Decimal }>, customer: string, rows: number, quantity: string) => {
+    const d = into.get(customer) ?? { rows: 0, quantity: new D(0) };
+    d.rows += rows;
+    d.quantity = d.quantity.plus(quantity);
+    into.set(customer, d);
+  };
+  const repeat = (r: LedgerRow, rows: number, quantity: string) => {
+    if (dupes) addRepeat(dupes, r.customer, rows, quantity);
+    if (!byValue) return;
+    const v = r.fields?.[byValue.key]?.trim() || NO_VALUE;
+    const of = byValue.values.get(v) ?? new Map<string, { rows: number; quantity: Decimal }>();
+    byValue.values.set(v, of);
+    addRepeat(of, r.customer, rows, quantity);
+  };
+  const seenIds = opts.seen ?? new Set<string>();
   // A line of warehouse totals: the exact repeats the database counted among the rows it stands for.
   const repeatsOf = new WeakMap<LedgerRow, { rows: number; quantity: string }>();
   // Known from a CSV's header; JSON Lines are looked at line by line.
@@ -160,40 +212,35 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
   };
   const emit = (r: LedgerRow) => {
     if (!compact) { out.push(r); return; }
-    // As the engine reads times (engine/context ledgerTime): ISO-8601 with a zone, or unix seconds.
-    const t = r.timestamp === undefined ? null : parseTimestamp(r.timestamp) ?? (/^\d+$/.test(r.timestamp) ? Number(r.timestamp) * 1000 : null);
+    const t = r.timestamp === undefined ? null : ledgerTime(r.timestamp);
     if (r.timestamp !== undefined && t === null) { out.push(r); return; } // unreadable: the engine reports it as always
     if (t !== null && t < cStart) { if (compact.outside) compact.outside.before++; outsideAt(r); return; }
     if (t !== null && t >= cEnd) { if (compact.outside) compact.outside.after++; outsideAt(r); return; }
     const rep = repeatsOf.get(r);
-    if (rep && dupes && r.billable !== false) {
-      const d = dupes.get(r.customer) ?? { rows: 0, quantity: new Decimal(0) };
-      d.rows += rep.rows;
-      d.quantity = d.quantity.plus(rep.quantity);
-      dupes.set(r.customer, d);
-    }
-    if (dupes && r.id !== undefined && r.id !== '' && r.billable !== false) {
-      const k = `${r.id}\u0000${r.customer}\u0000${new Decimal(r.quantity).toString()}\u0000${t ?? ''}`;
-      if (seenIds.has(k)) {
-        const d = dupes.get(r.customer) ?? { rows: 0, quantity: new Decimal(0) };
-        d.rows += 1;
-        d.quantity = d.quantity.plus(r.quantity);
-        dupes.set(r.customer, d);
-      } else seenIds.add(k);
+    if (rep && r.billable !== false) repeat(r, rep.rows, rep.quantity);
+    const own = (dupes || byValue) && r.billable !== false ? repeatKey(r, t) : null;
+    if (own !== null) {
+      // (With no ID, two rows alike under two values of the dimension are two events: each value is compared on its own.)
+      const k = !r.id && byValue ? `${own}\u0000${r.fields?.[byValue.key]?.trim() ?? ''}` : own;
+      if (seenIds.has(k)) repeat(r, 1, r.quantity);
+      else seenIds.add(k);
     }
     const key = `${r.customer}\u0000${r.billable === false ? 0 : 1}\u0000${t === null ? 0 : 1}\u0000${r.fields ? JSON.stringify(r.fields) : ''}`;
     const g = groups.get(key);
-    if (!g) { groups.set(key, { row: { ...r, count: r.count ?? 1 }, sum: new Decimal(r.quantity), t }); return; }
+    const first = firstOf(r);
+    if (!g) { groups.set(key, { row: { ...r, count: r.count ?? 1 }, sum: new D(r.quantity), t, first }); return; }
     g.sum = g.sum.plus(r.quantity);
     g.row.count! += r.count ?? 1;
     if (t !== null && (g.t === null || t > g.t)) { g.t = t; g.row.timestamp = r.timestamp!; }
+    if (!first) g.first = null;
+    else if (g.first && first.t < g.first.t) g.first = first;
   };
   const result = (): LedgerRow[] => {
     if (!compact) return out;
     const inside = new Set<string>();
     for (const g of groups.values()) {
-      const { id: _id, ...row } = g.row;
-      out.push({ ...row, quantity: g.sum.toString() });
+      const { id: _id, firstTimestamp: _first, ...row } = g.row;
+      out.push({ ...row, quantity: g.sum.toString(), ...(g.first ? { firstTimestamp: g.first.at } : {}) });
       inside.add(`${row.customer}\u0000${row.fields ? JSON.stringify(row.fields) : ''}`);
     }
     for (const [key, o] of seenOutside) {
@@ -202,8 +249,10 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
     }
     return out;
   };
+  // Set once the header has been read. Until then, and for every other format, a line is trimmed whole.
+  let tsvRows = false;
   const nextLine = (): string | null => {
-    for (let l = next(); l !== null; l = next()) { const t = l.trim(); if (t) return t; }
+    for (let l = next(); l !== null; l = next()) { const t = l.trim(); if (t) return tsvRows && t.length !== l.length ? tsvRow(l) : t; }
     return null;
   };
   const first = nextLine();
@@ -252,6 +301,15 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
         if (mapped === undefined || !/^-?\d+(\.\d+)?$/.test(mapped)) throw new ConfigError(`${where}: ${TOTALS_REPEAT_QUANTITY_COLUMN} "${raw}" is not a decimal number`);
         repeatsOf.set(row, { rows: Number(repeatRows), quantity: mapped });
       }
+      // The earliest time of the rows summed, read as the latest is: through the mapping, when there is one. A file
+      // written before this column existed has none, and the time its usage starts is then unknown.
+      const firstRaw = String(cell(TOTALS_FIRST_TIME_COLUMN) ?? '').trim();
+      if (firstRaw) {
+        const e = mapping?.exprs.timestamp;
+        const names = e ? columnRefs(e) : [];
+        const mapped = e && names.length === 1 ? evalColumnExpr(e, (name) => (name.toLowerCase() === names[0]!.toLowerCase() ? firstRaw : cell(name))) : firstRaw;
+        if (mapped) row.firstTimestamp = normalizeSqlTimestamp(mapped);
+      }
     }
     return row;
   };
@@ -278,6 +336,7 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
     return result();
   }
   const tsv = isTsvHeader(first);
+  tsvRows = tsv;
   const header = tsv ? splitTsvLine(first) : splitCsvLine(first);
   const hx = headerIndex(header);
   if (mapping) assertMappedColumnsExist(mapping, hx.has, header, source);
@@ -292,6 +351,8 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
   for (let line = nextLine(); line !== null; line = nextLine(), i++) {
     // Most exports never quote: split on commas directly, and fall back to the full CSV rules when they do.
     const cells = tsv ? splitTsvLine(line) : line.includes('"') ? splitCsvLine(line) : line.split(',').map((v) => v.trim());
+    const width = cells.length === header.length ? undefined : rowWidthProblem(line, cells, header, tsv);
+    if (width) throw new ConfigError(`${source}: row ${i + 1}: ${width}`);
     emit(build(`${source}: row ${i + 1}`, (keys) => {
       for (const c of indexOf.get(keys)!) { const v = cells[c]; if (v !== undefined && v !== '') return v; }
       return undefined;
@@ -314,8 +375,8 @@ export function aggregateLedger(rows: LedgerRow[], aggregation: MeterConfig['agg
     if (r.billable === false) continue;
     if (period) {
       if (!r.timestamp) throw new ConfigError(`ledger row for ${r.customer} has no timestamp, so it cannot be limited to the period`);
-      const ts = parseTimestamp(r.timestamp) ?? (/^\d+$/.test(r.timestamp) ? Number(r.timestamp) * 1000 : null);
-      if (ts === null) throw new ConfigError(`ledger timestamp "${r.timestamp}" is neither ISO-8601 with a timezone nor unix seconds`);
+      const ts = ledgerTime(r.timestamp);
+      if (ts === null) throw new ConfigError(ledgerTimeProblem(r.timestamp));
       if (ts < start! || ts >= end!) continue;
       const a = by.get(r.customer) ?? { sum: new D(0), count: 0 };
       if (!a.last || ts >= a.last.ts) a.last = { ts, q: new D(r.quantity) };
@@ -401,10 +462,13 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
   const tooPrecise: string[] = [];
   const combos = new Map<string, Set<string>>();
   
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const untrimmed = text.split(/\r?\n/).filter((l) => l.trim());
+  const lines = untrimmed.map((l) => l.trim());
   const format: LedgerCheck['format'] = lines[0]?.startsWith('{') ? 'jsonl' : lines[0] && isTsvHeader(lines[0]) ? 'tsv' : 'csv';
   const rows: { n: number; row: Record<string, unknown> }[] = [];
   let keys: string[] = [];
+  // Rows that do not line up with the header: counted, and left out of every check below, which would read the wrong cells.
+  const uneven: string[] = [];
   if (lines.length === 0) problems.push({ level: 'error', message: `${source} is empty` });
   else if (format === 'jsonl') {
     const bad: string[] = [];
@@ -419,11 +483,15 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
   } else {
     const split = format === 'tsv' ? splitTsvLine : splitCsvLine;
     keys = split(lines[0]!);
-    lines.slice(1).forEach((l, i) => {
+    // A tab-separated row keeps the tabs at its ends, as parseLedgerLines reads it.
+    (format === 'tsv' ? untrimmed.map(tsvRow) : lines).slice(1).forEach((l, i) => {
       const cells = split(l);
+      const width = rowWidthProblem(l, cells, keys, format === 'tsv');
+      if (width) { uneven.push(`row ${i + 2}: ${width}`); return; }
       rows.push({ n: i + 2, row: Object.fromEntries(keys.map((h, j) => [h, cells[j]])) });
     });
   }
+  if (uneven.length) problems.push({ level: 'error', message: `${n_(uneven.length, 'row')} ${uneven.length === 1 ? 'does' : 'do'} not line up with the header`, examples: sample(uneven) });
   const totalsKey = keys.find((k) => k.toLowerCase() === TOTALS_ROWS_COLUMN);
   // Mapped fields are read through their expressions; the others by their usual names.
   let mapping: CompiledColumns | undefined;
@@ -461,6 +529,9 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
   if (!columns.timestamp) problems.push({ level: 'warning', message: `No timestamp column (${TIME_KEYS.join(', ')}): every row will be taken as inside the period.${hint('timestamp')}` });
   if (!columns.id) problems.push({ level: 'warning', message: `No ID column (${ID_KEYS.join(', ')}): findings can say which customer is short, but not which event. Export the identifier your app sends to the provider (Stripe identifier, Metronome transaction_id).${hint('id')}` });
   if (opts.dimension && !columns.dimension) problems.push({ level: 'error', message: `No "${opts.dimension.key}" column, which the config prices by` });
+  // A header alone is how to ask for a mapping, so this waits until every column is found. Then it is an export that
+  // returned nothing, and reconciling it would compare the provider's count with no usage at all.
+  if (format !== 'jsonl' && lines.length === 1 && !problems.some((p) => p.level === 'error')) problems.push({ level: 'error', message: `${source} has a header and no rows. Its columns are found, but there is no usage to reconcile: if this is your export, it returned nothing, so check the query's dates and conditions` });
   const missingFields = (['customer', 'quantity', 'timestamp', 'id'] as const).filter((f) => !columns[f]);
   let suggestion: LedgerCheck['suggestion'];
   if (missingFields.length && keys.length) {
@@ -508,9 +579,8 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
     const rawT = fieldVal(row, n, 'timestamp', columns.timestamp);
     const t = rawT === undefined ? rawT : normalizeSqlTimestamp(rawT);
     if (columns.timestamp && t) {
-      let ms = parseTimestamp(t);
+      const ms = ledgerTime(t);
       if (ms === null && /^\d{13}$/.test(t)) millis.push(`${where}: ${t}`);
-      else if (ms === null && /^\d{1,11}$/.test(t)) ms = Number(t) * 1000;
       else if (ms === null && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(t)) noZone.push(`${where}: ${t}`);
       else if (ms === null) badTime.push(`${where}: "${t}"`);
       if (ms !== null && pStart !== null && pEnd !== null) {
@@ -570,7 +640,7 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
 
   return {
     ok: !problems.some((p) => p.level === 'error'),
-    format, rows: rows.length, columns, customers: customers.size, billableRows,
+    format, rows: rows.length + uneven.length, columns, customers: customers.size, billableRows,
     ...(opts.period && columns.timestamp ? { period: { ...opts.period, inside, before, after } } : {}),
     ...(columns.id ? { ids: { rowsWithId: [...idCount.values()].reduce((s, k) => s + k, 0), distinct: idCount.size, shared: shared.length } } : {}),
     quantity: { total: total.toString(), negative, fractional },

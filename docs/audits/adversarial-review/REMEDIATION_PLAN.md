@@ -65,7 +65,7 @@ deployed configuration before the first customer.
 
 STR-03 (redact by value), STR-04 (pin connected account), STR-05 (drop v1 ciphertexts), STR-07 (confirm disconnect),
 TEN-03 (verified-domain lookup), APP-03 (token expiry), APP-04 (Markdown escaping), REL-05 (jitter, network
-retries), FIN-P1 (price confirmed findings before potential ones), FIN-P2 (read numeric provider values as strings
+retries), FIN-P1 (price confirmed findings before potential ones; done 2026-12-15), FIN-P2 (read numeric provider values as strings
 where the API allows), APP-06 (update vitest).
 
 ## Regression tests to add to the product suite
@@ -97,4 +97,4 @@ Implemented after approval, with regression tests in the product suite. Full sui
 | ING-08 | Fixed | A Stripe scan retires its own findings whose line ended inside the scanned window | same |
 | APP-01 | Fixed | With `NODE_ENV=production` (the container image): refuses `HUB_DEV_EMAIL_TO_LOG` and a public http base URL; any console mailer logs a warning. Local tunnels without `NODE_ENV` still work | started the built hub with each configuration |
 | STR-01 / REL-03 | Fixed | Exchange outside any transaction (60 s lease, migration 033), 20 s timeout, new token stored at once, lease cleared on failure; an interrupted refresh is reported as that, not as a revocation | `apps/hub/test/stripe-connect.test.ts` |
-| Not done (P2/P3) | Open | REL-02 (slow re-ingest under the org lock), TEN-01/02, TEN-03, STR-02…07, APP-02…06, PROV-04/05, REL-04/05, ING-09, FIN-P1…P5, website wording and provider labels | — |
+| Not done (P2/P3) | Open | REL-02 (slow re-ingest under the org lock), TEN-01/02, TEN-03, STR-02…07, APP-02…06, PROV-05 (PROV-04 fixed 2026-12-16), REL-04/05, ING-09, FIN-P2, P4, P5 (FIN-P1 fixed 2026-12-15, FIN-P3 2026-12-16), website wording and provider labels | — |

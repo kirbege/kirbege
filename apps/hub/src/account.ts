@@ -3,7 +3,7 @@
  * new-device email, the security history, the audit log of each organization), their sessions and linked
  * identities. System queries only: these rows belong to a person, not to an organization.
  */
-import type { Db } from './db.js';
+import { SLOW_STATEMENT_TIMEOUT_MS, type Db } from './db.js';
 import { hashSecret } from './crypto.js';
 import { membershipsOf, type SignInMethod } from './auth.js';
 import { audit } from './orgs.js';
@@ -168,7 +168,8 @@ export async function deleteAccount(db: Db, userId: string, options: DeleteAccou
     await tx.query('delete from login_tokens where email = $1', [u.email]);
     await tx.query('delete from users where id = $1', [userId]);
     return { organizationsLeft: orgs.length, commentsRemoved: removed.length };
-  });
+    // Deleting the user row clears them from every finding they touched: more than a page's statement may take.
+  }, { statementTimeoutMs: SLOW_STATEMENT_TIMEOUT_MS });
 }
 
 /** The account was already deleted (a second request, or another browser). */

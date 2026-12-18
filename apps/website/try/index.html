@@ -20,8 +20,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -29,7 +30,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -37,8 +38,8 @@
   <main id="main" class="wrap">
     <div class="pg-head">
       <div>
-        <h1>Try reconciliation on sample data</h1>
-        <p>Your usage records against what your billing provider counted and invoiced. It runs entirely in your browser, with the same engine as the CLI: <b>nothing is uploaded</b>. Start with the sample, or paste your own exports.</p>
+        <h1>Try reconciliation in your browser</h1>
+        <p>Your usage records against what your billing provider counted and invoiced. It runs entirely in your browser, with the same engine as the CLI: <b>nothing is uploaded</b>. Start with the sample, or load your own: a usage export and what the provider counted are enough for a first answer, with nothing installed.</p>
       </div>
       <div class="try-actions">
         <button type="button" id="sample" class="btn-ghost">Load the sample</button>
@@ -46,12 +47,12 @@
       </div>
     </div>
     <div class="try">
-      <form class="try-inputs" id="inputs" onsubmit="return false">
+      <form class="try-inputs" id="inputs">
         <label class="try-field"><span>Billing period</span>
           <input type="text" id="period" value="2026-01" spellcheck="false" aria-describedby="period-help">
           <small id="period-help">2026-01, last-month, or 2026-01-01..2026-02-01 (UTC)</small></label>
         <details open><summary>Your usage records <b>(required)</b></summary>
-          <p class="sub">CSV with customer, quantity, timestamp and, ideally, the ID your app sends to the provider.</p>
+          <p class="sub">CSV or JSON Lines with customer, quantity, timestamp and, ideally, the ID your app sends to the provider. Other column names: map them with <code>ledgerColumns</code> under “Meter and price”.</p>
           <input type="file" data-target="ledger" accept=".csv,.jsonl,.json,.txt" aria-label="Load usage records from a file">
           <textarea id="ledger" spellcheck="false" aria-label="Usage records"></textarea></details>
         <details open><summary>What the provider counted</summary>
@@ -67,11 +68,11 @@
           <input type="file" data-target="recording" accept=".jsonl,.json,.txt" aria-label="Load a recording from a file">
           <textarea id="recording" spellcheck="false" aria-label="Recording"></textarea></details>
         <details><summary>Meter and price</summary>
-          <p class="sub">The meter's rules and your plan, as in <code>kirbege.yml</code>.</p>
+          <p class="sub">The meter's rules, your plan and, when your export names its columns differently, <code>ledgerColumns</code>, as in <code>kirbege.yml</code>. One plan here; several plans and prices by model need the CLI.</p>
           <textarea id="config" spellcheck="false" aria-label="Meter and plans (YAML)"></textarea></details>
       </form>
       <section class="try-report" id="report" aria-live="polite">
-        <p class="sub">Load the sample or paste your exports, then Reconcile.</p>
+        <p class="sub">Load the sample or your own exports, then Reconcile.</p>
       </section>
     </div>
   </main>
@@ -87,8 +88,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/" aria-current="page">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

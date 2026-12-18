@@ -36,14 +36,27 @@ export async function usageRevenueWatched(tx: Tx, plan: string, now: Date): Prom
        select distinct on (project_id, period_start, period_end, lower(currency)) period_start, currency, minor_unit_digits, customers
        from runs where not sample and period_start >= $1 and period_start < $2
        order by project_id, period_start, period_end, lower(currency), generated_at desc)
-     select to_char(period_start at time zone 'UTC', 'YYYY-MM') as month, lower(currency) as currency, max(minor_unit_digits) as digits,
-            coalesce(sum((c->>'expectedChargeMinor')::bigint), 0)::text as expected
+     select to_char(period_start at time zone 'UTC', 'YYYY-MM') as month, lower(currency) as currency, minor_unit_digits as digits,
+            -- A customer whose plan the run could not tell is priced at one that may not be theirs: left out.
+            coalesce(sum((c->>'expectedChargeMinor')::bigint) filter (where not coalesce((c->>'priceUnknown')::boolean, false)), 0)::text as expected
      from latest, jsonb_array_elements(customers) c
-     group by 1, 2 order by 1, 2`,
+     group by 1, 2, 3 order by 1, 2, 3 desc`,
     [from, to],
   );
-  const totals: MonthTotal[] = rows.map((r) => ({ month: r.month, currency: r.currency, minorUnitDigits: Number(r.digits), expectedMinor: BigInt(r.expected) }));
-  const usd = months.map((m) => totals.find((t) => t.month === m && t.currency === 'usd')?.expectedMinor ?? 0n);
+  // Two projects can write one currency with different decimals: added in the most any of them has.
+  const digitsOf = new Map<string, number>();
+  for (const r of rows) digitsOf.set(r.currency, Math.max(digitsOf.get(r.currency) ?? 0, Number(r.digits)));
+  const totals: MonthTotal[] = [];
+  for (const r of rows) {
+    const minorUnitDigits = digitsOf.get(r.currency)!;
+    const expectedMinor = BigInt(r.expected) * 10n ** BigInt(minorUnitDigits - Number(r.digits));
+    const same = totals.find((t) => t.month === r.month && t.currency === r.currency);
+    if (same) same.expectedMinor += expectedMinor; else totals.push({ month: r.month, currency: r.currency, minorUnitDigits, expectedMinor });
+  }
+  // Cents, as the bands are: what is finer than that is dropped, below a band's own precision.
+  const usdDigits = digitsOf.get('usd') ?? 2;
+  const cents = (minor: bigint) => (usdDigits >= 2 ? minor / 10n ** BigInt(usdDigits - 2) : minor * 10n ** BigInt(2 - usdDigits));
+  const usd = months.map((m) => cents(totals.find((t) => t.month === m && t.currency === 'usd')?.expectedMinor ?? 0n));
   const hasUsd = totals.some((t) => t.currency === 'usd');
   const bandUsd = limitsFor(plan).usageRevenueUsd;
   const bandMinor = bandUsd === null ? null : BigInt(bandUsd) * 100n;

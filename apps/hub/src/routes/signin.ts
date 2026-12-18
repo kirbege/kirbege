@@ -11,8 +11,8 @@ export const DEVICE_COOKIE = 'kb_device';
 
 export function deviceHashOf(h: HubContext, c: Context<Env>): string {
   let secret = getCookie(c, DEVICE_COOKIE);
-  if (!secret || !/^mtd_[0-9A-Za-z]{43}$/.test(secret)) {
-    secret = newSecret('mtd_');
+  if (!secret || !/^kbd_[0-9A-Za-z]{43}$/.test(secret)) {
+    secret = newSecret('kbd_');
     setCookie(c, DEVICE_COOKIE, secret, { httpOnly: true, secure: h.cfg.secure, sameSite: 'Lax', path: '/', maxAge: 400 * 86_400 });
   }
   return hashSecret(secret);

@@ -62,6 +62,29 @@ describe('the early-access form', () => {
     expect(body.text).toContain('Form: xBccsomeoneexamplecomb');
   });
 
+  it('an interest that is only a property every object has is not one of the form\'s', async () => {
+    for (const interest of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const mail = resend();
+      expect((await earlyAccess(post({ email: 'ada@example.com', interest }), env(), mail.fetchImpl)).status).toBe(200);
+      expect(mail.calls[0]!.body.text).toContain('Interested in: The hosted hub\n');
+    }
+  });
+
+  it('stops reading a body at the limit, whether or not its size was stated', async () => {
+    const mail = resend();
+    // Stated: refused before the body is touched.
+    const stated = new Request(`${SITE}/api/early-access`, { method: 'POST', headers: { Origin: SITE, 'Content-Length': '5000000' }, body: '{}' });
+    expect((await earlyAccess(stated, env(), mail.fetchImpl)).status).toBe(413);
+    expect(stated.bodyUsed).toBe(false);
+    // Not stated (a stream): read no further than the limit.
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({ pull: (ctrl) => { pulled++; ctrl.enqueue(new Uint8Array(1024).fill(0x20)); } });
+    const streamed = new Request(`${SITE}/api/early-access`, { method: 'POST', headers: { Origin: SITE }, body: endless, duplex: 'half' } as RequestInit);
+    expect((await earlyAccess(streamed, env(), mail.fetchImpl)).status).toBe(413);
+    expect(pulled).toBeLessThan(10);
+    expect(mail.calls).toHaveLength(0);
+  });
+
   it('refuses a request that is not from the site, is not an email address, or is not the form', async () => {
     const mail = resend();
     const refused: [Request, number][] = [

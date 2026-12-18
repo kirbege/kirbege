@@ -23,7 +23,8 @@
         "amountMinor": 6000
       }
     ],
-    "totalMinor": 10900
+    "totalMinor": 10900,
+    "creditNotesMinor": 0
   },
   {
     "id": "in_cus_bolt",
@@ -49,7 +50,8 @@
         "amountMinor": 36000
       }
     ],
-    "totalMinor": 40900
+    "totalMinor": 40900,
+    "creditNotesMinor": 0
   },
   {
     "id": "in_cus_cove",
@@ -71,10 +73,11 @@
         "id": "il_usage",
         "kind": "usage",
         "description": "API requests",
-        "quantity": "0",
-        "amountMinor": 0
+        "quantity": "1200",
+        "amountMinor": 4000
       }
     ],
-    "totalMinor": 4900
+    "totalMinor": 8900,
+    "creditNotesMinor": 0
   }
 ]

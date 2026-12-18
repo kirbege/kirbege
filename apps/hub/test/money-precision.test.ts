@@ -153,6 +153,9 @@ describe('amounts typed into the dashboard', () => {
     expect(parseMajorToMinor('12.34', 2)).toBe(1234n);
     expect(parseMajorToMinor('1,234', 0)).toBe(1234n); // yen: no decimals
     expect(parseMajorToMinor('1.5', 0)).toBeNull();
+    expect(parseMajorToMinor('1,234,567.89', 2)).toBe(123_456_789n);
+    // A decimal comma: 12.34 to whoever typed it. Read as 1,234.00, a threshold would accept findings 100 times its size.
+    for (const typed of ['12,34', '12,3', '1,2345', '1234,567', '12,345,6', ',123', '1.234,56', '12.3,4']) expect(parseMajorToMinor(typed, 2), typed).toBeNull();
     expect(parseMajorToMinor('1.234', 3)).toBe(1234n); // dinar: three
     expect(parseMajorToMinor('1.2345', 3)).toBeNull();
     expect(parseMajorToMinor('90071992547409.91', 2)).toBe(BigInt(MAX));

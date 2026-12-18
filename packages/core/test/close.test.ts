@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { closeWindow, formatAssurance, formatAssuranceMarkdown, METER_PROFILES, parseLedger, reconcileRevenue, resolvePeriod, type SubmittedEvent } from '../src/index.js';
+import { closeWindow, formatAssurance, formatAssuranceMarkdown, METER_PROFILES, parseLedger, resolvePeriod, type SubmittedEvent } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 // February, Stripe-like rules: the invoice closes an hour after the period ends.
 const period = { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' };
@@ -32,6 +33,19 @@ describe('before the invoice closes', () => {
     const after = run('e1,acme,100,2026-02-10T10:00:00Z\ne2,acme,500,2026-02-11T10:00:00Z\n', [sent('e1', '2026-02-10T10:00:00Z', '2026-02-10T10:00:02Z')], '2026-03-01T02:00:00Z');
     expect(after.close).toMatchObject({ state: 'closed', fixable: [] });
     expect(formatAssurance(after)).toContain("Stripe closed this period's invoice at 2026-03-01 01:00 UTC (grace 1h): usage sent for it now is not billed");
+  });
+
+  it('the Markdown line gives over-billing that can still be corrected beside usage not billed', () => {
+    // free-1 is not billable in your records. It was sent four hours ago and counted: Stripe still takes a cancellation.
+    const r = reconcileRevenue({
+      period, plan, aggregation: 'sum', detectedAt: '2026-03-01T00:20:00Z', rules, providerTotals: { acme: '300' }, providerSource: 'stripe',
+      usage: parseLedger('id,customer,quantity,timestamp,billable\ne1,acme,100,2026-02-10T10:00:00Z,true\nfree-1,acme,200,2026-02-28T20:00:00Z,false\n', 'ledger.csv'),
+      submitted: [sent('e1', '2026-02-10T10:00:00Z', '2026-02-10T10:00:02Z'), sent('free-1', '2026-02-28T20:00:00Z', '2026-02-28T20:00:02Z', '200')], submittedSource: 'send.jsonl',
+      invoices: [{ id: 'in_1', customer: 'acme', period, currency: 'usd', status: 'draft', lines: [{ id: 'u', kind: 'usage', quantity: '300', amountMinor: 3000 }], totalMinor: 3000 }],
+    });
+    r.close = closeWindow(r, { rules, submitted: [], now: new Date('2026-03-01T00:20:00Z') });
+    expect(r.close).toMatchObject({ fixableUnderMinor: 0, fixableOverMinor: 2000 });
+    expect(formatAssuranceMarkdown(r)).toContain('before then (20.00 USD over-billed, confirmed).');
   });
 
   it('an event newer than the send log is not yet a loss: potential, not "never sent"', () => {

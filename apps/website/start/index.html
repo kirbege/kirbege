@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -40,21 +41,55 @@
       <h1>Get started with Kirbege</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
-      <p class="lede">Kirbege is a command-line tool and a set of libraries. You need Node 22 or newer, and no account. Start with whichever question matters more to you today: does our billing code do what we intend, or did last month’s billing match our usage?</p>
+      <p class="lede">Kirbege is a command-line tool and a set of libraries. You need Node 22 or newer, and no account. See it work on sample data first, then start with whichever question matters most to you today: did last month’s billing match our usage, will the provider we are moving to bill what the old one does, or does our billing code do what we intend?</p>
       <!-- on-this-page -->
 
       <div class="path-grid">
-        <div>
-          <h3>Test your billing</h3>
-          <p>Offline, deterministic, in a few minutes. No provider key needed.</p>
-          <p><a href="#test">Start with billing tests →</a></p>
-        </div>
         <div>
           <h3>Verify production billing</h3>
           <p>Read-only against your billing provider, with a restricted key.</p>
           <p><a href="#verify">Start with reconciliation →</a></p>
         </div>
+        <div>
+          <h3>Switch billing providers</h3>
+          <p>A key for each provider and a customer map. No usage export, no config.</p>
+          <p><a href="#switch">Start with the migration check →</a></p>
+        </div>
+        <div>
+          <h3>Test your billing</h3>
+          <p>Offline, deterministic, in a few minutes. No provider key needed.</p>
+          <p><a href="#test">Start with billing tests →</a></p>
+        </div>
       </div>
+
+      <h2 id="try">See it find an over-charge first</h2>
+      <p><strong>In your browser.</strong> <a href="/try/?sample=1">Run the sample</a>: the same engine as the CLI reconciles a month of sample data and shows each finding with its evidence. Nothing is installed and nothing is uploaded. You can then load your own files: a usage export and what the provider counted are enough for a first answer.</p>
+      <p><strong>From the command line.</strong> The repository holds one month of token usage for six customers, with six planted faults. One command reconciles it, with no key and no account:</p>
+<pre class="code"><span class="c">$ git clone https://github.com/Kirbege/kirbege &amp;&amp; cd kirbege/examples/over-billing</span>
+<span class="c">$ npx kirbege assure</span>
+8 discrepancies: 6 confirmed, 2 potential, 0 to investigate.
+  Confirmed, over-billed    35.00 USD
+  Confirmed, not billed     3.00 USD
+  Potential, over-billed    18.00 USD (not confirmed: each finding says what it rests on)</pre>
+      <p><a href="/guides/find-over-billing/">Find over-billing before the invoice closes</a> goes through each finding and what it rests on. The other examples also run with no account or network: <a href="https://github.com/Kirbege/kirbege/tree/main/examples/revenue-assurance">examples/revenue-assurance</a> for usage that was never billed, and <a href="https://github.com/Kirbege/kirbege/tree/main/examples/demo-company">examples/demo-company</a> for one month’s story from lost usage to the test that prevents it.</p>
+
+      <h2 id="verify">Verify what production actually billed</h2>
+      <p><strong>1. Without any configuration (Stripe).</strong> <code>scan</code> reads a year of meters and finalized invoices and lists usage that was counted but not billed. Use a test-mode key first; for live data, a restricted read-only key and explicit consent. A live secret key (<code>sk_live_</code>) is always refused.</p>
+<pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_test_...</span>
+<span class="c">$ npx kirbege scan</span>                    <span class="c"># live: rk_live_ key and --allow-live-read</span></pre>
+      <p><strong>2. The full reconciliation: Stripe, Metronome or Lago, and <a href="/providers/">five more providers in experimental support</a>.</strong> <code>init</code> asks a few questions and writes <code>kirbege.yml</code>: where your usage export is, which provider, how its customer IDs map to yours. <code>ledger export --totals</code> sums your usage per customer in your own database, read-only. <code>assure</code> compares recorded, sent, counted and invoiced usage for the period.</p>
+<pre class="code"><span class="c">$ npx kirbege init</span>
+<span class="c">$ npx kirbege ledger export --table usage_events --totals</span>   <span class="c"># one line per customer; the rows stay in your database</span>
+<span class="c">$ npx kirbege assure</span></pre>
+      <p>Totals from Postgres, BigQuery or Snowflake are enough for a first run: name your usage table’s columns under <code>ledgerColumns</code> in <code>kirbege.yml</code> and the command writes and runs the query. With an export of rows from anywhere else, run <code>kirbege ledger check</code> on it first.</p>
+      <p>The quick starts take you through it with each provider’s keys and quirks: <a href="/guides/quick-start-stripe/">Stripe</a>, <a href="/guides/quick-start-metronome/">Metronome</a>, and <a href="/guides/other-providers/">Lago and the others</a>. Exporting your usage, with SQL for common schemas: <a href="/guides/export-your-usage/">Export your usage</a>.</p>
+      <p><strong>3. Run it every day.</strong> A scheduled CI job catches problems while the invoice is still a draft and they can be fixed the normal way: <a href="/guides/run-it-every-day/">Run it every day</a>.</p>
+
+      <h2 id="switch">Check a switch of billing providers</h2>
+      <p>While the old and the new provider both receive your usage, <code>migrate compare</code> reads each customer’s invoices from both and says who matches, who differs and by how much. It needs a key for each provider and a customer map, and nothing else: no usage export, no plans and no <code>kirbege.yml</code>. It only reads, and it exits 1 until every customer matches.</p>
+<pre class="code"><span class="c">$ npx kirbege customers --from stripe --to metronome -o migration-map.csv</span>
+<span class="c">$ npx kirbege migrate compare --from stripe --to metronome --map migration-map.csv --period last-month</span></pre>
+      <p><code>customers</code> pairs the two providers’ customers for Stripe and Metronome; for other providers, write the three-column map by hand. The guide has real output and the sign-off report: <a href="/guides/switch-billing-providers/">Switch billing providers safely</a>.</p>
 
       <h2 id="test">Test your billing before you deploy</h2>
       <p><strong>1. Write a starter scenario file and run it.</strong> <code>init --tests</code> writes <code>billing-tests.yml</code> with a meter, a few plans and sixteen scenarios covering retries, tier boundaries, minimums and rounding. <code>run</code> prices each one and compares it with what the scenario expects.</p>
@@ -75,24 +110,9 @@ Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
     <span class="k">config:</span> billing-tests.yml
     <span class="k">baseline:</span> billing-baseline.json</pre>
       <p>Anywhere else, <code>npx kirbege run -f junit -o results.xml</code> produces a report GitLab, Jenkins and CircleCI display; the <a href="https://github.com/Kirbege/kirbege/tree/main/examples/gitlab-ci">GitLab example</a> is ready to copy.</p>
-      <p><strong>5. Test what your code actually sends.</strong> Scenario files test your billing rules. The recorder tests your code: it stands in for Stripe or Metronome while your own test suite runs, in any language, and can lose responses or simulate an outage. <a href="/guides/test-your-integration/">Test your integration</a> walks through it.</p>
-
-      <h2 id="verify">Verify what production actually billed</h2>
-      <p><strong>1. Without any configuration (Stripe).</strong> <code>scan</code> reads a year of meters and finalized invoices and lists usage that was counted but not billed. Use a test-mode key first; for live data, a restricted read-only key and explicit consent. A live secret key (<code>sk_live_</code>) is always refused.</p>
-<pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_test_...</span>
-<span class="c">$ npx kirbege scan</span>                    <span class="c"># live: rk_live_ key and --allow-live-read</span></pre>
-      <p><strong>2. The full reconciliation, any supported provider.</strong> <code>init</code> asks a few questions and writes <code>kirbege.yml</code>: where your usage export is, which provider, how its customer IDs map to yours. <code>ledger check</code> reads your export the way the reconciliation will and lists anything that would weaken it. <code>assure</code> compares recorded, sent, counted and invoiced usage for the period.</p>
-<pre class="code"><span class="c">$ npx kirbege init</span>
-<span class="c">$ npx kirbege ledger check</span>
-<span class="c">$ npx kirbege assure</span></pre>
-      <p>The quick starts take you through it with each provider’s keys and quirks: <a href="/guides/quick-start-stripe/">Stripe</a>, <a href="/guides/quick-start-metronome/">Metronome</a>, and <a href="/guides/other-providers/">Lago and the others</a>. Exporting your usage, with SQL for common schemas: <a href="/guides/export-your-usage/">Export your usage</a>.</p>
-      <p><strong>3. Run it every day.</strong> A scheduled CI job catches problems while the invoice is still a draft and they can be fixed the normal way: <a href="/guides/run-it-every-day/">Run it every day</a>.</p>
-
-      <h2 id="try">Try it without installing anything</h2>
-      <ul>
-        <li><a href="/try/">The interactive demo</a> runs the same engine as the CLI in your browser, on sample data. Nothing is uploaded.</li>
-        <li>The repository’s examples run with no account or network: <code>git clone https://github.com/Kirbege/kirbege</code>, then follow <a href="https://github.com/Kirbege/kirbege/tree/main/examples/revenue-assurance">examples/revenue-assurance</a> for a reconciliation, or <a href="https://github.com/Kirbege/kirbege/tree/main/examples/demo-company">examples/demo-company</a> for one month’s story from lost usage to the test that prevents it.</li>
-      </ul>
+      <p><strong>5. Test what your code actually sends.</strong> Scenario files test your billing rules. The recorder tests your code: it stands in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar while your own test suite runs, in any language, and can lose responses or simulate an outage. <a href="/guides/test-your-integration/">Test your integration</a> walks through it.</p>
+      <p><strong>6. Drill it through failures.</strong> <code>kirbege drill</code> runs your reporting job through seven failures around the end of a billing period: outages, answers that never arrive, rate limits, your own job being down. It compares what each would bill with a run where nothing failed, with no provider account. <a href="/guides/drill-your-usage-reporting/">Drill your usage reporting</a> walks through it.</p>
+<pre class="code"><span class="c">$ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T00:00:00Z -- npm run billing-drill</span></pre>
 
       <h2 id="next">Where to go next</h2>
       <ul>
@@ -118,8 +138,9 @@ Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

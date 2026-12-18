@@ -1,9 +1,9 @@
 /** Organization settings: projects, tokens, members, alerts, materiality, approvals, the audit log, hosted scans, export and deletion. */
-import { CONFIDENCE_MEANING, DIAGNOSTIC_NOTICE } from '@kirbege/core';
 import { type Context } from 'hono';
 import { membershipsOf, normalizeEmail, ROLE_RANK, type Role } from '../auth.js';
 import { addMember, addSlackChannel, audit, deleteOrganization, transferOwnership, listChannels, listProjectMonitoring, removeChannel, setExpectedInterval, createProject, createToken, HubError, listMembers, listProjects, listTokens, revokeToken, parseAccessUntil, setMateriality, setRetention, updateMember, checkAuditChain, parseAlertRule, setChannelRule, setMemberAlertRule } from '../orgs.js';
 import { coverageByProject, COVERAGE_DAYS } from '../coverage.js';
+import { organizationExport, streamOf } from '../org-export.js';
 import { disconnectStripe, finishStripeConnect, saveStripeKey, setScanSchedule, runHostedScan, startStripeConnect, takeStripeConnectState } from '../hosted-scan.js';
 import { auditLog, auditLogAfter, applyMaterialityRule } from '../queries.js';
 import { parseMajorToMinor } from '../money.js';
@@ -13,7 +13,7 @@ import { orgSecuritySection } from '../views/account.js';
 import { pendingPasskeys } from '../passkeys.js';
 import { listCiRules } from './ci.js';
 import { DEFAULT_CI_ISSUERS } from '../ci-identity.js';
-import { type HubContext, type Env } from './shared.js';
+import { TooManyRequests, type HubContext, type Env } from './shared.js';
 
 export function registerSettingsRoutes(h: HubContext): void {
   const { app, cfg, db, log, now, notifier, stripeApp, scanDeps, csrfFor, page, requireUser, orgAccess, requireConfirmed } = h;
@@ -80,8 +80,21 @@ export function registerSettingsRoutes(h: HubContext): void {
     if (!email) throw new HubError('Enter a valid email address');
     const role = String(body.role ?? 'member') as Role;
     if (!['admin', 'member', 'viewer', 'auditor'].includes(role)) throw new HubError('Unknown role');
-    await addMember(db, a.m.orgId, a.user.userId, email, role, parseAccessUntil(String(body.access_until ?? ''), role, now()));
-    await cfg.mailer.send({ to: email, subject: `You were added to ${a.m.orgName} on Kirbege`, text: `${a.user.email} added you to ${a.m.orgName} on Kirbege.\n\nSign in with this email address: ${cfg.baseUrl}/login` });
+    const until = parseAccessUntil(String(body.access_until ?? ''), role, now());
+    // An invitation is mail from the hub to someone who did not ask for it. Two limits besides the plan's member
+    // count, checked before anyone is added: what one person may cause in a day, across their organizations, and
+    // what one address may be sent in a day, whoever invites it.
+    if (!(await h.limiters.invite.allow(`user:${a.user.userId}`, now()))) throw new TooManyRequests(3600, 'You have invited as many people as one person can in a day. Try again tomorrow.');
+    if (!(await h.limiters.inviteEmail.allow(`address:${email}`, now()))) throw new TooManyRequests(3600, 'This address has been invited several times today. Try again tomorrow.');
+    const { userId } = await addMember(db, a.m.orgId, a.user.userId, email, role, until);
+    // Through the outbox (notify.ts): a mail provider's bad minute no longer fails the request after the member was
+    // added, and the invitation is sent again until it goes out. The words are the hub's; only the two names are theirs.
+    await notifier.sendToMember(a.m.orgId, userId, {
+      subject: `You were added to ${a.m.orgName} on Kirbege`,
+      text: `${a.user.email} added you to ${a.m.orgName} on Kirbege, as ${role === 'admin' || role === 'auditor' ? 'an' : 'a'} ${role}.\n\nSign in with this email address to see it. If you do not know ${a.user.email}, ignore this email: nothing happens unless you sign in.`,
+      url: `${cfg.baseUrl}/login`,
+      footer: `You get this because ${a.user.email} added this address to an organization on Kirbege.`,
+    });
     return c.redirect(at(a.m.orgId, 'members'), 303);
   });
 
@@ -131,7 +144,8 @@ export function registerSettingsRoutes(h: HubContext): void {
     return c.redirect(at(a.m.orgId, 'alerts'), 303);
   });
 
-  // Each member's own email rule.
+  // Each member's own email rule. Not confirmed, like a member's own alerts switch above: it changes only what that
+  // person is emailed, and asking for one and not the other would protect nothing.
   app.post('/o/:org/settings/alert-rule', async (c) => {
     const a = await orgAccess(c, 'viewer');
     const body = await c.req.parseBody();
@@ -207,12 +221,14 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/projects/:id/materiality', async (c) => {
     const a = await orgAccess(c, 'admin');
+    // The threshold decides which findings are folded away and, with the rule below, which are accepted unseen.
+    confirmed(c, a.m.orgId, 'rules');
     const body = await c.req.parseBody();
-    const digits = await db.tenant(a.m.orgId, async (tx) => (await tx.query<{ d: number | null }>('select (select minor_unit_digits from runs r where r.project_id = $1 order by uploaded_at desc limit 1) as d', [c.req.param('id')]))[0]?.d ?? 2, a.user.userId);
+    const digits = await db.tenant(a.m.orgId, async (tx) => (await listProjectMonitoring(tx)).find((p) => p.id === c.req.param('id'))?.minor_unit_digits ?? 2, a.user.userId);
     const text = String(body.amount ?? '').trim();
     const minor = text === '' ? 0n : parseMajorToMinor(text, digits);
-    if (minor === null) throw new HubError(`Enter an amount like 25 or 25.00, with at most ${digits} decimals`);
-    await setMateriality(db, a.m.orgId, a.user.userId, c.req.param('id'), minor);
+    if (minor === null) throw new HubError(`Enter an amount like 25 or 25.00: a point for the decimals, at most ${digits} of them`);
+    await setMateriality(db, a.m.orgId, a.user.userId, c.req.param('id'), minor, digits);
     // A lower threshold reopens findings the rule accepted that are no longer below it; a higher one, with the rule on, accepts more.
     await db.tenant(a.m.orgId, (tx) => applyMaterialityRule(tx, a.m.orgId, c.req.param('id'), { type: 'user', id: a.user.userId }), a.user.userId);
     return c.redirect(at(a.m.orgId, 'rules'), 303);
@@ -221,6 +237,8 @@ export function registerSettingsRoutes(h: HubContext): void {
   // The materiality rule: accept small confirmed findings as risk after each upload; turning it on runs it once now.
   app.post('/o/:org/settings/projects/:id/auto-accept', async (c) => {
     const a = await orgAccess(c, 'admin');
+    // Turning it on accepts findings as risk with nobody looking at them: confirmed.
+    confirmed(c, a.m.orgId, 'rules');
     const body = await c.req.parseBody();
     const on = body.on === '1';
     const projectId = c.req.param('id');
@@ -237,6 +255,8 @@ export function registerSettingsRoutes(h: HubContext): void {
   // When unusual usage is flagged: below a share, or above a multiple, of each customer's usual.
   app.post('/o/:org/settings/projects/:id/anomaly-thresholds', async (c) => {
     const a = await orgAccess(c, 'admin');
+    // Wide enough thresholds flag nothing: confirmed, like the other ways of silencing an alert.
+    confirmed(c, a.m.orgId, 'alerts');
     const body = await c.req.parseBody();
     const dropPct = String(body.drop_pct ?? '').trim();
     const spike = String(body.spike ?? '').trim();
@@ -253,6 +273,8 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/projects/:id/schedule', async (c) => {
     const a = await orgAccess(c, 'admin');
+    // Emptying it turns the missing-run alert off: confirmed.
+    confirmed(c, a.m.orgId, 'alerts');
     const body = await c.req.parseBody();
     const raw = String(body.hours ?? '').trim();
     await setExpectedInterval(db, a.m.orgId, a.user.userId, c.req.param('id'), raw === '' ? null : Number(raw));
@@ -292,12 +314,15 @@ export function registerSettingsRoutes(h: HubContext): void {
   app.post('/o/:org/settings/projects/:id/stripe-disconnect', async (c) => {
     hostedOn();
     const a = await orgAccess(c, 'admin');
+    // Disconnecting, or scanning never, stops the scans that find new issues: confirmed, like connecting.
+    confirmed(c, a.m.orgId, 'scan');
     await disconnectStripe(db, a.m.orgId, c.req.param('id'), a.user.userId);
     return c.redirect(at(a.m.orgId, 'scan'), 303);
   });
   app.post('/o/:org/settings/projects/:id/scan-schedule', async (c) => {
     hostedOn();
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId, 'scan');
     const raw = String((await c.req.parseBody()).hours ?? '').trim();
     await setScanSchedule(db, a.m.orgId, c.req.param('id'), a.user.userId, raw === '' ? null : Number(raw));
     return c.redirect(at(a.m.orgId, 'scan'), 303);
@@ -314,34 +339,13 @@ export function registerSettingsRoutes(h: HubContext): void {
     const a = await orgAccess(c, 'owner');
     // A link, not a form: after confirming, the browser comes straight back here and the download starts.
     requireConfirmed(c, `/o/${a.m.orgId}/settings/export`);
-    const data = await db.tenant(a.m.orgId, async (tx) => ({
-      exportedAt: now().toISOString(),
-      generatedBy: 'Kirbege hub',
-      scope: 'Everything this organization holds in the hub, except evidence pack files (listed by hash) and secrets (never exported)',
-      notice: DIAGNOSTIC_NOTICE,
-      confidenceMeaning: CONFIDENCE_MEANING,
-      organization: (await tx.query('select id, name, plan, retention_days, created_at from organizations'))[0],
-      members: await tx.query('select u.email, m.role, m.access_until, m.alerts, m.alert_min_amount, m.alert_min_confidence, m.created_at from memberships m join users u on u.id = m.user_id order by u.email'),
-      projects: await tx.query('select id, name, slug, expected_every_hours, materiality_minor, auto_accept_small, last_upload_at, created_at from projects order by created_at'),
-      apiTokens: await tx.query('select name, prefix, created_at, last_used_at, revoked_at from api_tokens order by created_at'),
-      slackChannels: await tx.query('select name, target_hint, min_amount, min_confidence, created_at from notification_channels order by created_at'),
-      runs: await tx.query('select * from runs order by uploaded_at'),
-      discrepancies: await tx.query('select * from discrepancies order by project_id, id'),
-      // Evidence packs by reference and hash; their files download one by one from each pack's page.
-      evidencePacks: await tx.query('select id, project_id, run_id, customer, period_start, period_end, events_sha256, markdown_sha256, bytes, uploaded_at from evidence_packs order by project_id, uploaded_at'),
-      findingComments: await tx.query('select c.project_id, c.discrepancy_id, u.email, c.body, c.created_at from finding_comments c left join users u on u.id = c.user_id order by c.created_at'),
-      runFindings: await tx.query('select run_id, discrepancy_id, confidence, impact_minor, is_new from run_findings'),
-      runFailures: await tx.query('select * from run_failures order by reported_at'),
-      drillRuns: await tx.query('select id, project_id, period_start, period_end, provider, commit_sha, ref_name, scenarios, differing, not_run, ledger_differs, scorecard, cli_version, generated_at, uploaded_at from drill_runs order by uploaded_at'),
-      usageAnomalies: await tx.query('select * from usage_anomalies order by detected_at'),
-      periodSignoffs: await tx.query('select s.project_id, s.period_start, s.period_end, s.currency, u.email as signed_by, s.signed_at, s.note, s.snapshot from period_signoffs s left join users u on u.id = s.signed_by order by s.signed_at'),
-      auditLog: await tx.query('select id, at, actor_type, actor_id, action, target, detail, prev_hash, hash from audit_log order by id'),
-      auditChain: await checkAuditChain(tx, a.m.orgId, true),
-    }), a.user.userId);
+    // Recorded before the first byte goes out (as the audit log's CSV is), so the entry exists whether or not the
+    // download is finished; the exported audit log then holds its own export.
     await db.tenant(a.m.orgId, (tx) => audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.exported', a.m.orgId), a.user.userId);
     c.header('Content-Type', 'application/json; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="kirbege-${a.m.orgId}.json"`);
-    return c.body(JSON.stringify(data, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2));
+    // Streamed, a page of each table at a time (org-export.ts): memory stays flat whatever the organization holds.
+    return c.body(streamOf(organizationExport(db, a.m.orgId, a.user.userId, now())));
   });
 
   app.post('/o/:org/settings/delete', async (c) => {

@@ -1,7 +1,8 @@
 /** Findings in plain words (explain.ts): built by Kirbege, so a model only narrates them. */
 import { describe, expect, it } from 'vitest';
 import { explainFinding, explainInputOf, type ExplainInput } from '../src/explain.js';
-import { parseLedger, reconcileRevenue } from '../src/index.js';
+import { parseLedger } from '../src/index.js';
+import { reconcileRevenue } from './known.js';
 
 const base: ExplainInput = {
   id: 'disc_1', title: 'Event evt_3 was never sent to the provider', category: 'missing_usage', confidence: 'confirmed', customer: 'cus_a', customerName: 'Acme',
@@ -35,7 +36,7 @@ describe('explainFinding', () => {
 
   it('never presents a potential or investigate finding as a loss', () => {
     expect(explainFinding({ ...base, confidence: 'potential' })).toMatchObject({
-      certainty: "Potential: this rests on Kirbege's model of the provider's rules, so it is not a confirmed loss until checked with the provider.",
+      certainty: "Potential: this rests on Kirbege's model of the provider's rules, on a match, or on your records being complete (the evidence says which), so it is not a confirmed loss until checked.",
       money: 'Possibly 123.45 USD of revenue not billed; not counted as a confirmed loss.',
     });
     expect(explainFinding({ ...base, confidence: 'investigate', amountMinor: -500 })).toMatchObject({
@@ -63,12 +64,12 @@ describe('explainFinding', () => {
     const plan = { name: 'std', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
     const report = reconcileRevenue({
       period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, plan, aggregation: 'sum',
-      usage: parseLedger('customer,quantity,timestamp,id\ncus_a,100,2026-01-05T00:00:00Z,e1\n'), providerTotals: { cus_a: '40' }, detectedAt: '2026-02-03T00:00:00Z',
+      usage: parseLedger('customer,quantity,timestamp,id\ncus_a,100,2026-01-05T00:00:00Z,e1\n'), providerTotals: { cus_a: '60' }, detectedAt: '2026-02-03T00:00:00Z',
     });
     const d = report.discrepancies[0]!;
     const e = explainFinding(explainInputOf(d, report.minorUnitDigits));
     expect(e.id).toBe(d.id);
-    expect(e.money).toBe('6.00 USD of revenue not billed.');
+    expect(e.money).toBe('4.00 USD of revenue not billed.');
     expect(e.next).toContain(d.recovery!.text);
   });
 });

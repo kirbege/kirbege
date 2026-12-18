@@ -47,7 +47,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "kirbege(**faults, allow_unexpected=False): faults for this test's session "
-                            "(lose_responses=[2], fail_requests, timeout_requests, rate_limit_requests, delay_requests, outages, preset)")
+                            "(lose_responses=[2], fail_requests, timeout_requests, rate_limit_requests, delay_requests, outages, "
+                            "unanswered, unknown_customers, preset)")
 
 
 def _setting(config: pytest.Config, name: str) -> Optional[str]:

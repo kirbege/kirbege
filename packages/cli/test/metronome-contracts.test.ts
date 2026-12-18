@@ -72,10 +72,63 @@ describe('Metronome contract overrides', () => {
     expect(calls.filter((c) => c.method !== 'GET').map((c) => c.path).every((p) => p === '/v1/usage' || p === '/v2/contracts/list')).toBe(true);
   });
 
-  it('without the contract, an overwritten price is a confirmed pricing difference', async () => {
-    const { report } = await run([usageLine(1000, 8)], null);
+  it('contracts read, and none changes the price: a price that is not the plan\'s is confirmed', async () => {
+    const { report } = await run([usageLine(1000, 8)], [contract({})]);
     expect(report.discrepancies.find((d) => d.cause === 'usage_price')).toMatchObject({ confidence: 'confirmed', impact: { amountMinor: 2000 } });
-    expect(report.warnings.join('\n')).toMatch(/Metronome contracts could not be read/);
+  });
+
+  it('contracts that could not be read: the same difference, either way, is only to investigate', async () => {
+    // One may hold an override: 0.08 and 0.12 a unit can each be what the customer agreed to pay.
+    for (const [cents, minor] of [[8, 2000], [12, -2000]] as const) {
+      const { report } = await run([usageLine(1000, cents)], null);
+      const d = report.discrepancies.find((x) => x.cause === 'usage_price')!;
+      expect([d.confidence, d.impact.amountMinor]).toEqual(['investigate', minor]);
+      expect(d.title).toContain('(to investigate: their Metronome contracts could not be read, and one may override the price)');
+      expect(report.warnings.join('\n')).toMatch(/Metronome contracts could not be read for 1 customer \(mt-acme: .*nothing priced with the plan is confirmed for them/);
+    }
+  });
+
+  // A free allowance of 1,000 units, then 0.10 a unit.
+  const ALLOWANCE = `version: 1
+meter: { eventName: api_requests, profile: metronome }
+plans:
+  growth:
+    currency: usd
+    includedUnits: 1000
+    usage: { type: per_unit, unitPrice: "0.10" }
+    metronome: { billableMetric: ${METRIC}, product: ${PRODUCT} }
+assure: { ledger: ledger.csv, period: 2026-11, invoices: metronome, failOn: never }
+`;
+  const LEDGER_1500 = 'id,customer,quantity,timestamp\ne1,mt-acme,1500,2026-11-10T12:00:00Z\n';
+  it('an overwrite replaces the whole rate: the plan\'s free allowance does not apply to it', async () => {
+    // 1,500 × 0.08 = 120.00. With the plan's allowance it would read as (1,500 − 1,000) × 0.08 = 40.00 and 80.00 too much.
+    const overwrite = { id: 'ov-1', created_at: '2026-01-02T00:00:00Z', starting_at: '2026-01-01T00:00:00Z', ending_before: null, product: { id: PRODUCT }, type: 'OVERWRITE', overwrite_rate: { rate_type: 'FLAT', price: 8, credit_type: USD } };
+    const { report } = await run([usageLine(1500, 8)], [contract({ overrides: [overwrite] })], undefined, { config: ALLOWANCE, ledger: LEDGER_1500 });
+    expect(report.discrepancies).toEqual([]);
+    // A multiplier scales the rate the plan describes, allowance and all: 500 × 0.05 = 25.00.
+    const half = { id: 'ov-2', created_at: '2026-01-02T00:00:00Z', starting_at: '2026-01-01T00:00:00Z', product: { id: PRODUCT }, type: 'MULTIPLIER', multiplier: 0.5 };
+    const scaled = await run([{ ...usageLine(1500, 5), total: 2500 }], [contract({ overrides: [half] })], undefined, { config: ALLOWANCE, ledger: LEDGER_1500 });
+    expect(scaled.report.discrepancies).toEqual([]);
+  });
+  it('a tiered override on a price with a free allowance or a cap is not modelled: to investigate', async () => {
+    const tiered = { id: 'ov-3', created_at: '2026-01-02T00:00:00Z', starting_at: '2026-01-01T00:00:00Z', product: { id: PRODUCT }, type: 'TIERED', priority: 1, override_tiers: [{ size: 400, multiplier: 1 }, { multiplier: 0.5 }] };
+    for (const [limit, words] of [['includedUnits: 1000', 'a free allowance'], ['maxBillableUnits: 1100', 'a cap on billable units']]) {
+      const { report } = await run([usageLine(1500, 8)], [contract({ overrides: [tiered] })], undefined, { config: ALLOWANCE.replace('includedUnits: 1000', limit!), ledger: LEDGER_1500 });
+      expect(report.discrepancies.map((d) => [d.confidence, d.cause])).toEqual([['investigate', 'usage_price']]);
+      expect(report.discrepancies[0]!.title).toContain(`a tiered override on a list price with ${words}`);
+    }
+  });
+
+  it('only this plan\'s usage in a custom pricing unit makes its price unknown, not another product\'s line', async () => {
+    const CREDITS = { id: '5f0a1c1e-7f4e-4a57-9d0b-3f1f0a6f8f11', name: 'Compute credits' };
+    const other: Line = { name: 'GPU hours', type: 'usage', product_id: '9d3f3a55-2a0b-4c5e-8a43-0c1b7f1f6a10', quantity: 3, total: 120, credit_type: CREDITS };
+    const beside = await run([usageLine(1000, 8), other], [contract({})]);
+    expect(beside.report.discrepancies.find((d) => d.cause === 'usage_price')).toMatchObject({ confidence: 'potential', notKnown: ['invoiced'], impact: { amountMinor: 2000 } }); // the other line names no plan: part of the price may be on it
+    expect(beside.report.discrepancies.some((d) => d.title.includes('custom pricing unit'))).toBe(false);
+    // The plan's own usage in the unit: the quantity is compared, and nothing is priced with the plan.
+    const own = await run([{ ...usageLine(900, 8), credit_type: CREDITS }], [contract({})]);
+    expect(own.report.discrepancies).toMatchObject([{ cause: 'invoice_quantity', impact: { amountMinor: null } }]);
+    expect(own.report.notChecked.join('\n')).toContain('mt-acme: the usage is charged in "Compute credits", a custom pricing unit, not in money');
   });
 
   it('an overwrite override covering the period is the customer\'s price: nothing to report', async () => {

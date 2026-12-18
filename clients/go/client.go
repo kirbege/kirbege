@@ -148,7 +148,7 @@ func (r *Recorder) Session(name string) *Session { return &Session{Recorder: r, 
 type Faults struct {
 	// LoseResponses: the provider accepts the request, the app gets no answer (a dropped connection).
 	LoseResponses []int `json:"loseResponses,omitempty"`
-	// FailRequests: answered 500 without reaching the provider.
+	// FailRequests: answered 503 without reaching the provider.
 	FailRequests []int `json:"failRequests,omitempty"`
 	// TimeoutRequests: never answered.
 	TimeoutRequests []int `json:"timeoutRequests,omitempty"`
@@ -158,6 +158,12 @@ type Faults struct {
 	DelayRequests map[int]int `json:"delayRequests,omitempty"`
 	// Outages: the provider answers Status (default 503) between From and To.
 	Outages []Outage `json:"outages,omitempty"`
+	// Unanswered: between From and To the provider accepts and records every usage request, and the answer never
+	// arrives, retries included. What the app does on its next run, believing nothing was sent, is what is tested.
+	Unanswered []Window `json:"unanswered,omitempty"`
+	// UnknownCustomers: customer IDs the provider does not know. Stripe refuses a v1 meter event for one with 404
+	// and keeps nothing.
+	UnknownCustomers []string `json:"unknownCustomers,omitempty"`
 	// Preset: a named set, such as "flaky-network" or "late-delivery".
 	Preset string `json:"preset,omitempty"`
 }
@@ -167,6 +173,12 @@ type Outage struct {
 	From   time.Time `json:"from"`
 	To     time.Time `json:"to"`
 	Status int       `json:"status,omitempty"`
+}
+
+// Window is a stretch of time by the recorder's clock, from From up to To.
+type Window struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
 }
 
 // Session is one test's session: as if against a fresh provider account, with its own requests, faults and
@@ -285,7 +297,7 @@ const (
 	Refused     Outcome = "refused"      // reached it, answered 4xx
 	Lost        Outcome = "lost"         // accepted, the response was lost
 	Replayed    Outcome = "replayed"     // an idempotent repeat
-	Failed      Outcome = "failed"       // a 500 fault
+	Failed      Outcome = "failed"       // a failRequests fault, answered 503
 	OutageHit   Outcome = "outage"       // during an outage
 	RateLimited Outcome = "rate_limited" // a 429 fault
 	TimedOut    Outcome = "timeout"      // never answered

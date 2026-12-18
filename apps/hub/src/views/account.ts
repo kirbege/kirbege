@@ -45,10 +45,13 @@ export function confirmPage(o: { email: string; csrf: string; next: string | nul
 </section>`;
 }
 
-export function signInRequiredPage(o: { orgName: string; orgId: string; policy: 'passkey' | 'sso'; owner: boolean; sso: boolean; awaitingApproval?: boolean; csrf: string }): Raw {
+export function signInRequiredPage(o: { orgName: string; orgId: string; policy: 'passkey' | 'sso'; owner: boolean; sso: boolean; approval?: 'needed' | 'requested' | null; csrf: string }): Raw {
   return html`<section class="narrow">
   <h1>${o.orgName} needs a stronger sign-in</h1>
-  ${o.awaitingApproval ? html`<p class="error">The passkey you used is waiting for an admin of ${o.orgName} to approve it (Settings → Security). It was added with only an email confirmation, and anyone who can read your email could do that. Ask an admin, or use a passkey ${o.orgName} already accepts.</p>` : ''}
+  ${o.approval === 'requested' ? html`<p class="error">The passkey you used is waiting for an admin of ${o.orgName} to approve it (Settings → Security). Tell one, by a way other than email, that you added it, or use a passkey ${o.orgName} already accepts.</p>`
+    : o.approval === 'needed' ? html`<p class="error">${o.orgName} has not approved the passkey you used. It was added with only an email confirmation, and anyone who can read your email could do that.</p>
+  <form method="post" action="/o/${o.orgId}/passkey-request" class="stack">${o.csrf ? csrfField(o.csrf) : ''}<button>Ask for this passkey to be approved</button></form>
+  <p class="muted">This shows the admins of ${o.orgName} this passkey's name and the day you added it, beside your email address. They see nothing about your passkeys unless you ask. If you do not know ${o.orgName}, do nothing.</p>` : ''}
   ${o.policy === 'passkey'
     ? html`<p>${o.orgName} asks members to sign in with a passkey${o.sso ? ' or its single sign-on' : ''}. Use your passkey below. No passkey yet? Add one on your Account page, then come back and use it.</p>
       ${passkeyForm('confirm', html`<button>Use my passkey</button>`, o.csrf, `/o/${o.orgId}`)}
@@ -90,12 +93,13 @@ ${o.error ? html`<p class="error">${o.error}</p>` : ''}
 <details class="how"><summary>Organizations that require a passkey</summary>
 <ul>
   <li>Such an organization accepts a passkey once one of its admins approves it, because adding one needs only an email confirmation.</li>
-  <li>A passkey added right after using an approved one is approved by the same organizations.</li>
+  <li>To keep those approvals for a new passkey, tick "Carry over approvals" when you add it, and use a passkey they already accept in the same step.</li>
 </ul></details>
 ${o.passkeys.length ? html`<div class="scroll"><table><thead><tr><th>Name</th><th>Added</th><th>Last used</th><th>Synced</th><th>Organizations that accept it</th><th></th></tr></thead><tbody>
 ${o.passkeys.map((p) => html`<tr><td>${p.name}</td><td>${when(p.created_at)}</td><td>${when(p.last_used_at)}</td><td>${p.backed_up ? 'yes' : 'this device only'}</td><td>${p.approved_for.length ? `approved by ${p.approved_for.length} organization${p.approved_for.length === 1 ? '' : 's'}` : 'none yet'}</td>
 <td>${f(`passkeys/${p.id}/remove`, html`<button class="link danger">Remove</button>`)}</td></tr>`)}</tbody></table></div>` : html`<p>You have no passkeys yet.</p>`}
 ${o.canAddPasskey ? passkeyForm('register', html`<label for="pk-name">Name it (so you can tell them apart)</label><input id="pk-name" name="name" maxlength="60" placeholder="Work laptop" required>
+  ${o.passkeys.some((p) => p.approved_for.length) ? html`<label><input type="checkbox" name="vouch" value="1" checked> Carry over approvals: first use a passkey your organizations already accept</label>` : ''}
   <button>Add a passkey</button>`, o.csrf) : html`<p><a class="btn" href="/confirm?next=/account">Add a passkey</a> <span class="muted">You confirm it is you first.</span></p>`}
 <noscript><p class="muted">Adding a passkey needs JavaScript.</p></noscript>
 
@@ -140,7 +144,7 @@ export const POLICY_LABEL: Record<SignInPolicy, string> = { any: 'Any sign-in me
 export function orgSecuritySection(o: {
   base: string; csrf: string; canEdit: boolean; owner: boolean; policy: SignInPolicy; sessionMaxHours: number | null;
   ssoAvailable: boolean; ssoIncluded: boolean; ssoUpsell: string; workosOrgId: string | null; ssoDomains: string[]; ssoDefaultRole: 'member' | 'viewer' | null;
-  /** Members' passkeys this organization has not approved (shown to admins while a rule is on). */
+  /** Passkeys whose owners asked this organization to approve them (shown to admins while a rule is on). */
   pendingPasskeys?: PendingPasskey[];
 }): Raw {
   const f = (action: string, inner: Raw, cls = 'inline') => html`<form method="post" action="${o.base}/${action}" class="${cls}">${csrfField(o.csrf)}${inner}</form>`;
@@ -153,15 +157,15 @@ ${o.ssoAvailable ? html`<dt>Single sign-on</dt><dd>${!o.ssoIncluded ? 'not inclu
 ${o.canEdit ? html`
 ${f('security/policy', html`<label for="policy">Members must sign in with</label><select id="policy" name="policy">${opt('any', POLICY_LABEL.any, o.policy)}${opt('passkey', POLICY_LABEL.passkey, o.policy)}${o.ssoAvailable && o.ssoIncluded && o.workosOrgId ? opt('sso', POLICY_LABEL.sso, o.policy) : ''}</select><button>Save</button>`)}
 <p class="muted">With single sign-on only, owners may still use a passkey, so a broken identity provider cannot lock you out. Turning a rule on does not sign anyone out: members are asked to sign in that way when they next open the organization.</p>
-<p class="muted">While a rule is on, a new passkey counts only once an admin approves it. An admin who loses their only approved passkey needs another admin to approve the replacement, so keep a second approved passkey (add it right after using the first) or a second admin: with neither, nobody in the organization can let you back in.</p>
+<p class="muted">While a rule is on, a new passkey counts only once an admin approves it. An admin who loses their only approved passkey needs another admin to approve the replacement, so keep a second approved passkey (add it with "Carry over approvals", using the first) or a second admin: with neither, nobody in the organization can let you back in.</p>
 ${o.policy !== 'any' ? html`<h3>Passkeys waiting for approval</h3>
-<p class="muted">A passkey added with only an email confirmation counts here once an admin approves it, because anyone who can read a member's email could add one.</p>
+<p class="muted">A passkey added with only an email confirmation counts here once an admin approves it, because anyone who can read a member's email could add one. It is listed here after the member uses it to open this organization and asks for it to be approved.</p>
 <ul class="muted">
   <li>Approve one only when the member tells you, by a way other than email, that they added it.</li>
-  <li>Passkeys added right after using one that already counts need no approval.</li>
+  <li>A passkey added with "Carry over approvals", using one that already counts in the same step, needs no approval.</li>
 </ul>
-${o.pendingPasskeys?.length ? html`<div class="scroll"><table><thead><tr><th>Member</th><th>Passkey</th><th>Added</th><th></th></tr></thead><tbody>
-${o.pendingPasskeys.map((p) => html`<tr><td>${p.email}</td><td>${p.name}</td><td>${when(p.created_at)}</td><td>${f(`security/passkeys/${p.id}/approve`, html`<button class="link">Approve</button>`)}</td></tr>`)}</tbody></table></div>` : html`<p>None.</p>`}` : ''}
+${o.pendingPasskeys?.length ? html`<div class="scroll"><table><thead><tr><th>Member</th><th>Passkey</th><th>Added</th><th>Asked</th><th></th></tr></thead><tbody>
+${o.pendingPasskeys.map((p) => html`<tr><td>${p.email}</td><td>${p.name}</td><td>${when(p.created_at)}</td><td>${when(p.requested_at)}</td><td>${f(`security/passkeys/${p.id}/approve`, html`<button class="link">Approve</button>`)}</td></tr>`)}</tbody></table></div>` : html`<p>None.</p>`}` : ''}
 ${f('security/session', html`<label for="smax">Sign in again every (hours, empty for the default)</label><input id="smax" name="hours" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="${o.sessionMaxHours ?? ''}"><button>Save</button>`)}
 ${o.ssoAvailable && !o.ssoIncluded ? html`
 <h3>Single sign-on and directory sync</h3>

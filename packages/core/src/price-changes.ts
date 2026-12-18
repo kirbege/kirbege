@@ -4,7 +4,7 @@
  * to the part its timestamp falls in).
  */
 import type { AssuranceReport } from './assurance.js';
-import { parseTimestamp } from './meter.js';
+import { ledgerTime, parseTimestamp } from './meter.js';
 import { isoTime } from './time.js';
 
 export const PRICE_SEGMENT_KEY = 'price from';
@@ -31,9 +31,13 @@ export function priceSegments(period: { start: string; end: string }, basePlan: 
   return out;
 }
 
-/** The part an instant belongs to (by its timestamp), or null outside the period. */
+/**
+ * The part an instant belongs to (by its timestamp), or null outside the period. The time is read as the engine
+ * reads a ledger's (ISO-8601 with a zone, or unix seconds): a row the engine counts in the period is never placed
+ * outside it here.
+ */
 export function segmentOf(segments: PriceSegment[], timestamp: string | undefined): PriceSegment | null {
-  const t = timestamp ? parseTimestamp(timestamp) : null;
+  const t = timestamp ? ledgerTime(timestamp) : null;
   if (t === null) return null;
   return segments.find((s) => t >= parseTimestamp(s.start)! && t < parseTimestamp(s.end)!) ?? null;
 }

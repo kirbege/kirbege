@@ -9,8 +9,8 @@
  *     Default 2 here.
  *   - Three-decimal: BHD, JOD, KWD, OMR and TND, as Stripe's documentation names them. Not measured (the test
  *     account cannot use them). IQD and LYD, three-decimal in ISO 4217, are not among them: default 2 here.
- * A provider that follows ISO 4217 for ISK, UGX, IQD or LYD needs `minorUnitDigits` set on the plan. Every other code,
- * a custom pricing unit included, has 2.
+ * Another provider may write a currency with other decimals (ISK, UGX, IQD, LYD and more): its invoices say which, and
+ * core converts them to the plan's (invoice-digits.ts). Every other code, a custom pricing unit included, has 2.
  */
 const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
 const THREE_DECIMAL = new Set(['bhd', 'jod', 'kwd', 'omr', 'tnd']);

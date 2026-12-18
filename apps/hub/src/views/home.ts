@@ -10,13 +10,13 @@ import { categoryLabel, type Exposure } from '@kirbege/core';
 import { html, type Raw } from './html.js';
 import { money } from '../money.js';
 import type { DiscrepancyRow, Overview, CauseRow, TrendRow } from '../queries.js';
+import type { Materiality } from '../totals.js';
 import type { ActivityRow, ProjectHealth, SinceLastRun } from '../workspace.js';
 import { percent, periodParam } from '../close.js';
 import { trendChart } from './chart.js';
 import { WORKFLOW_LABELS, workflowOf } from '../queries.js';
-import { csrfField, period, until, time, urgency, urgencyTag, exposure, nextStep, causeTitle, causeMoney, isSmallCause, smallLine, when, ago, SOURCE_LABEL, CONFIDENCE_LABEL } from './parts.js';
+import { counted, csrfField, otherCurrenciesNote, reopenedText, period, until, time, urgency, urgencyTag, nextStep, causeTitle, causeMoney, isSmallCause, smallLine, when, ago, SOURCE_LABEL, CONFIDENCE_LABEL } from './parts.js';
 import { anomaliesTable, closeBanner, type AnomalyRow } from './overview.js';
-import { exactMinor, addMinor } from '@kirbege/core';
 
 export interface HomeData {
   o: Overview;
@@ -33,7 +33,7 @@ export interface HomeData {
   now: Date;
   canUpload: boolean;
   canReview: boolean;
-  materialityMinor: number;
+  materiality: Materiality;
   /** Organization settings, for the set-up steps (alerts, schedule). */
   settingsHref: string;
   alertChannels: number;
@@ -74,7 +74,7 @@ export function homePage(base: string, x: HomeData): Raw {
   const since = x.since?.previousAt ? x.since : null;
   const recovered = e?.recoveredMinor ?? x.o.recoveredMinor;
   const chart = trendChart(x.trend ?? [], d, cur, { chartOnly: true });
-  const causesPart = causesSection(base, x, d, cur);
+  const causesPart = causesSection(base, x);
   // A figure with nothing in it steps back (muted, smaller), so the ones with money stand out.
   const minor = (label: string, href: string, value: Raw | string, empty: boolean, note: Raw | string) => html`<div class="figure${empty ? ' zero' : ''}"><dt>${label}</dt><dd><a class="figure-value" href="${href}">${value}</a><small>${note}</small></dd></div>`;
 
@@ -88,18 +88,20 @@ ${x.pending ? html`<p class="flash banner"><span>${x.pending} decision${x.pendin
 ${statusLine(base, x, m, closeCount, closeDeadline, confirmedUnder)}
 ${closeBanner(base, run, now)}
 <dl class="figures">
-  <div class="figure"><dt>Confirmed, not billed</dt><dd><a class="figure-value${confirmedUnder ? ' under' : ''}" href="${base}/discrepancies?active=1&amp;confidence=confirmed">${m(confirmedUnder)}</a><small>Revenue earned and not invoiced, in open issues your data proves.</small></dd></div>
+  <div class="figure"><dt>Confirmed, not billed</dt><dd><a class="figure-value${confirmedUnder ? ' under' : ''}" href="${base}/discrepancies?active=1&amp;confidence=confirmed&amp;direction=under">${m(confirmedUnder)}</a><small>Revenue earned and not invoiced, in open issues your data proves.</small></dd></div>
   <div class="figure"><dt>Not billed, share of invoiced</dt><dd>${lp && lp.foundBp !== null && lp.invoicedMinor !== null
     ? html`<a class="figure-value" href="${closeHref}">${percent(lp.foundBp)}</a><small>${thisPeriod}: ${m(lp.foundUnderMinor)} confirmed not billed was found, against ${m(lp.invoicedMinor)} invoiced.</small>`
+    : run.plan === 'stripe scan' ? html`<span class="figure-value none">Not known</span><small>The latest run is a Stripe scan. It reads a moving window, not one billing period, so there is no period's total to compare with.</small>`
     : html`<span class="figure-value none">Not known</span><small>The reconciliation for ${thisPeriod} did not read invoices, so there is nothing to compare with. <a href="${base}/connect">Add invoices</a></small>`}</dd></div>
-  <div class="figure"><dt>Confirmed, over-billed</dt><dd><a class="figure-value${over ? ' over' : ''}" href="${base}/discrepancies?active=1&amp;path=credit">${m(over)}</a><small>Customers charged too much: refund and dispute exposure.</small></dd></div>
+  <div class="figure"><dt>Confirmed, over-billed</dt><dd><a class="figure-value${over ? ' over' : ''}" href="${base}/discrepancies?active=1&amp;confidence=confirmed&amp;direction=over">${m(over)}</a><small>Customers charged too much: refund and dispute exposure.</small></dd></div>
 </dl>
 <dl class="figures minor">
   ${minor('Potential', `${base}/discrepancies?active=1&confidence=potential`, potential || potentialOver ? [potential ? `${m(potential)} not billed` : '', potentialOver ? `${m(potentialOver)} over-billed` : ''].filter(Boolean).join(' · ') : 'None', !potential && !potentialOver, 'Not yet confirmed: never added to the confirmed amounts.')}
   ${minor('Fixable before invoice close', `${base}/discrepancies?active=1&path=before_close&sort=deadline&dir=asc`, closeCount ? closeValue : 'None', !closeCount, closeCount ? html`${n(closeCount, 'issue')}; first deadline <b>${until(closeDeadline!, now)}</b>.` : 'No confirmed issue can still be fixed the normal way.')}
   ${minor('Recovered', `${base}/discrepancies?status=recovered`, recovered ? m(recovered) : 'None yet', !recovered, 'Billed after all, in settled issues: usage corrected, or invoiced with the provider\'s document.')}
 </dl>
-${prioritySection(base, x, d, cur)}
+${otherCurrenciesNote(x.o.others)}
+${prioritySection(base, x)}
 <div class="split">
   ${healthSection(base, x.health, now)}
   ${activitySection(base, x.activity, now)}
@@ -123,10 +125,12 @@ function statusLine(base: string, x: HomeData, m: (minor: number) => string, clo
     return html`<p class="status-line ${hours <= 24 ? 'fail' : 'warn'}" role="status"><b>${closeCount} issue${closeCount === 1 ? '' : 's'} can still be fixed before the invoice closes</b>: the first deadline is ${until(closeDeadline, now)}. After it, the money can only be billed or credited by hand. <a href="${base}/discrepancies?active=1&amp;path=before_close&amp;sort=deadline&amp;dir=asc">Fix them now</a></p>`;
   }
   if (x.counts.open > 0) return html`<p class="status-line warn" role="status"><b>${confirmedUnder ? `${m(confirmedUnder)} is confirmed not billed` : `${x.counts.open} open issue${x.counts.open === 1 ? '' : 's'}`}.</b> ${x.counts.open} issue${x.counts.open === 1 ? ' is' : 's are'} open; the ones to act on first are listed below.</p>`;
+  if (h.partlyChecked > 0) return html`<p class="status-line warn" role="status"><b>No open issue was found, but ${h.partlyChecked} customer${h.partlyChecked === 1 ? '' : 's'} could not be checked in full.</b> The latest reconciliation could not read or price everything of theirs. <a href="${base}/runs/${h.lastRun!.id}">See what it could not read</a></p>`;
+  if (h.scan?.note) return html`<p class="status-line warn" role="status"><b>No open issue was found, but the last Stripe scan did not read every invoice.</b> ${h.scan.note}</p>`;
   return html`<p class="status-line ok" role="status"><b>Billing is accounted for.</b> The latest reconciliation found no open issue${h.lastRun?.coverage ? html`, checking ${h.lastRun.coverage.checked} of ${h.lastRun.coverage.of} links of the billing chain (<a href="${base}/connect">which ones</a>)` : ''}.</p>`;
 }
 
-function prioritySection(base: string, x: HomeData, d: number, cur: string | null): Raw {
+function prioritySection(base: string, x: HomeData): Raw {
   if (x.priority.length === 0) {
     return html`<section aria-labelledby="act-h"><h2 id="act-h">Act on these first</h2><p class="empty-note">Nothing with money is open. ${x.counts.open ? html`<a href="${base}/discrepancies?active=1">${x.counts.open} open issue${x.counts.open === 1 ? '' : 's'}</a> carry no amount (setup problems or unexplained differences).` : 'New issues appear here when a reconciliation finds them.'}</p></section>`;
   }
@@ -141,7 +145,7 @@ function prioritySection(base: string, x: HomeData, d: number, cur: string | nul
     <a class="pr-title" href="${base}/discrepancies/${f.id}">${f.title}</a>
     <p class="pr-meta">${f.customer_name ?? f.customer} · ${categoryLabel(f.category)} · ${period(f.period_start, f.period_end)}</p>
   </div>
-  <div class="pr-money">${exposure(f.impact_minor, d, cur)}</div>
+  <div class="pr-money">${counted(f)}</div>
   <div class="pr-next"><b>${nextStep(f)}</b>${fixable ? html`<span>by ${when(f.recovery_deadline!)}, ${until(new Date(f.recovery_deadline!).toISOString(), x.now)}</span>` : f.assignee_email ? html`<span>with ${f.assignee_email}</span>` : html`<span>Status: ${WORKFLOW_LABELS[workflowOf(f.status, f.resolution)]}</span>`}</div>
 </li>`;
   })}</ol>
@@ -163,7 +167,7 @@ export function healthSection(base: string, h: ProjectHealth, now: Date, heading
     items.push(h.scan.lastError
       ? row('fail', 'Stripe scan', html`Failed ${time(h.scan.lastScanAt, now)}: ${h.scan.lastError}`)
       : h.scan.connected
-        ? row('ok', 'Stripe scan', html`Connected (${h.scan.mode === 'live' ? 'live, read-only' : 'test mode'}); last scan ${time(h.scan.lastScanAt, now)}${h.scan.everyHours ? `, every ${h.scan.everyHours} hours` : ', on request'}`)
+        ? row(h.scan.note ? 'warn' : 'ok', 'Stripe scan', html`Connected (${h.scan.mode === 'live' ? 'live, read-only' : 'test mode'}); last scan ${time(h.scan.lastScanAt, now)}${h.scan.everyHours ? `, every ${h.scan.everyHours} hours` : ', on request'}${h.scan.note ? html`. ${h.scan.note}` : ''}`)
         : row('info', 'Stripe scan', 'Not connected'));
   }
   const cov = run?.coverage;
@@ -185,7 +189,7 @@ const ACTIVITY: Record<string, (a: ActivityRow) => string> = {
   'discrepancy.commented': () => 'Commented',
   'discrepancy.decision_proposed': (a) => `Proposed ${WORKFLOW_LABELS[(a.detail.workflow as keyof typeof WORKFLOW_LABELS)] ?? 'a decision'}, waiting for approval`,
   'discrepancy.decision_approved': () => 'Approved a decision',
-  'discrepancy.reopened': () => 'Reopened: the correction did not reach the bill',
+  'discrepancy.reopened': (a) => reopenedText(a.detail),
   'discrepancy.rule_accepted': () => 'Accepted as small by the materiality rule',
   'project.stripe_connected': () => 'Stripe connected',
   'project.stripe_disconnected': (a) => `Stripe disconnected${a.detail.reason ? `: ${a.detail.reason as string}` : ''}`,
@@ -201,13 +205,13 @@ ${rows.length ? html`<ol class="activity">${rows.map((a) => html`<li>
 </li>`)}</ol>` : html`<p class="empty-note">Nothing yet.</p>`}</section>`;
 }
 
-function causesSection(base: string, x: HomeData, d: number, cur: string | null): Raw {
-  const top = x.causes.filter((g) => !isSmallCause(g, x.materialityMinor)).slice(0, 3);
-  const small = x.causes.filter((g) => isSmallCause(g, x.materialityMinor));
-  const smallNote = small.length ? html`<p class="muted folded">${smallLine(small.length, small.reduce((t, g) => addMinor(addMinor(t, Math.abs(exactMinor(g.confirmed))), Math.abs(exactMinor(g.potential))), 0), x.materialityMinor, d, cur, `${base}/discrepancies?active=1&view=causes&small=1`, 'smaller cause')}</p>` : '';
+function causesSection(base: string, x: HomeData): Raw {
+  const top = x.causes.filter((g) => !isSmallCause(g, x.materiality)).slice(0, 3);
+  const small = x.causes.filter((g) => isSmallCause(g, x.materiality));
+  const smallNote = small.length ? html`<p class="muted folded">${smallLine(small.length, x.materiality, `${base}/discrepancies?active=1&view=causes&small=1`, 'smaller cause')}</p>` : '';
   if (!top.length) return small.length ? html`<section aria-labelledby="causes-h"><h2 id="causes-h">Top causes</h2>${smallNote}</section>` : html``;
   return html`<section aria-labelledby="causes-h"><div class="section-head"><h2 id="causes-h">Top causes</h2><a href="${base}/discrepancies?active=1&amp;view=causes">All causes</a></div>
-<ol class="causes">${top.map((g) => html`<li><a href="${base}/discrepancies?active=1&amp;group=${g.group_id}">${causeTitle(g)}</a><br>${causeMoney(g, d, cur)}</li>`)}</ol>${smallNote}</section>`;
+<ol class="causes">${top.map((g) => html`<li><a href="${base}/discrepancies?active=1&amp;group=${g.group_id}">${causeTitle(g)}</a><br>${causeMoney(g)}</li>`)}</ol>${smallNote}</section>`;
 }
 
 function sampleBanner(base: string, x: HomeData): Raw {

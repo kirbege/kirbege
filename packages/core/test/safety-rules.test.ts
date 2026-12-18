@@ -41,10 +41,9 @@ describe('rule 3: no write-capable billing provider integration without review',
     'packages/stripe/src/probe.ts': '`stripe probe`: test-mode keys only (assertTestKey), creates and removes its own test objects',
     'packages/stripe/src/oauth.ts': 'Connect Stripe token exchange with connect.stripe.com (OAuth), not the billing API',
     'packages/stripe/src/webhooks.ts': 'replays signed test webhooks to the customer\'s own endpoint, not to Stripe',
-    'packages/metronome/src/client.ts': 'the Metronome client: refuses everything but GET and READ_ONLY_POSTS',
-    'packages/metronome/src/pricing.ts': 'contract-pricing reads Metronome exposes as POST (in READ_ONLY_POSTS)',
-    'packages/metronome/src/reconcile.ts': '/v1/usage queries (in READ_ONLY_POSTS)',
-    'packages/metronome/src/contracts.ts': '/v2/contracts/list, a contract read (in READ_ONLY_POSTS)',
+    // Approved in writing by the owner, 2026-12-14: Metronome moved onto the shared read-only client, which took over
+    // its one non-GET path. The four Metronome files listed here before send nothing themselves now.
+    'packages/providers/src/http.ts': 'the shared read-only client: GET, and POST only to the routes its adapter named as reads (postQuery; Metronome\'s READ_ONLY_POSTS, pinned below)',
     'packages/cli/src/hub-client.ts': 'uploads to the Kirbege hub the user configured, never to a billing provider',
     'packages/cli/src/assure.ts': 'uploads to the Kirbege hub (--upload), never to a billing provider',
     'packages/cli/src/stripe-commands.ts': 'uploads to the Kirbege hub (scan --upload), never to Stripe',
@@ -80,6 +79,21 @@ describe('rule 3: no write-capable billing provider integration without review',
       // Approved in writing by the owner, 2026-12-09: contract overrides, commits and credits for assure.
       '/v2/contracts/list',
     ].sort());
+  });
+
+  it('only the Metronome client gives the shared read-only client routes to POST to, and only its readers use them', () => {
+    // The shared client POSTs to nothing unless its adapter names read-only routes when it builds it. One adapter may.
+    const naming = SOURCES.filter((f) => /readOnlyPosts/.test(read(f))).sort();
+    expect(naming, 'rule 3: a second provider with POST reads needs the same review as a new POST route').toEqual(['packages/metronome/src/client.ts', 'packages/providers/src/http.ts']);
+    const posting = SOURCES.filter((f) => /\.postQuery\s*[<(]/.test(read(f))).sort();
+    expect(posting).toEqual(['packages/metronome/src/contracts.ts', 'packages/metronome/src/pricing.ts', 'packages/metronome/src/reconcile.ts']);
+    // The list is given to the client as it stands in the Metronome client, not a copy that could drift from the pinned one.
+    expect(read('packages/metronome/src/client.ts')).toMatch(/readOnlyPosts: READ_ONLY_POSTS\b/);
+    // The shared client has one sender, and its method is GET or the checked POST: no other method is written in it.
+    const http = read('packages/providers/src/http.ts');
+    expect([...http.matchAll(/'(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)'/g)].map((m) => m[1]).filter((m) => m !== 'GET' && m !== 'POST')).toEqual([]);
+    expect(http.match(/#send<T>\('POST'/g)).toHaveLength(1);
+    expect(http).toMatch(/if \(!this\.#readOnlyPosts\.has\(route\)\) throw new ProviderSafetyError[^\n]*\n\s*return this\.#send<T>\('POST'/);
   });
 
   it('the Stripe App reads Stripe only through the Kirbege client, never the Stripe SDK', () => {
@@ -135,6 +149,12 @@ describe('rules 7 and 8: no unsupported guarantees or certifications on the webs
     [/SOC ?2 (?:certified|compliant|type)|ISO ?27001 certified|GDPR[- ]compliant|PCI[- ](?:DSS )?compliant/i, 'a certification or compliance claim'],
     [/(?:certified|approved|endorsed) by (?:Stripe|Metronome|Orb|Lago|Chargebee)/i, 'a provider endorsement'],
     [/(?:Stripe|Metronome|Orb|Lago) (?:partner|certified)/i, 'a provider endorsement'],
+    // Over-billing: Kirbege reports what the data shows after the fact. It stops no charge and finds no fixed share.
+    [/protect(?:s|ed|ing)?\b[^.]{0,60}\bfrom (?:over-?billing|over-?charg|billing errors)/i, 'a claim to protect from over-billing'],
+    [/(?:prevent|stop|eliminate|block)(?:s|ed|ing)? (?:all |any )?(?:over-?billing|over-?charg|double[- ]billing|billing errors)/i, 'a claim to prevent over-billing'],
+    [/never (?:over-?bill|over-?charge|double[- ]bill)|no more (?:over-?billing|over-?charg)/i, 'a claim that customers are never over-billed'],
+    [/(?:every|all|any) (?:over-?charge|over-?billing|duplicate charge)s?\b(?! finding)/i, 'a claim to find every over-charge'],
+    [/(?:audit-?proof|dispute-?proof|bills? (?:are|is) (?:always )?(?:correct|accurate|right)\b)/i, 'a claim that bills are correct'],
   ];
   it('no page makes a claim the product cannot support', () => {
     const found: string[] = [];
@@ -143,5 +163,25 @@ describe('rules 7 and 8: no unsupported guarantees or certifications on the webs
       for (const [re, what] of BANNED) if (re.test(text)) found.push(`${p}: ${what} (${re.exec(text)![0]})`);
     }
     expect(found).toEqual([]);
+  });
+
+  it('the over-billing patterns catch the phrases they are for, and leave the site\'s own wording alone', () => {
+    const hit = (text: string) => BANNED.some(([re]) => re.test(text));
+    for (const bad of [
+      'Kirbege protects your customers from over-billing.',
+      'Protect revenue and customers from overcharges.',
+      'Prevent over-billing before it happens.',
+      'Stops double billing.',
+      'Never over-bill a customer again.',
+      'Catches every over-charge.',
+      'Know your bills are correct.',
+    ]) expect(hit(bad), bad).toBe(true);
+    for (const fine of [
+      'Find the over-charge before your customer does.',
+      'It shows each customer billed for more than you recorded.',
+      'A count above your records is potential, never confirmed on its own.',
+      'Every over-billing finding says what it rests on.',
+      'It reports what your data shows; it does not stop a charge.',
+    ]) expect(hit(fine), fine).toBe(false);
   });
 });

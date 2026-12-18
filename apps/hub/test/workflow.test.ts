@@ -61,8 +61,8 @@ describe('finding workflow', () => {
     expect(list).toContain('Accepted risk');
     expect(list).not.toContain('Event evt_3 was never sent');
     const csv = (await b.get(`${org.base}/discrepancies.csv?preamble=0`)).text;
-    expect(csv.split('\n')[0]).toMatch(/,workflow$/);
-    expect(csv).toMatch(/,false_positive\r?$/m);
+    expect(csv.split('\n')[0]).toMatch(/,workflow,counted_in,part_counted_in,counted,conflicts_with$/);
+    expect(csv).toMatch(/,false_positive,,,-180\.00,\r?$/m);
   });
 
   it('older clients keep working: the stored vocabulary is still accepted, and the API reports both', async () => {

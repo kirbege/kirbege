@@ -1,0 +1,12 @@
+{"id":"obs-a01","trace_id":"tr-a01","type":"GENERATION","start_time":"2026-11-03 09:12:44.120000","user_id":"acme","provided_model_name":"gpt-4o-mini","usage_details":{"input":120000,"output":30000,"total":150000}}
+{"id":"obs-a01-span","trace_id":"tr-a01","type":"SPAN","start_time":"2026-11-03 09:12:44.000000","user_id":"acme","provided_model_name":null,"usage_details":{}}
+{"id":"obs-a02","trace_id":"tr-a02","type":"GENERATION","start_time":"2026-11-09 16:40:02.008000","user_id":"acme","provided_model_name":"gpt-4o-mini","usage_details":{"input":80000,"output":20000,"total":100000}}
+{"id":"obs-a03","trace_id":"tr-a03","type":"GENERATION","start_time":"2026-11-14 11:05:31.550000","user_id":"acme","provided_model_name":"claude-sonnet-4-5","usage_details":{"input":160000,"output":40000,"input_cached_tokens":900000,"total":1100000}}
+{"id":"obs-b01","trace_id":"tr-b01","type":"GENERATION","start_time":"2026-11-04 08:00:10.000000","user_id":"bolt","provided_model_name":"gpt-4o-mini","usage_details":{"input":60000,"output":15000,"total":75000}}
+{"id":"obs-b02","trace_id":"tr-b02","type":"GENERATION","start_time":"2026-11-12 03:15:00.000000","user_id":"bolt","provided_model_name":"claude-sonnet-4-5","usage_details":{"input":100000,"output":25000,"total":125000}}
+{"id":"obs-b02","trace_id":"tr-b02","type":"GENERATION","start_time":"2026-11-12 03:15:00.000000","user_id":"bolt","provided_model_name":"claude-sonnet-4-5","usage_details":{"input":100000,"output":25000,"total":125000}}
+{"id":"obs-b03","trace_id":"tr-b03","type":"GENERATION","start_time":"2026-11-18 19:22:47.301000","user_id":"bolt","provided_model_name":"claude-sonnet-4-5","usage_details":{"input":180000,"output":70000,"total":250000}}
+{"id":"obs-b04","trace_id":"tr-b04","type":"GENERATION","start_time":"2026-11-20 20:45:10.000000","user_id":"bolt","provided_model_name":"gemini-2.5-pro","usage_details":{"input":90000,"output":10000,"total":100000}}
+{"id":"obs-c01","trace_id":"tr-c01","type":"GENERATION","start_time":"2026-11-21 13:30:00.000000","user_id":"cove","provided_model_name":"gemini-2.5-pro","usage_details":{"input":30000,"output":5000,"total":35000}}
+{"id":"obs-c02","trace_id":"tr-c02","type":"GENERATION","start_time":"2026-11-30 23:59:59.999000","user_id":"cove","provided_model_name":"gpt-4o-mini","usage_details":{"input":40000,"output":10000,"total":50000}}
+{"id":"obs-x01","trace_id":"tr-x01","type":"GENERATION","start_time":"2026-11-16 10:00:00.000000","user_id":null,"provided_model_name":"gpt-4o-mini","usage_details":{"input":500,"output":100,"total":600}}

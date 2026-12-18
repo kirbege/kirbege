@@ -6,7 +6,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { parseLedger, reconcileRevenue } from '@kirbege/core';
+import { parseLedger } from '@kirbege/core';
+import { reconcileRevenue } from '../../../packages/core/test/known.js';
 import { contentSecurityPolicy } from '../src/app.js';
 import { readConfig } from '../src/config.js';
 import { WORKOS_API_DEFAULT } from '../src/enterprise.js';

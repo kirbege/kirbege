@@ -49,8 +49,8 @@ function fake(contracts?: unknown[]) {
 
 type MultiReport = { discrepancies: { confidence: string; cause: string; customer: string; dimension?: { value: string }; impact: { amountMinor: number | null }; recovery: { action: string } }[]; warnings: string[]; notChecked: string[]; close: { state: string } };
 
-/** The run; `contracts` is what POST /v2/contracts/list answers (left out: 404, as an account without contracts access). */
-async function runMulti(contracts?: unknown[]): Promise<{ code: number; r: MultiReport; err: string; calls: string[] }> {
+/** The run; `contracts` is what POST /v2/contracts/list answers (null: 404, as a token that may not read them). */
+async function runMulti(contracts: unknown[] | null = []): Promise<{ code: number; r: MultiReport; err: string; calls: string[] }> {
     const dir = mkdtempSync(join(tmpdir(), 'kirbege-metronome-multi-'));
     writeFileSync(join(dir, 'ledger.csv'), 'id,customer,event_name,quantity,timestamp\nmt-dec,mt-acme,api_requests,50,2026-12-02T12:00:00Z\nmt-req-9,mt-acme,api_requests,10,2026-12-03T04:17:51Z\nmt-tok-1,mt-acme,api_tokens,5000,2026-12-03T04:16:51Z\nmt-tok-lost,mt-acme,api_tokens,1000,2026-12-02T09:00:00Z\n');
     writeFileSync(join(dir, 'sent.jsonl'), [
@@ -65,7 +65,7 @@ plans:
   tokens: { currency: usd, usage: { type: per_unit, unitPrice: "0.002" }, metronome: { billableMetric: ${TOK}, product: ${P_TOK} } }
 assure: { ledger: ledger.csv, period: this-month, recording: sent.jsonl, usage: metronome, invoices: metronome, allowLiveRead: true, failOn: never }
 `);
-    const { calls, fetch } = fake(contracts);
+    const { calls, fetch } = fake(contracts ?? undefined);
     let out = '';
     let err = '';
     const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-12-03T05:00:00Z'), env: { METRONOME_API_TOKEN: 'tok' }, metronomeFetch: fetch };
@@ -74,10 +74,10 @@ assure: { ledger: ledger.csv, period: this-month, recording: sent.jsonl, usage: 
 }
 
 describe('several meters on Metronome (dimension by event_name, one billable metric per plan)', () => {
-  it('reads each metric, takes each event type\'s quantity from its own metric, and confirms the lost token event fixable before the close', async () => {
+  it('reads each metric, takes each event type\'s quantity from its own metric, and finds the lost token event fixable before the close', async () => {
     const { code, r, calls } = await runMulti();
     expect(code).toBe(0);
-    expect(r.discrepancies).toEqual([expect.objectContaining({ confidence: 'confirmed', cause: 'never_sent', dimension: { key: 'event_name', value: 'api_tokens' }, impact: expect.objectContaining({ amountMinor: 200 }), recovery: expect.objectContaining({ action: 'resend' }) })]);
+    expect(r.discrepancies).toEqual([expect.objectContaining({ confidence: 'potential', notKnown: ['pricing'], cause: 'never_sent', dimension: { key: 'event_name', value: 'api_tokens' }, impact: expect.objectContaining({ amountMinor: 200 }), recovery: expect.objectContaining({ action: 'resend' }) })]);
     expect(r.close.state).toBe('period_open'); // a DRAFT invoice is not a closed one
     expect(r.warnings.join('\n')).not.toMatch(/several plans|counted as 1 each|inv-nov/);
     expect(calls).toContain(`GET /v1/billable-metrics/${TOK}`);
@@ -91,8 +91,14 @@ describe('several meters on Metronome (dimension by event_name, one billable met
       const { code, r, err } = await runMulti(contracts);
       expect(err).not.toMatch(/Unknown plan/);
       expect(code).toBe(0);
-      expect(r.discrepancies.map((d) => [d.confidence, d.cause, d.impact.amountMinor])).toEqual([['confirmed', 'never_sent', 200]]);
+      expect(r.discrepancies.map((d) => [d.confidence, d.cause, d.impact.amountMinor])).toEqual([['potential', 'never_sent', 200]]);
     }
+  });
+
+  it('contracts that could not be read leave the price unknown: the lost event is still found, with no amount', async () => {
+    const { r } = await runMulti(null);
+    expect(r.discrepancies.map((d) => [d.confidence, d.cause, d.impact.amountMinor])).toEqual([['potential', 'never_sent', null]]);
+    expect(r.warnings.join('\n')).toMatch(/Metronome contracts could not be read for 1 customer \(mt-acme: /);
   });
 
   it('an override on one value\'s product leaves that customer\'s prices unknown: no amount priced with the plan', async () => {
@@ -100,7 +106,40 @@ describe('several meters on Metronome (dimension by event_name, one billable met
     const { code, r } = await runMulti([{ id: 'con-1', starting_at: '2026-01-01T00:00:00Z', ending_before: null, overrides: [override], commits: [], credits: [] }]);
     expect(code).toBe(0);
     expect(r.notChecked.join('\n')).toMatch(/Prices for 1 customer[\s\S]*override ov-1[\s\S]*dimension pricing/);
-    // The event is still missing (confirmed), but what it is worth is not the plan's to say.
+    // The event is still missing, but what it is worth is not the plan's to say.
     expect(r.discrepancies.map((d) => [d.cause, d.impact.amountMinor])).toEqual([['never_sent', null]]);
   });
+});
+
+// Two ingest aliases of one Metronome customer, both in the records (AI financial review, 2026-12-16): the customer's
+// 150 units and its invoice were given to each of the two, as 50 and 100 units billed too much.
+it('two of your IDs on one Metronome customer: neither is compared, and the run says why', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kirbege-metronome-shared-'));
+  writeFileSync(join(dir, 'ledger.csv'), 'id,customer,quantity,timestamp\na,acme,100,2026-12-02T12:00:00Z\nb,acme-legacy,50,2026-12-02T13:00:00Z\nc,bolt,10,2026-12-02T13:00:00Z\n');
+  writeFileSync(join(dir, 'kirbege.yml'), `version: 1
+meter: { eventName: api_requests, profile: metronome }
+plans: { p: { currency: usd, usage: { type: per_unit, unitPrice: "0.10" }, metronome: { billableMetric: ${REQ}, product: ${P_REQ} } } }
+assure: { ledger: ledger.csv, period: last-month, usage: metronome, invoices: metronome, allowLiveRead: true, failOn: never }
+`);
+  const BOLT = '7410b767-5e62-43ff-b8aa-e5d2ca386f0e';
+  const units: Record<string, number> = { [CUST]: 150, [BOLT]: 10 };
+  const metronomeFetch = async (url: string) => {
+    const u = new URL(url);
+    const id = /^\/v1\/customers\/([^/]+)\/invoices$/.exec(u.pathname)?.[1];
+    const body = u.pathname === '/v1/customers' ? { data: [{ id: u.searchParams.get('ingest_alias') === 'bolt' ? BOLT : CUST }], next_page: null }
+      : u.pathname === `/v1/billable-metrics/${REQ}` ? { data: { id: REQ, aggregation_type: 'sum', aggregation_key: 'value', event_type_filter: { in_values: ['api_requests'] } } }
+        : u.pathname === '/v1/usage' ? { data: Object.entries(units).map(([customer_id, value]) => ({ customer_id, billable_metric_id: REQ, value })), next_page: null }
+          : u.pathname === '/v2/contracts/list' ? { data: [], next_page: null }
+            : id ? { data: [{ id: `inv-${id.slice(0, 4)}`, customer_id: id, status: 'FINALIZED', type: 'USAGE', total: units[id]! * 10, credit_type: USD, start_timestamp: '2026-12-01T00:00:00Z', end_timestamp: '2027-01-01T00:00:00Z', line_items: [{ name: 'API requests', type: 'usage', product_id: P_REQ, quantity: units[id]!, total: units[id]! * 10, credit_type: USD }] }], next_page: null } : undefined;
+    return body === undefined ? { status: 404, text: async () => '{}' } : { status: 200, text: async () => JSON.stringify(body) };
+  };
+  let out = '';
+  let err = '';
+  const code = await main(['assure', '-c', join(dir, 'kirbege.yml'), '--json'], { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2027-01-03T05:00:00Z'), env: { METRONOME_API_TOKEN: 'tok' }, metronomeFetch });
+  expect([code, err.includes('Error')]).toEqual([0, false]);
+  const r = JSON.parse(out) as MultiReport;
+  // Nothing said about money lost or billed twice: each is listed as not compared, to investigate.
+  expect(r.discrepancies.map((d) => [d.customer, d.confidence, d.cause])).toEqual([['acme', 'investigate', 'provider_unread'], ['acme-legacy', 'investigate', 'provider_unread']]);
+  expect(r.warnings.join('\n')).toContain(`acme, acme-legacy are one Metronome customer (${CUST})`);
+  expect(r.notChecked.join('\n')).toContain('is the same Metronome customer, which is counted and invoiced as one');
 });

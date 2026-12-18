@@ -96,6 +96,62 @@ describe('kirbege assure --customer-periods', () => {
     expect(err).toContain('reads each customer\'s period from their invoice: add --invoices');
   });
 
+  it('invoices: a void one gives nobody a period, and the report says once that it was left out', async () => {
+    const t = setup('customer,start,end\n');
+    const invoice = (id: string, status: string, start: string, end: string) => ({ id, customer: 'bolt', currency: 'usd', status, period: { start, end }, totalMinor: 1000, lines: [{ id: 'l', kind: 'usage', quantity: '10', amountMinor: 1000, period: { start, end } }] });
+    writeFileSync(join(t.dir, 'invoices.json'), JSON.stringify([
+      invoice('in_1', 'paid', '2026-02-15T00:00:00Z', '2026-03-15T00:00:00Z'), invoice('in_2', 'void', '2026-03-01T00:00:00Z', '2026-04-01T00:00:00Z'),
+    ]));
+    let err = '';
+    const io = { stdout: () => {}, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-04-02T09:00:00Z') };
+    await main(['assure', '-c', join(t.dir, 'kirbege.yml'), '--period', '2026-03', '--invoices', join(t.dir, 'invoices.json'), '--customer-periods', 'invoices', '-o', join(t.dir, 'report.json')], io);
+    const own = t.report('report.2026-02-15_2026-03-15.json');
+    expect(own.customers.map((c) => c.customer)).toEqual(['bolt']);
+    expect(own.warnings.filter((w) => w.includes('in_2'))).toEqual(['Invoice in_2 for bolt is left out: void, which bills nobody.']);
+    expect(err).not.toContain('more than one billing period');
+  });
+
+  // AI financial review, 2026-12-16: the period is moved back to the minute and the invoice before was not, so it reached
+  // 45 seconds into the run and its 100 units were added: 60.00 "billed beyond the ledger" in place of 40.00 not billed.
+  it('invoices: the one before, which ends seconds after the moved start, is not read as this period\'s', async () => {
+    const t = setup('customer,start,end\n');
+    writeFileSync(join(t.dir, 'ledger.csv'), 'id,customer,quantity,timestamp\na1,acme,100,2026-02-20T00:00:00Z\n');
+    const invoice = (id: string, start: string, end: string, quantity: number, over: object = {}) => ({ id, customer: 'acme', currency: 'usd', status: 'paid', period: { start, end }, totalMinor: quantity * 100, lines: [{ id: 'l', kind: 'usage', quantity: String(quantity), amountMinor: quantity * 100, period: { start, end } }], ...over });
+    writeFileSync(join(t.dir, 'kirbege.yml'), 'version: 1\nmeter: { eventName: api, profile: stripe }\nplans:\n  p: { currency: usd, usage: { type: per_unit, unitPrice: "1" } }\nassure: { ledger: ledger.csv, failOn: never, period: 2026-03, invoices: { file: invoices.json }, customerPeriods: invoices }\n');
+    writeFileSync(join(t.dir, 'invoices.json'), JSON.stringify([
+      invoice('in_1', '2026-01-15T10:23:45Z', '2026-02-15T10:23:45Z', 100), invoice('in_2', '2026-02-15T10:23:45Z', '2026-03-15T10:23:45Z', 60),
+    ]));
+    let err = '';
+    let out = '';
+    const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-04-02T09:00:00Z') };
+    const code = await main(['assure', '-c', join(t.dir, 'kirbege.yml'), '--json'], io);
+    expect([code, err.includes('moved back to the minute')]).toEqual([0, true]);
+    const r = JSON.parse(out) as { period: object; discrepancies: { cause: string; impact: { amountMinor: number } }[]; warnings: string[] };
+    expect(r.period).toEqual({ start: '2026-02-15T10:23:00Z', end: '2026-03-15T10:23:00Z' });
+    expect(r.discrepancies.map((d) => [d.cause, d.impact.amountMinor])).toEqual([['provider_shortfall', 4000]]);
+    expect(r.warnings.join('\n')).not.toContain('in_1');
+  });
+
+  // AI financial review, 2026-12-16: these paths were only named per period when the command line gave them.
+  it('output paths set only in the config are written once a period too, and the closing line lists them', async () => {
+    const t = setup('customer,start,end\nacme,2026-02-15T00:00:00Z,2026-03-15T00:00:00Z\nbolt,2026-03-01T00:00:00Z,2026-04-01T00:00:00Z\n');
+    writeFileSync(join(t.dir, 'kirbege.yml'), `${readFileSync(join(t.dir, 'kirbege.yml'), 'utf8').replace(' failOn: never }', ' failOn: never, customerPeriods: periods.csv, output: report.json, markdown: summary.md, corrections: corrections/, evidence: evidence }')}`);
+    let err = '';
+    const io = { stdout: () => {}, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-04-02T09:00:00Z') };
+    expect([await main(['assure', '-c', join(t.dir, 'kirbege.yml')], io), err.includes('══') ? '' : err]).toEqual([0, '']);
+    const [acme, bolt] = ['2026-02-15_2026-03-15', '2026-03-01_2026-04-01'];
+    expect(t.report(`report.${acme}.json`).discrepancies.map((d) => [d.customer, d.cause])).toEqual([['acme', 'never_sent']]);
+    expect(t.report(`report.${bolt}.json`).customers.map((c) => c.customer)).toEqual(['bolt']);
+    // acme's lost event is in acme's own pack (to bill by hand, as its period has closed, once it is confirmed: no
+    // invoice was read), and bolt's run did not write over it.
+    expect(readFileSync(join(t.dir, 'corrections', acme, 'CORRECTIONS.md'), 'utf8')).toMatch(/## Confirm first: 1[\s\S]*10\.00 USD[\s\S]*Event a2 was never sent/);
+    expect(readFileSync(join(t.dir, 'corrections', bolt, 'CORRECTIONS.md'), 'utf8')).not.toContain('acme');
+    for (const path of ['report.json', 'summary.md', join('corrections', 'charges.csv')]) expect(existsSync(join(t.dir, path)), path).toBe(false);
+    for (const path of [`summary.${acme}.md`, `summary.${bolt}.md`, join('evidence', acme), join('evidence', bolt)]) expect(existsSync(join(t.dir, path)), path).toBe(true);
+    const last = err.trimEnd().split('\n').at(-1)!;
+    expect(last).toBe(`2 billing periods reconciled, each customer in their own. Reports: ${join(t.dir, `report.${acme}.json`)}, ${join(t.dir, `report.${bolt}.json`)}. Summaries: ${join(t.dir, `summary.${acme}.md`)}, ${join(t.dir, `summary.${bolt}.md`)}. Corrections: ${join(t.dir, 'corrections', acme)}, ${join(t.dir, 'corrections', bolt)}. Evidence: ${join(t.dir, 'evidence', acme)}, ${join(t.dir, 'evidence', bolt)}.`);
+  });
+
   it('refuses a file it cannot read as periods, and --period beside it', async () => {
     for (const [csv, words] of [
       ['who,from,to\nacme,a,b\n', 'must name the columns customer, start and end'],

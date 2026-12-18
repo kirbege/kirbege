@@ -89,9 +89,22 @@ check_metronome-contracts() {
   build && node scripts/verify/metronome-contracts.mjs run
 }
 check_recorder-image() { CONTAINER_ENGINE="$ENGINE" node scripts/verify/recorder-image.mjs; }
+check_cli-image() { CONTAINER_ENGINE="$ENGINE" node scripts/verify/cli-image.mjs; }
 check_stripe-credit-notes() {
   [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || return 77
   build && node scripts/verify/stripe-credit-notes.mjs run
+}
+check_stripe-windows() {
+  [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || return 77
+  build && node scripts/verify/stripe-billing-windows.mjs run
+}
+check_stripe-package-price() {
+  [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || return 77
+  build && node scripts/verify/stripe-package-price.mjs run
+}
+check_stripe-credit-grants() {
+  [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || return 77
+  build && node scripts/verify/stripe-credit-grants.mjs run
 }
 
 list() {
@@ -102,7 +115,7 @@ unit            -                             1 min    997+ tests: engine, reade
 e2e             Chromium                      2 min    the hub in a real browser
 coverage        -                             3 min    statement and branch coverage
 accuracy        -                             5 min    planted-fault benchmark (docs/accuracy.md), checked against docs/accuracy.json
-mutation        -                             1-2 h    tests catch changed code (Stryker)
+mutation        -                             3 h      tests catch changed code (Stryker); MUTATION_PART=<part> runs one of seven
 release         -                             3 min    packed packages install in an empty folder and run the example
 source          git                           1 min    every "from source" provider fact, at its pinned commit
 drift           git                           2 min    the same facts on each provider's current code
@@ -115,8 +128,12 @@ stripe-drafts   STRIPE_SECRET_KEY (test)      10 min   draft invoices and mid-pe
 metronome       METRONOME_API_TOKEN           6 min    Metronome contract checks; with METRONOME_SANDBOX=1, 9 ingest rules probed
 metronome-contracts  METRONOME_API_TOKEN + METRONOME_SANDBOX=1  5 min  overrides and credits end to end, through assure
 stripe-credit-notes  STRIPE_SECRET_KEY (test)     1 min    credit notes end to end: Stripe's fields, the reader, the finding
+stripe-windows  STRIPE_SECRET_KEY (test)      15 min   billing window edges: period end, mid-minute start, several and tiered price changes, another meter, cancellation
+stripe-credit-grants  STRIPE_SECRET_KEY (test)    6 min    billing credits end to end: which grants Stripe uses on an invoice, the reader's positions, assure's findings
+stripe-package-price  STRIPE_SECRET_KEY (test)    4 min    the quantity on a package price's invoice line, through scan
 recorder-image  podman or docker              3 min    the recording server's image: token required, records, prices, 404 hints, pytest plugin
-Groups: offline = typecheck unit source release; sandbox = stripe stripe-drafts stripe-credit-notes metronome metronome-contracts lago; all = everything but mutation.
+cli-image       podman or docker              3 min    the command line's image: version, unprivileged, no port, assure on a mounted example
+Groups: offline = typecheck unit source release; sandbox = stripe stripe-drafts stripe-credit-notes stripe-windows stripe-credit-grants stripe-package-price metronome metronome-contracts lago; all = everything but mutation.
 L
 }
 
@@ -126,8 +143,8 @@ CHECKS=()
 for a in "$@"; do
   case "$a" in
     offline) CHECKS+=(typecheck unit source release) ;;
-    sandbox) CHECKS+=(stripe stripe-drafts stripe-credit-notes metronome metronome-contracts lago) ;;
-    all)     CHECKS+=(typecheck unit e2e coverage accuracy release source drift container postgres reference recorder-image lago stripe stripe-drafts stripe-credit-notes metronome metronome-contracts) ;;
+    sandbox) CHECKS+=(stripe stripe-drafts stripe-credit-notes stripe-windows stripe-credit-grants stripe-package-price metronome metronome-contracts lago) ;;
+    all)     CHECKS+=(typecheck unit e2e coverage accuracy release source drift container postgres reference recorder-image cli-image lago stripe stripe-drafts stripe-credit-notes stripe-windows stripe-credit-grants stripe-package-price metronome metronome-contracts) ;;
     *)       declare -F "check_$a" >/dev/null || { echo "unknown check: $a (scripts/verify.sh list)"; exit 2; }; CHECKS+=("$a") ;;
   esac
 done

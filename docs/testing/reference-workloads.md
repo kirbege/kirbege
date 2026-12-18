@@ -186,7 +186,7 @@ injects them all again with a send log of requests only, and `clean_requests_onl
 | `unexpected_charge` | a one-off $25.00 "Priority support" line on an invoice | `unexpected_charge`, investigate (it may have been agreed) |
 | `failed_job_billed` | 5 failed runs billed as task runs | `non_billable_usage`, confirmed (the ledger holds each run with `billable=false`) |
 | `too_old_backfill` | after an outage, 4 storage snapshots from 1 November are replayed on 7 December, past Stripe's 35-day limit, and rejected | `missing_usage` or `delayed_usage`, confirmed |
-| `clock_skew` | the pipeline host's clock runs 10 minutes fast: 6 ingest batches are dated ahead of Stripe's 5-minute limit and rejected | `missing_usage`, confirmed |
+| `clock_skew` | the pipeline host's clock runs 10 minutes fast: 6 ingest batches are dated ahead of Stripe's 5-minute limit and rejected | `missing_usage`, confirmed or potential (this customer has prepaid credit, and the run on this meter is not given the balance) |
 | `shared_identifier` | 4 runs' compute seconds go out under the run event's identifier (a copy-paste bug); Stripe keeps one event per identifier, so the compute usage is dropped | `missing_usage`, confirmed |
 | `wrong_tier_mode` | the task-run price is set up as graduated where the contract says volume | `pricing`, confirmed |
 
@@ -268,6 +268,9 @@ Notes on the results:
    compute event as "billed but not in the ledger", and the lost seconds as an unexplained shortfall.
 6. **Too old is filed as `delayed_usage` when it is predicted** (send log without answers), and as `missing_usage`
    when Stripe's 400 is in the log. Both count the money as confirmed.
+7. **`clock_skew` is potential.** The customer it hits has prepaid credit that paid for part of their invoices, and the
+   run on this meter is not given the balance. Credit may have been left for the lost usage, so it is not confirmed as
+   money lost ([what a confirmed finding needs](../revenue-assurance.md#what-a-confirmed-finding-needs)).
 
 Before these were fixed (the first baseline), the suite detected 8 of 9: the one-off charge was not detected and the
 failed runs were reported as `not_in_ledger` to investigate.

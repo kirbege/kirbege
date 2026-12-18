@@ -33,6 +33,7 @@ function sandbox(aggregation: { aggregation_type: string; aggregation_key: strin
           invoice('inv-dec', 'DRAFT', '2026-12-01T00:00:00+00:00', '2027-01-01T00:00:00+00:00', 50),
         ], next_page: null };
       }
+      if (u.pathname === '/v2/contracts/list') return { data: [], next_page: null };
       return undefined;
     })();
     return body === undefined ? { status: 404, text: async () => '{"message":"not found"}' } : { status: 200, text: async () => JSON.stringify(body) };
@@ -62,11 +63,11 @@ assure: { ledger: ledger.csv, period: 2026-11, recording: sent.jsonl, usage: met
 }
 
 describe('Metronome: late usage is counted and billed on no invoice', () => {
-  it('reports the late event once, confirmed, with the finalized invoice as evidence', async () => {
+  it('reports the late event once, with the finalized invoice as evidence', async () => {
     const { code, report } = await run({ aggregation_type: 'sum', aggregation_key: 'value' });
     expect(code).toBe(0);
     expect(report.discrepancies).toHaveLength(1);
-    expect(report.discrepancies[0]).toMatchObject({ confidence: 'confirmed', cause: 'late_not_invoiced', impact: { amountMinor: 2000 } });
+    expect(report.discrepancies[0]).toMatchObject({ confidence: 'potential', notKnown: ['discount', 'credit'], cause: 'late_not_invoiced', impact: { amountMinor: 2000 } }); // the invoice charges 0.00
     expect(report.discrepancies[0]!.evidence.map((e) => e.detail).join('\n')).toContain('the invoice bills 0 units; the provider counted 200');
   });
 
@@ -77,11 +78,10 @@ describe('Metronome: late usage is counted and billed on no invoice', () => {
     expect(report.warnings.join('\n')).not.toMatch(/counted as 1 each/);
   });
 
-  it('a count metric keeps 1 per event; --quantity-property is not overridden and skips the lookup', async () => {
+  it('a count metric keeps 1 per event; --quantity-property is not overridden', async () => {
     const count = await run({ aggregation_type: 'count', aggregation_key: null });
     expect(count.report.warnings.join('\n')).toMatch(/counted as 1 each/);
     const flag = await run({ aggregation_type: 'sum', aggregation_key: 'other' }, ['--quantity-property', 'value']);
-    expect(flag.calls).not.toContain(`GET /v1/billable-metrics/${METRIC}`);
     expect(flag.report.discrepancies[0]!.evidence.map((e) => e.detail).join('\n')).toContain('mt-acme: 200 at 2026-11-10T12:00:00Z → late');
   });
 

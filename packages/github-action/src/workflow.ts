@@ -27,6 +27,17 @@ export function annotation(level: 'error' | 'warning' | 'notice', message: strin
   return `::${level}${p ? ` ${p}` : ''}::${escapeData(message)}`;
 }
 
+/**
+ * Text that is not the action's own (a scenario's name, a customer id, an error from a file in the repository) for
+ * the job log, where the runner reads every line that starts with `::` or holds `##[` as a command: masking a
+ * value, forging an annotation, registering a problem matcher, setting an output. The runner's own way of printing
+ * such text is used: commands are switched off for its length with a token nobody else has, then switched on again.
+ */
+export function inert(text: string): string {
+  const token = `kirbege-${randomUUID()}`;
+  return `::stop-commands::${token}\n${text}\n::${token}::`;
+}
+
 export function setOutput(env: Env, name: string, value: string | number): void {
   const file = env.GITHUB_OUTPUT;
   if (!file) return;

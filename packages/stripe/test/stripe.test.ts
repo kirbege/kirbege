@@ -263,7 +263,7 @@ describe('the Stripe address (baseUrl, STRIPE_API_URL)', () => {
 
   it('the CLI reads STRIPE_API_URL, says so, and refuses a plain-http address elsewhere', async () => {
     const ex = (f: string) => new URL(`../../../examples/revenue-assurance/${f}`, import.meta.url).pathname;
-    const args = ['assure', '-c', ex('billing.yml'), '--ledger', ex('ledger.csv'), '--start', '2026-01-01T00:00:00Z', '--end', '2026-02-01T00:00:00Z', '--stripe-usage', '--meter', 'mtr_1'];
+    const args = ['assure', '-c', ex('billing.yml'), '--ledger', ex('ledger.csv'), '--start', '2026-01-01T00:00:00Z', '--end', '2026-02-01T00:00:00Z', '--usage-from', 'stripe', '--meter', 'mtr_1'];
     const run = async (address: string) => {
       let err = '';
       const code = await main(args, { stdout: () => {}, stderr: (s) => { err += s; }, color: false, env: { STRIPE_SECRET_KEY: KEY, STRIPE_API_URL: address }, fetch });

@@ -23,4 +23,19 @@ describe('sign-in email limits', () => {
     await ask();
     expect(mailer.sent.filter((m) => m.to === 'victim@example.com')).toHaveLength(21);
   }, 120_000);
+
+  it('a client over its own limit cannot go on using up the sign-in links of an address it names', async () => {
+    const db = await createPgliteDb();
+    await migrate(db);
+    const mailer = new MemoryMailer();
+    const app = createHubApp({ db, mailer, log: silentLogger, baseUrl: 'http://hub.test', trustProxy: true, now: () => new Date(Date.UTC(2026, 11, 1)) });
+    const ask = (email: string, ip: string) => app.request('http://hub.test/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'http://hub.test', 'X-Forwarded-For': ip }, body: `email=${encodeURIComponent(email)}` });
+    // One client uses up its own 30 on other addresses, then names the victim, again and again.
+    for (let i = 0; i < 30; i++) await ask(`someone${i}@example.com`, '203.0.113.9');
+    for (let i = 0; i < 10; i++) expect((await ask('victim@example.com', '203.0.113.9')).status).toBe(200);
+    expect(mailer.sent.filter((m) => m.to === 'victim@example.com')).toHaveLength(0);
+    // The victim, from their own network, still gets their link.
+    await ask('victim@example.com', '198.51.100.7');
+    expect(mailer.sent.filter((m) => m.to === 'victim@example.com')).toHaveLength(1);
+  }, 120_000);
 });

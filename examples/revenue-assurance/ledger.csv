@@ -5,4 +5,5 @@ evt_3,cus_acme,500,2026-01-15T12:00:00Z,true
 evt_4,cus_acme,200,2026-01-15T12:00:00Z,false
 evt_5,cus_bolt,400,2026-01-15T12:00:00Z,true
 evt_6,cus_bolt,900,2026-01-15T12:00:00Z,true
-evt_7,cus_cove,2000,2026-01-15T12:00:00Z,true
+evt_7,cus_cove,1000,2026-01-15T12:00:00Z,true
+evt_8,cus_cove,1200,2026-01-15T12:00:00Z,true

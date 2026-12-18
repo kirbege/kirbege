@@ -1,6 +1,6 @@
-import { Decimal as DecimalBase } from 'decimal.js';
+import { Decimal } from './decimal.js';
 
-const D = DecimalBase.clone({ precision: 50, toExpNeg: -30, toExpPos: 40 });
+const D = Decimal;
 type Dec = InstanceType<typeof D>;
 
 /**
@@ -291,6 +291,24 @@ export function parseTimestamp(value: string): number | null {
   if (tz!.toUpperCase() !== 'Z' && (Number(oh) > 14 || Number(om) > 59)) return null;
   const ms = Date.parse(value.trim());
   return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * When a row of the application's own records happened, in epoch milliseconds: ISO-8601 with a timezone, or unix seconds.
+ * Null for anything else. One reading, shared by everything that takes a ledger's rows, so a row the engine counts in the
+ * period is in it everywhere. Digits are seconds only where they can be (9 to 11 of them, 1973 to 5138): 13 are
+ * milliseconds, and read as seconds they are a date past the year 50000, so the row was left out without a word
+ * (2026-12-16 review); a date written 20260115 would be a day in 1970.
+ */
+export function ledgerTime(t: string): number | null {
+  return parseTimestamp(t) ?? (/^\d{9,11}$/.test(t) ? Number(t) * 1000 : null);
+}
+
+/** Why `ledgerTime` cannot read a time, as a sentence for an error. */
+export function ledgerTimeProblem(t: string): string {
+  return /^\d{13}$/.test(t)
+    ? `ledger timestamp "${t}" looks like milliseconds; use ISO-8601 with a timezone, or unix seconds`
+    : `ledger timestamp "${t}" is neither ISO-8601 with a timezone nor unix seconds`;
 }
 
 /**

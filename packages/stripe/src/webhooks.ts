@@ -46,7 +46,8 @@ export function isPrivateTarget(url: string): boolean {
   const h = new URL(url).hostname.replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || !h.includes('.') && !h.includes(':')) return true;
   const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
-  if (!m) return h.startsWith('fd') || h.startsWith('fc');
+  // fc00::/7, IPv6's private range. Only an IPv6 address holds a colon here: a name such as fcshop.example.com is public.
+  if (!m) return /^f[cd][0-9a-f]{2}:/.test(h);
   const [a, b] = [Number(m[1]), Number(m[2])];
   return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }

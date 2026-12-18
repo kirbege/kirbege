@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reconcile AI token billing, model by model · Kirbege</title>
+  <meta name="description" content="Compare the tokens your gateway recorded with what your billing provider counted and invoiced, priced per model, from LiteLLM’s spend log or Langfuse’s export.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Set up</span></nav>
+      <h1>Reconcile AI token billing</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
+
+      <p class="lede">You charge customers for tokens. Your gateway records every request, and your billing provider counts and invoices them. This guide sets Kirbege up to compare the two, customer by customer and model by model, with LiteLLM’s spend log as the worked example and <a href="#langfuse">Langfuse’s export</a> as a second source.</p>
+      <!-- on-this-page -->
+
+      <h2 id="need">What you need</h2>
+      <p>A table with one row per request: the customer, the model, the token counts, the time and a request ID. A gateway such as LiteLLM keeps one, and so does most of the code that calls a model directly. You also need what the billing provider counted: Kirbege reads it from the provider with a read-only key, or from a file.</p>
+      <p>The whole example is in <a href="https://github.com/Kirbege/kirbege/tree/main/examples/token-ledger"><code>examples/token-ledger</code></a>, with data. It runs with nothing to set up.</p>
+
+      <h2 id="map">Map the columns, and give each model a plan</h2>
+      <p>Kirbege reads your table as it is. <code>ledgerColumns</code> says which column is which, and <code>dimension</code> says that the price depends on the model.</p>
+<pre class="code">version: 1
+meter: { eventName: llm_tokens, profile: stripe, unit: tokens }   <span class="c"># profile: your billing provider</span>
+
+ledgerColumns:
+  id: request_id
+  customer: end_user
+  quantity: prompt_tokens + completion_tokens   <span class="c"># the tokens your meter counts</span>
+  timestamp: startTime
+
+dimension:
+  key: model
+  plans:
+    gpt-4o-mini: mini
+    claude-sonnet-4-5: sonnet
+plans:
+  mini: { currency: usd, usage: { type: per_unit, unitPrice: "0.000002" } }     <span class="c"># 2 USD per million tokens</span>
+  sonnet: { currency: usd, usage: { type: per_unit, unitPrice: "0.00002" } }    <span class="c"># 20 USD per million tokens</span>
+
+assure:
+  ledger: usage.csv
+  period: 2026-11
+  usage: { file: provider-usage.csv }   <span class="c"># or read it from the provider, read-only</span></pre>
+      <p>The prices are yours: what you charge your customers, not what the model provider charges you. Kirbege ships no price list for models.</p>
+      <p>To read what the provider counted from the provider itself, set <code>usage</code> to its name. Metronome, Lago, Orb and OpenMeter are read as one meter grouped by model. With Stripe, Kirbege reads each meter as one total per customer, so give each model’s plan its own meter. The <a href="/guides/config-reference/#dimension">config reference</a> has every setting.</p>
+
+      <h2 id="export">Export the month from LiteLLM</h2>
+      <p>LiteLLM’s proxy keeps one row per request in its own Postgres, in the table <code>LiteLLM_SpendLogs</code>. <code>ledger export</code> reads the columns the mapping names, in a read-only transaction that is rolled back at the end.</p>
+<pre class="code"><span class="c">$ KIRBEGE_DATABASE_URL=postgres://reader@db/litellm npx kirbege ledger export \
+    --table LiteLLM_SpendLogs --period 2026-11 --where "end_user is not null" -o usage.csv</span></pre>
+      <p>Three things to know:</p>
+      <ul>
+        <li><b>Write the names as LiteLLM does.</b> The table and its <code>startTime</code> column have capital letters, which Postgres only finds when the name is quoted. Kirbege quotes a name written with a capital letter.</li>
+        <li><b>Times are UTC.</b> <code>startTime</code> has no time zone and holds UTC. The export reads it as UTC whatever the server’s own time zone is, so the month starts and ends on the right row.</li>
+        <li><b>Leave out what you do not bill.</b> <code>--where</code> takes a condition. Here it drops requests with no customer. Add your own, such as failed requests or your own team’s keys.</li>
+      </ul>
+      <p>Use a database user that can read this one table and nothing else. The connection string comes from the environment and is never printed.</p>
+      <p class="muted">Checked on Postgres 16 with the table as LiteLLM’s first migration creates it and sample rows, with the server in another time zone and a user that can only read. Not yet checked against a running LiteLLM proxy.</p>
+      <p>Any other table works the same way. <a href="/guides/export-your-usage/">Export your usage</a> covers BigQuery, Snowflake and MySQL.</p>
+
+      <h2 id="langfuse">Or from Langfuse</h2>
+      <p>If your record of requests is in Langfuse and not behind a gateway, its scheduled export to blob storage gives the same check. Langfuse exports observations, not usage rows, so one command prepares the file first. Set the export’s format to JSONL, then run this over the files around the month. Rows dated outside the period are left out by the run.</p>
+<pre class="code"><span class="c">$ { echo 'id,user_id,model,start_time,input,output,total'
+    cat observations_v2/*.jsonl \
+      | jq -r 'select((.usage_details // {}) | length &gt; 0) | select(.user_id != null)
+               | [.id, .user_id, .provided_model_name, .start_time,
+                  (.usage_details.input // 0), (.usage_details.output // 0), (.usage_details.total // 0)] | @csv' \
+      | LC_ALL=C sort -u -t, -k1,1
+  } &gt; usage.csv</span></pre>
+<pre class="code">ledgerColumns:
+  id: id
+  customer: user_id              <span class="c"># the trace’s user: set it in your app to the ID you bill</span>
+  quantity: input + output       <span class="c"># or total, which also holds cached and reasoning tokens</span>
+  timestamp: start_time + "Z"    <span class="c"># Langfuse writes UTC with no zone; the Z says so</span>
+dimension:
+  key: model</pre>
+      <p>The command does three things, each for something the run would otherwise stop on or misread:</p>
+      <ul>
+        <li><b>It keeps the observations that have token counts.</b> Spans, tool calls and events have none. Given one, the run stops and names the row; it never treats a missing quantity as zero.</li>
+        <li><b>It leaves out observations with no <code>user_id</code>.</b> They cannot be billed to anyone. Count them first, with the second <code>select</code> turned round (<code>.user_id == null</code>): if there are any, some usage has no customer on record.</li>
+        <li><b>It keeps each observation once.</b> Langfuse’s documentation says to deduplicate by ID, because adjacent export windows share a boundary. A row given twice is reported as usage that may have been counted twice.</li>
+      </ul>
+      <p>It also leaves every other field behind, prompts and completions included: they never reach the file Kirbege reads.</p>
+      <p><b>Langfuse is a tracing tool.</b> <code>user_id</code> is on a row only where your app set it on the trace, and a request that was never traced is not in the export. If you sample traces, the export is a sample: do not reconcile billing with it.</p>
+      <p class="muted">The export to blob storage is on Langfuse’s Enterprise and self-hosted editions, and on Pro with the Teams add-on. This recipe is written from Langfuse’s documentation of the export (read 14 December 2026) and runs on a sample file in that shape in <a href="https://github.com/Kirbege/kirbege/tree/main/examples/token-ledger"><code>examples/token-ledger</code></a>, where it gives the same findings as the LiteLLM export. It has not been run against a real export yet.</p>
+
+      <h2 id="run">Run it</h2>
+<pre class="code"><span class="c">$ npx kirbege assure</span>
+Revenue assurance · 2026-11-01 to 2026-12-01 · plan by model: claude-sonnet-4-5 → sonnet, gpt-4o-mini → mini
+Compared: what Stripe counted.
+Not compared:
+  - Usage with no plan: model "gemini-2.5-pro" has no plan in dimension.plans. 135000 tokens of usage
+    are not priced or compared, and not in this report's totals; each customer has a finding to investigate.
+
+3 customers · 7 records · 950000 tokens recorded · 700000 billed
+3 discrepancies: 0 confirmed, 1 potential, 2 to investigate.
+
+Not billed: 5.00 USD potential (not confirmed).
+
+[medium] Potential · Missing usage · bolt · model=claude-sonnet-4-5 · not billed 5.00 USD
+  The provider counted 250000 tokens less than the ledger for bolt
+  - not_known discount: potential, not confirmed: what a discount takes off it is not known
+    (no invoices were read)
+[low] Investigate · No price · bolt · model=gemini-2.5-pro · not priced
+  bolt has 100000 tokens of model "gemini-2.5-pro", which has no plan in dimension.plans</pre>
+      <p class="muted">The example’s output, shortened.</p>
+      <p>The first finding is arithmetic on two numbers you can check: your records show 375,000 <code>claude-sonnet-4-5</code> tokens for bolt, the provider counted 125,000, and 250,000 tokens at 20 USD per million are 5.00 USD. It is potential for two reasons. No invoice was read, so a trial, a discount or prepaid credit may cover those tokens. And a run priced per model is split by a property, which confirms nothing: what a difference is worth in one part is not known for the whole. With invoices as well (<code>invoices: stripe</code>, or a file), the run also checks that each model was invoiced at its price; its findings stay potential.</p>
+
+      <h2 id="no-plan">A model with no plan</h2>
+      <p>Someone adds a model to the gateway and nobody adds its price. Customers use it, and whether they are charged depends on what the billing provider does with an event it has no price for.</p>
+      <p>Kirbege reports this and goes on. Each customer who used the model gets a finding to investigate, in the category <b>No price</b> (<code>unpriced_usage</code>), with the tokens recorded and what the provider counted or invoiced for that model. The usage is not priced with another model’s plan, and it is in none of the totals. It carries no amount, because there is no price to work one out with.</p>
+      <p>Add the model to <code>dimension.plans</code> and run again. Its usage is then priced and compared like the rest. Check that the billing provider has a price for it too.</p>
+      <p>A finding to investigate does not fail a run at the default <code>--fail-on potential</code>. In a scheduled job, read the report’s “Not compared” list or run with <code>--fail-on investigate</code>, so a model with no plan is not missed. When none of the models in the month’s data has a plan, the run stops with an error instead: the names in <code>dimension.plans</code> must be the model names exactly as your table writes them.</p>
+
+      <h2 id="tokens">Which tokens are in the number</h2>
+      <p><code>quantity</code> must add up to what your billing meter counts, and “tokens” is not one number.</p>
+      <ul>
+        <li><b>Input and output at different prices</b> are two meters at the billing provider. With a table that has one column for each, reconcile each meter with its own config: <code>quantity: prompt_tokens</code> in one, <code>quantity: completion_tokens</code> in the other, each with its own prices per model. With a table that has one row per kind of token, one config does it: <a href="/guides/config-reference/#dimension"><code>key: event_name</code></a>.</li>
+        <li><b>Cached tokens</b> are reported differently by each model provider. OpenAI and Gemini count them inside the input tokens. Anthropic counts them beside the input tokens. If your table keeps a cached-token column, adding it to the input column is right for one provider and counts the same tokens twice for another. Check one request by hand before you rely on a sum.</li>
+      </ul>
+      <p>Kirbege compares the number you recorded with the number the provider counted. It does not know which kinds of token are in either one. A mapping that leaves a kind out shows up as a difference on every customer, which is the sign to look at the mapping first.</p>
+
+      <h2 id="scope">What this does not do</h2>
+      <p>This checks that the tokens you recorded were counted and invoiced at your prices. It does not read what OpenAI, Anthropic or another model provider charged you, and it does not work out margin per customer. A separate command, <code>kirbege costs</code>, estimates what the tokens in your table cost at the model provider, by customer and model, with a price book you keep: <a href="/guides/estimate-ai-usage-cost/">Estimate what AI usage cost</a>. It is an estimate from your own records, not the provider’s bill. Neither can see a request that never reached your table: your table is the record everything else is compared with.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/map-customer-ids/">Next: Map your customer IDs →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

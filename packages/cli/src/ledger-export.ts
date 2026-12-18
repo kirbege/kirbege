@@ -96,7 +96,12 @@ export async function exportLedger(opts: {
     return { rows, columns: columns ?? [] };
   } catch (err) {
     if (err instanceof LedgerExportError) throw err;
-    throw new LedgerExportError(redactUrl(`The export query failed: ${(err as Error).message}`));
+    const text = (err as Error).message;
+    // Postgres names the missing column or table as it looked it up: a capital letter there means the name was quoted.
+    const hint = /\b(?:column|relation) \S*[A-Z]\S* does not exist/.test(text)
+      ? '. A name written with a capital letter is looked up exactly as written: if the database has it in lower case, write it in lower case in ledgerColumns or --table'
+      : '';
+    throw new LedgerExportError(redactUrl(`The export query failed: ${text}${hint}`));
   } finally {
     if (client) {
       await client.query('ROLLBACK').catch(() => {});
@@ -155,10 +160,13 @@ export function snowflakeSettings(env: Record<string, string | undefined>): Reco
   const need = ['SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER'];
   const missing = need.filter((k) => !env[k]);
   if (!env.SNOWFLAKE_PRIVATE_KEY_PATH && !env.SNOWFLAKE_PASSWORD) missing.push('SNOWFLAKE_PRIVATE_KEY_PATH (or SNOWFLAKE_PASSWORD)');
-  if (missing.length) throw new LedgerExportError(`Set ${missing.join(', ')} for a Snowflake user with read access to the usage table only (optionally SNOWFLAKE_ROLE, SNOWFLAKE_WAREHOUSE, SNOWFLAKE_DATABASE, SNOWFLAKE_SCHEMA).`);
+  if (missing.length) throw new LedgerExportError(`Set ${missing.join(', ')} for a Snowflake user with read access to the usage table only (optionally SNOWFLAKE_PRIVATE_KEY_PASSPHRASE for an encrypted key file, SNOWFLAKE_ROLE, SNOWFLAKE_WAREHOUSE, SNOWFLAKE_DATABASE, SNOWFLAKE_SCHEMA).`);
   return {
     account: env.SNOWFLAKE_ACCOUNT!, username: env.SNOWFLAKE_USER!, application: 'kirbege-ledger-export',
-    ...(env.SNOWFLAKE_PRIVATE_KEY_PATH ? { authenticator: 'SNOWFLAKE_JWT', privateKeyPath: env.SNOWFLAKE_PRIVATE_KEY_PATH } : { password: env.SNOWFLAKE_PASSWORD! }),
+    // An encrypted key file needs its passphrase: without it the driver cannot read the key, and the export cannot sign in.
+    ...(env.SNOWFLAKE_PRIVATE_KEY_PATH
+      ? { authenticator: 'SNOWFLAKE_JWT', privateKeyPath: env.SNOWFLAKE_PRIVATE_KEY_PATH, ...(env.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE ? { privateKeyPass: env.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE } : {}) }
+      : { password: env.SNOWFLAKE_PASSWORD! }),
     ...(env.SNOWFLAKE_ROLE ? { role: env.SNOWFLAKE_ROLE } : {}),
     ...(env.SNOWFLAKE_WAREHOUSE ? { warehouse: env.SNOWFLAKE_WAREHOUSE } : {}),
     ...(env.SNOWFLAKE_DATABASE ? { database: env.SNOWFLAKE_DATABASE } : {}),

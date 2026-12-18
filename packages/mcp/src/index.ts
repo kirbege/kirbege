@@ -14,7 +14,7 @@ export { hubAddress, hubOptionsFromEnv, hubSource, reportSource, HUB_MAX_RESPONS
 
 export const SERVER_INSTRUCTIONS = [
   'Kirbege reconciles usage-based billing: what an app recorded, what reached the billing provider, what the provider counted and what it invoiced.',
-  'Every finding has a confidence. Confirmed: the customer\'s own data proves it. Potential: it rests on Kirbege\'s model of the provider and is not a confirmed loss. Investigate: unexplained, not counted as money.',
+  'Every finding has a confidence. Confirmed: the customer\'s own data proves it. Potential: it rests on Kirbege\'s model of the provider or on a match, or something a confirmed amount needs is not known (its evidence says what), so it is not a confirmed loss. Investigate: unexplained, not counted as money.',
   ...EXPLANATION_CAVEATS,
   'Use explain_finding to describe a finding: retell its sentences, do not compute new numbers.',
   // Security review (Dec 2026): customer names and event IDs come from the user's usage export, which their own
@@ -137,7 +137,7 @@ function registerTestTools(server: McpServer, root: string): void {
     annotations: READ_ONLY,
   }, async ({ file, config, periodEnds }) => {
     try {
-      const cfg = config ? loadTestFile(fileUnder(root, config), { recordingsOptional: true }) : undefined;
+      const cfg = config ? loadTestFile(fileUnder(root, config), { recordingsOptional: true, within: root }) : undefined;
       const recording = { ...(cfg?.assure?.customerKey ? { customerKey: cfg.assure.customerKey } : {}), ...(cfg?.assure?.valueKey ? { valueKey: cfg.assure.valueKey } : {}), ...(cfg?.assure?.quantityProperty ? { quantityProperty: cfg.assure.quantityProperty } : {}) };
       const result = checkRecording(readUnder(root, file), file, { recording, ...(cfg ? { meter: resolveMeter(cfg) } : {}), ...(periodEnds?.length ? { periodEnds } : {}) });
       return json({ ...result, rules: TEST_RESULT_RULES });

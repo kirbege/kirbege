@@ -1,0 +1,37 @@
+/** The customer-keyed CSV files: an ID with a comma, a quote or a line break is read back as it was written. */
+import { describe, expect, it } from 'vitest';
+import { formatCustomerCsv, pairingCsv, parseCustomerCsv, parseCustomerMap, parseMigrationMap } from '../src/index.js';
+
+const AWKWARD = ['Acme, Inc', 'say "hi"', '"quoted"', 'two\nlines', 'cr\rreturn', '=1+1', "O'Neil", 'plain'];
+
+describe('customer CSV files', () => {
+  it('reads back every ID that it writes', () => {
+    const rows = AWKWARD.map((id, i) => [id, `cus_${i}`]);
+    expect(parseCustomerCsv(formatCustomerCsv(['customer', 'stripe_customer_id'], rows), 'm')).toEqual({ header: ['customer', 'stripe_customer_id'], rows });
+    const map = parseCustomerMap(formatCustomerCsv(['customer', 'stripe_customer_id'], rows), 'm');
+    expect([...map.toProvider]).toEqual(rows);
+  });
+
+  it('refuses a comma outside quotes: it used to map "Acme" to the provider customer "Inc"', () => {
+    expect(() => parseCustomerMap('customer,stripe_customer_id\nbeta,cus_2\nAcme, Inc,cus_1\n', 'map.csv')).toThrow('map.csv: row 2 has 3 cells where the header has 2: a value with a comma in it needs quotes ("Acme, Inc")');
+    expect(() => parseMigrationMap('customer,from,to\nAcme, Inc,cus_1,m_1\n', 'map.csv')).toThrow(/row 1 has 4 cells where the header has 3/);
+    expect([...parseCustomerMap('customer,stripe_customer_id\n"Acme, Inc",cus_1\n', 'm').toProvider]).toEqual([['Acme, Inc', 'cus_1']]);
+  });
+
+  it('reads what it read before: blank lines, CRLF, a byte-order mark, quoted cells, spaces and trailing commas', () => {
+    expect(parseCustomerCsv('﻿customer , "to"\r\n\r\n"a" , cus_1\r\nb,cus_2,,\r\n6" pipe,cus_3', 'm')).toEqual({ header: ['customer', 'to'], rows: [['a', 'cus_1'], ['b', 'cus_2', '', ''], ['6" pipe', 'cus_3']] });
+    expect(parseCustomerCsv('', 'm')).toEqual({ header: [], rows: [] });
+  });
+
+  it('refuses quoting that would move cells, and names the row', () => {
+    expect(() => parseCustomerCsv('customer,to\na,b\n"Acme,cus_1\n', 'm')).toThrow('m: row 2 opens a quote that is never closed');
+    expect(() => parseCustomerCsv('customer,to\n"Acme,cus_1\n"Bolt",cus_2\n', 'm')).toThrow(/m: row 1 has text after a closing quote/);
+    expect(() => parseCustomerCsv('"customer" x,to\n', 'm')).toThrow(/m: the header has text after a closing quote/);
+  });
+
+  it('the pairing of two providers goes through the same file', () => {
+    const pairs = AWKWARD.map((id, i) => ({ customer: id, from: `cus_${i}`, to: `m_${i}` }));
+    const csv = pairingCsv({ fromCustomers: 0, toCustomers: 0, candidates: [], best: null, pairs, unpairedFrom: ['cus, x'], unpairedTo: [] }, { includeUnpaired: true });
+    expect(parseMigrationMap(csv, 'm').customers).toEqual([...AWKWARD, 'cus, x']);
+  });
+});

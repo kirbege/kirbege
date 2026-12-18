@@ -8,23 +8,26 @@ on:
     - cron: '0 6 * * 1' # Mondays: the live provider checks below
   workflow_dispatch:
 
+# Every job reads the repository and nothing more. The one job that comments on pull requests says so itself.
 permissions:
   contents: read
-  pull-requests: write # lets the Kirbege step comment on PRs
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # lets the Kirbege step comment on PRs
     steps:
-      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then cannot fetch the
-      # commit ("couldn't find remote ref"), so every job checks out with git itself. The repository is public, so no
-      # token is needed.
+      # Every job checks out with git itself, not actions/checkout: one less third-party action holding the workflow's
+      # token. The repository is public, so no token is needed. Its object format is SHA-1 (kirbege/kirbege; the
+      # earlier billconcile/Billconcile was SHA-256): git cannot fetch between the two, so the format here must match.
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -115,7 +118,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
         env: { POSTGRES_PASSWORD: pw }
         ports: ['5432:5432']
         options: >-
@@ -123,22 +126,38 @@ jobs:
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx vitest run apps/hub
         env:
           HUB_TEST_DATABASE_URL: postgres://postgres:pw@localhost:5432/postgres
 
+  # The oldest Node the packages accept ("engines": ">=22"). Every other job runs on 24, so nothing checked that the
+  # CLI and the hub still run on the version their package.json promises. Mirrors the GitLab job.
+  test-node-22:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha1 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
   # Backups are tested by restoring them (docs/security/BACKUP_AND_RECOVERY.md); mirrors the GitLab job.
   backup-drill:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
         env: { POSTGRES_PASSWORD: pw }
         ports: ['5432:5432']
         options: >-
@@ -146,10 +165,10 @@ jobs:
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 24, cache: npm }
       - name: PostgreSQL 17 client tools
         run: |
@@ -170,13 +189,13 @@ jobs:
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
       # Before npm ci, so node_modules is not scanned.
       - name: Secrets in the checked-out tree
-        run: docker run --rm -v "$PWD:/repo" docker.io/zricethezav/gitleaks:v8.30.1 dir --no-banner --redact --config /repo/.gitleaks.toml /repo
-      - uses: actions/setup-node@v5
+        run: docker run --rm -v "$PWD:/repo" docker.io/zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f dir --no-banner --redact --config /repo/.gitleaks.toml /repo
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - name: Dependencies with known vulnerabilities (production)
@@ -194,10 +213,10 @@ jobs:
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -206,23 +225,25 @@ jobs:
       - run: npm run test:e2e
 
   # The end-to-end integration suite (integration/, docs/testing/integration.md): the hub image, Postgres 17 and stubs
-  # for Stripe, Resend and Slack under Docker Compose, on an internal network with no route out. Optional: on pull
-  # requests (before a merge) and by hand; it is not a required check.
+  # for Stripe, Resend and Slack under Docker Compose, on an internal network with no route out. On every push to main,
+  # on pull requests and by hand (not on the weekly schedule): a red run fails the workflow. It runs here and not on
+  # GitLab merge requests because a hosted runner is thrown away after the job, while the GitLab job reaches its
+  # host's Docker (.gitlab-ci.yml). To make it block a merge, mark it required in the branch protection rules.
   integration:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run test:integration
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with: { name: integration-logs, path: reports/integration/ }
 
@@ -231,31 +252,44 @@ jobs:
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run mutation:pricing
 
+  # In seven parts, each keeping its results for the next run (stryker.config.mjs), as on GitLab. Raise the v1 in the
+  # cache keys when the files a part holds change.
   mutation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [invoices-read, invoices-check, invoices-terms, events, totals, layers, rest]
+    env:
+      MUTATION_PART: ${{ matrix.part }}
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npm run mutation
-      - uses: actions/upload-artifact@v4
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: { path: 'reports/mutation/incremental-${{ matrix.part }}.json', key: 'mutation-v1-${{ matrix.part }}-${{ github.run_id }}', restore-keys: 'mutation-v1-${{ matrix.part }}-' }
+      - run: npm run mutation -- --incremental
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: always()
-        with: { name: mutation-report, path: reports/mutation/ }
+        with: { path: 'reports/mutation/incremental-${{ matrix.part }}.json', key: 'mutation-v1-${{ matrix.part }}-${{ github.run_id }}' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: 'mutation-report-${{ matrix.part }}', path: 'reports/mutation/${{ matrix.part }}.*' }
 
   # Weekly, and by hand: read the real provider sandboxes and check the response shapes Kirbege depends on.
   # Read-only. A provider whose secret is not set is skipped. Use sandbox / test-mode keys only.
@@ -265,10 +299,10 @@ jobs:
     steps:
       - name: Check out
         run: |
-          git init -q --object-format=sha256 .
+          git init -q --object-format=sha1 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run test:live

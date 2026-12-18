@@ -53,6 +53,7 @@ export function onboardingPage(csrf: string, error?: string): Raw {
 /** What a server error page says, by code: fixed sentences, so nothing an exception carried can be shown. */
 export const SERVER_FAULTS = {
   internal: 'Something went wrong.',
+  busy: 'The hub is busy, or its database did not answer in time. Nothing was changed. Try again in a moment.',
   amount_too_large: `An amount on this page is larger than ${Number.MAX_SAFE_INTEGER} minor units and cannot be shown exactly, so it is not shown at all.`,
 } as const;
 

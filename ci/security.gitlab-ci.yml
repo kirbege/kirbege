@@ -2,7 +2,7 @@
 # checked") explains each, and docs/security-scanning.md how to run them locally and handle a finding.
 #
 # Every pipeline:      secrets (gitleaks), sast (Semgrep), dependencies (npm audit, production; osv-scanner, all)
-# Hub changes, main:   hub-image → container-scan (Trivy)
+# Main and tags:       hub-image → container-scan (Trivy), protected refs only (never a merge request)
 # Weekly / by hand:    the above on the whole history and a fresh image, dast (ZAP baseline against the hub),
 #                      and renovate when RENOVATE_TOKEN is set
 #
@@ -13,11 +13,13 @@
   cache: []
   interruptible: true
 
-.hub-changed: &hub-changed
+# The image build runs on the privileged dind runner, so it, and the jobs that pull its image, run only for a protected
+# ref, and never for a merge request: here in the file, not only in the runner's settings.
+.protected-image: &protected-image
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: [apps/hub/**/*, packages/core/**/*, packages/pricing-engine/**/*, packages/stripe/**/*, package-lock.json, ci/**/*]
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_COMMIT_REF_PROTECTED != "true"
       when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_TAG
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
@@ -27,7 +29,7 @@
 # in .gitleaksignore (read from the repository root).
 secrets:
   extends: .security
-  image: { name: docker.io/zricethezav/gitleaks:v8.30.1, entrypoint: [""] }
+  image: { name: docker.io/zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f, entrypoint: [""] }
   variables:
     GIT_DEPTH: "0"
   script:
@@ -46,7 +48,7 @@ secrets:
 # Code patterns: injection, unsafe redirects, weak crypto, risky Node APIs. What is skipped: .semgrepignore.
 sast:
   extends: .security
-  image: docker.io/semgrep/semgrep:1.187.0
+  image: docker.io/semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
   variables:
     SEMGREP_SEND_METRICS: "off"
   script:
@@ -57,7 +59,7 @@ sast:
 # Known vulnerabilities in what ships (the CLI, the hub, the packages): any fails the pipeline.
 dependencies:
   extends: .security
-  image: docker.io/library/node:24-bookworm-slim
+  image: docker.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
   script:
     - npm audit --omit=dev --audit-level=low
 
@@ -65,7 +67,7 @@ dependencies:
 # tools never ship, and Renovate opens the fixes.
 dependencies-all:
   extends: .security
-  image: { name: ghcr.io/google/osv-scanner:v2.7.1, entrypoint: [""] }
+  image: { name: ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde, entrypoint: [""] }
   allow_failure: true
   script:
     # The image keeps the binary at the root, not on PATH.
@@ -75,12 +77,12 @@ dependencies-all:
 # Set a cleanup policy (Settings → Packages and registries) to keep the last few tags.
 hub-image:
   extends: .security
-  <<: *hub-changed
+  <<: *protected-image
   # Docker-in-Docker needs a privileged runner: only the self-hosted runner tagged dind is (protected branches only).
   tags: [dind]
-  image: docker.io/library/docker:29
+  image: docker.io/library/docker:29@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881
   services:
-    - name: docker.io/library/docker:29-dind
+    - name: docker.io/library/docker:29-dind@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881
       alias: docker
   variables:
     DOCKER_TLS_CERTDIR: /certs
@@ -92,9 +94,9 @@ hub-image:
 # OS packages and node_modules in that image. Fails on HIGH or CRITICAL with a fix available.
 container-scan:
   extends: .security
-  <<: *hub-changed
+  <<: *protected-image
   needs: [hub-image]
-  image: { name: docker.io/aquasec/trivy:0.77.0, entrypoint: [""] }
+  image: { name: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36, entrypoint: [""] }
   variables:
     TRIVY_USERNAME: $CI_REGISTRY_USER
     TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
@@ -111,9 +113,9 @@ container-scan:
 dast:
   extends: .security
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")
   needs: [hub-image]
-  image: ghcr.io/zaproxy/zaproxy:2.17.1
+  image: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
   services:
     - name: $CI_REGISTRY_IMAGE/hub:$CI_COMMIT_SHORT_SHA
       alias: hub
@@ -147,7 +149,7 @@ renovate:
   extends: .security
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_TOKEN
-  image: docker.io/renovate/renovate:45
+  image: docker.io/renovate/renovate:45@sha256:180e4b004327273361388434e62b916fc8555e8041ff5ec1a997df9b2a9cccdb
   variables:
     RENOVATE_PLATFORM: gitlab
     RENOVATE_ENDPOINT: $CI_API_V4_URL

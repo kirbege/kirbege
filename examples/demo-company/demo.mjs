@@ -63,9 +63,11 @@ invoices. Three things are wrong, and two of them can still be fixed the normal 
   const lateJson = await kirbege(['assure', '-c', join(dir, 'kirbege.yml'), '--json'], '2026-02-03T09:00:00Z');
   results.late = lateJson.json();
   results.lateText = late.text;
+  // The report's own block of totals and what to do about them: it starts at the line for over-billing.
+  results.lateTotals = section(late.text, 'Over-billed: ', '\n\n');
   if (log) {
     act(3, 'Feb 3: the same findings, two days later', 'If nobody acted, the invoices are final. The same $160 can now only be billed by hand, as invoice items:');
-    console.log(indent(section(late.text, 'Revenue at risk', '\n\n')));
+    console.log(indent(results.lateTotals));
   }
 
   // 4. Prevention

@@ -52,10 +52,10 @@ describe('Close page', () => {
     const t = text(page.text);
     expect(t).toContain('Month-end close: January 2026');
     expect(t).toContain('Not signed off yet');
-    expect(t).toMatch(/Invoiced 567\.00 USD what Stripe charged/);
-    expect(t).toMatch(/Expected from your records 567\.00 USD/);
-    expect(t).toMatch(/Confirmed, not billed 300\.00 USD found this period, 52\.91% of invoiced/);
-    expect(t).toContain('Over-billed, found 120.00 USD (21.16% of invoiced)');
+    expect(t).toMatch(/Invoiced 607\.00 USD what Stripe charged/);
+    expect(t).toMatch(/Expected from your records 607\.00 USD/);
+    expect(t).toMatch(/Confirmed, not billed 300\.00 USD found this period, 49\.42% of invoiced/);
+    expect(t).toContain('Over-billed, found 120.00 USD (19.77% of invoiced)');
     // Potential is shown apart and never added to confirmed amounts.
     expect(t).toContain('Not counted above: potential issues , not yet confirmed: 180.00 USD over-billed.');
   });
@@ -67,9 +67,9 @@ describe('Close page', () => {
 
   it('lists customers with expected, invoiced and the difference, and a total', async () => {
     const t = text((await b.get(`${org.base}/close`)).text);
-    expect(t).toMatch(/cus_cove 249\.00 49\.00 200\.00 less 200\.00/);
+    expect(t).toMatch(/cus_cove 289\.00 89\.00 200\.00 less 200\.00/);
     // Less and more are each named in the total: a net of zero would hide both.
-    expect(t).toMatch(/Total, USD 567\.00 567\.00 300\.00 less ?300\.00 more 300\.00 120\.00/);
+    expect(t).toMatch(/Total, USD 607\.00 607\.00 300\.00 less ?300\.00 more 300\.00 120\.00/);
     expect(t).not.toMatch(/[−+]\d/);
   });
 
@@ -78,9 +78,9 @@ describe('Close page', () => {
     const res = await b.get(`${org.base}/close.csv?period=${encodeURIComponent(p)}&preamble=0`);
     expect(res.res.headers.get('content-type')).toContain('text/csv');
     const lines = res.text.trim().split('\n');
-    expect(lines[0]).toBe('period_start,period_end,currency,customer,customer_name,expected,invoiced,invoiced_minus_expected,open_findings,confirmed_not_billed_open,confirmed_over_billed_open,potential_not_billed_open,potential_over_billed_open');
-    expect(lines).toContain('2026-01-01,2026-02-01,USD,cus_bolt,,109.00,409.00,300.00,2,0.00,120.00,0.00,180.00');
-    expect(lines.at(-1)).toBe('2026-01-01,2026-02-01,USD,TOTAL,,567.00,567.00,0.00,4,300.00,120.00,0.00,180.00');
+    expect(lines[0]).toBe('period_start,period_end,currency,customer,customer_name,expected,invoiced,invoiced_below_expected,invoiced_above_expected,open_findings,confirmed_not_billed_open,confirmed_over_billed_open,potential_not_billed_open,potential_over_billed_open');
+    expect(lines).toContain('2026-01-01,2026-02-01,USD,cus_bolt,,109.00,409.00,0.00,300.00,2,0.00,120.00,0.00,180.00');
+    expect(lines.at(-1)).toBe('2026-01-01,2026-02-01,USD,TOTAL,,607.00,607.00,300.00,300.00,4,300.00,120.00,0.00,180.00');
     expect((await b.get(`${org.base}/close.csv?period=nope`)).res.status).toBe(400);
   });
 
@@ -96,7 +96,7 @@ describe('Close page', () => {
     expect(t).toContain('controller@close.test');
     expect(t).toContain('Billing cus_cove and cus_acme by hand; FIN-12');
     const [row] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ snapshot: Record<string, unknown> }>('select snapshot from period_signoffs'));
-    expect(row!.snapshot).toMatchObject({ invoicedMinor: 56_700, expectedMinor: 56_700, confirmedUnderOpenMinor: 30_000, confirmedOverOpenMinor: 12_000, openCount: 4 });
+    expect(row!.snapshot).toMatchObject({ invoicedMinor: 60_700, expectedMinor: 60_700, confirmedUnderOpenMinor: 30_000, confirmedOverOpenMinor: 12_000, potentialUnderOpenMinor: 0, potentialOverOpenMinor: 18_000, openCount: 4 });
     const log = await hub.db.tenant(org.orgId, (tx) => tx.query<{ action: string }>("select action from audit_log where action = 'period.signed_off'"));
     expect(log).toHaveLength(1);
   });
@@ -108,6 +108,21 @@ describe('Close page', () => {
     expect(t).toContain('Changed since sign-off');
     expect(t).toContain('confirmed, not billed, open issues, recovered');
     expect(t).toMatch(/Billed after , with the provider's invoice 100\.00 USD/);
+  });
+
+  it('potential amounts that moved by as much in both directions are a change, though they cancel out', async () => {
+    const rows = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string; confidence: string; impact_minor: string }>('select id, confidence, impact_minor from discrepancies'));
+    const over = rows.find((r) => r.confidence === 'potential' && Number(r.impact_minor) < 0)!;
+    const under = rows.find((r) => r.confidence === 'confirmed' && Number(r.impact_minor) > 0)!;
+    const set = (id: string, confidence: string, impact: number) => hub.db.tenant(org.orgId, (tx) => tx.query('update discrepancies set confidence = $2, impact_minor = $3, status = $4 where id = $1', [id, confidence, impact, 'open']));
+    const status = await hub.db.tenant(org.orgId, (tx) => tx.query<{ status: string }>('select status from discrepancies where id = $1', [under.id]));
+    // 70.00 more potentially not billed and 70.00 more potentially over-billed: the net figure would not move.
+    await set(under.id, 'potential', 7_000);
+    await set(over.id, 'potential', Number(over.impact_minor) - 7_000);
+    const t = text((await b.get(`${org.base}/close`)).text);
+    expect(t).toContain('potential, not billed, potential, over-billed');
+    await set(over.id, 'potential', Number(over.impact_minor));
+    await hub.db.tenant(org.orgId, (tx) => tx.query('update discrepancies set confidence = $2, impact_minor = $3, status = $4 where id = $1', [under.id, under.confidence, under.impact_minor, status[0]!.status]));
   });
 
   it('viewers can read the close but not sign it off; other organizations cannot see it', async () => {
@@ -168,9 +183,9 @@ describe('materiality', () => {
 
   it('folds small open findings into one line in the list, with a link to show them; material ones stay', async () => {
     const t = text((await b.get(`${org.base}/discrepancies`)).text);
-    expect(t).toContain('2 open issues under 150.00 USD each, 220.00 USD in all. Show them');
+    expect(t).toContain('2 open issues under 150.00 USD each. Show them');
     // Causes are their own view of the list.
-    expect(text((await b.get(`${org.base}/discrepancies?active=1&view=causes`)).text)).toContain('2 smaller causes under 150.00 USD each, 220.00 USD in all.');
+    expect(text((await b.get(`${org.base}/discrepancies?active=1&view=causes`)).text)).toContain('2 smaller causes under 150.00 USD each.');
     expect(t).toContain('200.00 USD not billed');
     expect(t).toContain('180.00 USD over-billed');
     expect(t).not.toContain('Event evt_3 was never sent');
@@ -186,16 +201,18 @@ describe('materiality', () => {
 
   it('folds small causes on the overview and small findings on the customer page', async () => {
     const overview = text((await b.get(org.base)).text);
-    expect(overview).toContain('2 smaller causes under 150.00 USD each, 220.00 USD in all.');
+    expect(overview).toContain('2 smaller causes under 150.00 USD each.');
     expect(overview).not.toContain('1 event was never sent to the provider');
     const cust = text((await b.get(`${org.base}/customers/cus_acme`)).text);
-    expect(cust).toContain('1 open issue under 150.00 USD each, 100.00 USD in all. Show it');
+    expect(cust).toContain('1 open issue under 150.00 USD each. Show it');
     expect(text((await b.get(`${org.base}/customers/cus_acme?small=1`)).text)).toContain('Event evt_3 was never sent');
   });
 
   it('the close page counts what is folded, and the sign-off note is required only for material confirmed findings', async () => {
     const page = await b.get(`${org.base}/close`);
-    expect(text(page.text)).toContain('2 open issues are below your materiality threshold of 150.00 USD: 220.00 USD in all');
+    expect(text(page.text)).toContain('2 open issues are below your materiality threshold of 150.00 USD. They are folded');
+    // One is 100.00 not billed and the other 120.00 over-billed: added up, they are no figure anyone can sign.
+    expect(text(page.text)).not.toContain('220.00 USD');
     const refused = await b.post(`${org.base}/close/sign-off`, { period: periodOf(page.text), note: '' });
     expect(text(refused.text)).toContain('1 confirmed issue is still open for this period');
   });
@@ -210,7 +227,7 @@ describe('plain language for finance', () => {
     const page = await b.get(`${org.base}/discrepancies/${d!.id}`);
     const t = text(page.text);
     expect(t).toContain('Type Late usage');
-    expect(t).toContain('Should have been 2000 units, was 0 units. The difference is priced with your plan, at the tier where those units fall: 200.00 USD not billed.');
+    expect(t).toContain('Should have been 1000 units, was 0 units. The difference is priced with your plan, at the tier where those units fall: 200.00 USD not billed.');
     expect(t).toContain('Confirmed. Your data proves this difference.');
     expect(t).toContain('Technical detail');
     expect(t).toContain('Your usage records');

@@ -20,6 +20,41 @@ describe('buildCorrections', () => {
     }
   });
 
+  it('writes the value a price depends on for every provider, and the event name where that is it (2026-12-16 review)', () => {
+    const body = (provider: string, dimension: Discrepancy['dimension'], over: object = {}) => {
+      const pack = buildCorrections(report([finding({ ...(dimension ? { dimension } : {}) })]), { provider, eventName: 'api', usage, quantityProperty: 'n', aggregation: 'sum', ...over });
+      return pack.resend.length ? JSON.parse(pack.resend[0]!.line) : pack.manual.map((m) => m.why).join();
+    };
+    const model = { key: 'model', value: 'large' };
+    expect(body('stripe', model).body.payload).toEqual({ stripe_customer_id: 'acme', value: '5', model: 'large' });
+    expect(body('metronome', model).body[0].properties).toEqual({ model: 'large', n: '5' });
+    expect(body('orb', model).body.events[0].properties).toEqual({ model: 'large', n: '5' });
+    expect(body('polar', model).body.events[0].metadata).toEqual({ model: 'large', n: '5' });
+    expect(body('openmeter', model).body.data).toEqual({ model: 'large', n: '5' });
+    expect(body('kirbege', model)).toMatchObject({ eventName: 'api', metadata: { model: 'large' } });
+    const meter = { key: 'event_name', value: 'images' };
+    expect([body('stripe', meter).body.event_name, body('metronome', meter).body[0].event_type, body('orb', meter).body.events[0].event_name, body('polar', meter).body.events[0].name, body('openmeter', meter).body.type, body('kirbege', meter).eventName])
+      .toEqual(Array(6).fill('images'));
+    expect(body('metronome', meter, { quantityProperties: { images: 'pictures' } }).body[0].properties).toEqual({ pictures: '5' });
+    // Without the property an event bills nothing on a meter that adds it up; one that counts events needs none.
+    const noProperty = { quantityProperty: undefined };
+    for (const p of ['metronome', 'orb', 'polar', 'openmeter']) {
+      expect(body(p, undefined, noProperty), p).toContain('set --quantity-property');
+      expect(body(p, undefined, { ...noProperty, aggregation: 'count' }), p).toMatchObject({ provider: p, finding: 'disc_1' });
+    }
+    // Not known which value: by hand. A part of a price change is no field of the event.
+    expect(body('stripe', { key: 'model', value: '(none)' })).toContain('the ledger gives no model for this usage');
+    expect(body('stripe', { key: 'price from', value: '2026-02-03' }).body).toMatchObject({ event_name: 'api', payload: { stripe_customer_id: 'acme', value: '5' } });
+    expect(Object.keys(body('stripe', { key: 'price from', value: '2026-02-03' }).body.payload)).toEqual(['stripe_customer_id', 'value']);
+
+    // Orb's own files carry it too, and a cancellation names the meter the event went to.
+    const orb = (cause: string, now?: number) => buildCorrections(report([finding({ dimension: model, cause })]), { provider: 'orb', eventName: 'api', usage, quantityProperty: 'n', ...(now ? { now } : {}) });
+    expect(JSON.parse(orb('never_sent', Date.parse('2026-02-10T00:00:00Z')).backfill[0]!.line).ingest[0].events[0].properties).toEqual({ model: 'large', n: '5' });
+    expect(JSON.parse(orb('wrong_quantity').amend[0]!.line).body.properties).toEqual({ model: 'large', n: '5' });
+    const cancel = finding({ dimension: meter, recovery: { action: 'cancel', identifier: 'e1-retry', text: '' } as Discrepancy['recovery'] });
+    expect(JSON.parse(buildCorrections(report([cancel]), { provider: 'stripe', eventName: 'api', usage }).cancel[0]!.line).body.event_name).toBe('images');
+  });
+
   it('turns a confirmed Stripe duplicate into a cancellation by identifier, with its deadline', () => {
     const d = finding({ id: 'disc_dup', category: 'duplicate_usage', impact: { amountMinor: -50, amount: '-0.50', currency: 'usd', direction: 'over_billed', method: '' }, recovery: { action: 'cancel', deadline: '2026-02-05T10:00:00Z', identifier: 'e1-retry', text: 'Cancel it.' } });
     const pack = buildCorrections(report([d]), { provider: 'stripe', eventName: 'api', usage });
@@ -27,6 +62,19 @@ describe('buildCorrections', () => {
     expect(correctionsSummary(pack, report([d]), { provider: 'stripe', files: { resend: 'r', cancel: 'c', charges: 'x' } })).toContain('**Before 2026-02-05 10:00 UTC**');
     // Metronome has no cancellation by identifier: by hand.
     expect(buildCorrections(report([d]), { provider: 'metronome', eventName: 'api', usage }).manual).toHaveLength(1);
+  });
+
+  it('the heading keeps what is confirmed apart from what is potential, and adds neither to the other (2026-12-17 review)', () => {
+    const now = Date.parse('2026-02-10T12:00:00Z');
+    const rows = ['2026-02-10T03:00:00Z', '2026-02-04T10:00:00Z'].flatMap((timestamp, i) => ['a', 'b', 'c'].map((x) => ({ id: `${x}${i}`, customer: 'acme', quantity: '5', timestamp })));
+    const of = (id: string, amount: string | null, potential = false) => finding({
+      id: `disc_${id}`, evidence: rows.filter((r) => r.id.startsWith(id)).map((r) => ({ kind: 'ledger', ref: r.id, detail: '' })), impact: { ...finding({}).impact, amountMinor: amount === null ? null : Number(amount) * 100, amount },
+      ...(potential ? { confidence: 'potential', notKnown: ['credit'] } : {}),
+    });
+    const heads = (...ds: Discrepancy[]) => correctionsSummary(buildCorrections(report(ds), { provider: 'orb', eventName: 'api', usage: rows, quantityProperty: 'tokens', now }), report(ds), { provider: 'orb', files: { resend: 'r', cancel: 'c', charges: 'x' } }).match(/^## (?:Send again|Backfill).*$/gm)!.map((h) => h.replace(/^.*finding(s?), /, ''));
+    expect(heads(of('a', '10.00'), of('b', '5.00', true))).toEqual(['10.00 USD confirmed, 5.00 USD potential)', '10.00 USD confirmed, 5.00 USD potential)']);
+    expect(heads(of('a', '10.00'), of('b', '5.00'))).toEqual(['15.00 USD)', '15.00 USD)']);
+    expect(heads(of('a', '10.00', true), of('b', '5.00', true))).toEqual(['15.00 USD potential)', '15.00 USD potential)']);
   });
 
   it('Orb: an event older than the grace period goes to a backfill that only adds events, a newer one is sent the normal way', () => {
@@ -70,7 +118,7 @@ describe('buildCorrections', () => {
       ...Array.from({ length: 501 }, (_, i) => ({ id: `b${i}`, customer: 'beta', quantity: '1', timestamp: at(1) })),
     ];
     const ds = [
-      finding({ id: 'd_a', evidence: rows.filter((r) => r.customer === 'acme').map((r) => ({ kind: 'ledger', ref: r.id, detail: '' })) }),
+      finding({ id: 'd_a', period: { start: '2026-02-01T00:00:00Z', end: '2026-04-01T00:00:00Z' }, evidence: rows.filter((r) => r.customer === 'acme').map((r) => ({ kind: 'ledger', ref: r.id, detail: '' })) }),
       finding({ id: 'd_b', customer: 'beta', evidence: rows.filter((r) => r.customer === 'beta').map((r) => ({ kind: 'ledger', ref: r.id, detail: '' })) }),
     ];
     const pack = buildCorrections(report(ds), { provider: 'orb', eventName: 'api', usage: rows, now });

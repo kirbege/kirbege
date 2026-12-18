@@ -39,7 +39,7 @@ if (opt.help || (!opt.offline && (!opt.hub || !opt.site))) {
 }
 
 /** The reads the hosted scan makes (packages/stripe/src/scan.ts). Anything else in the manifest is a finding. */
-const SCAN_PERMISSIONS = ['invoice_read', 'plan_read', 'billing_meter_read', 'billing_meter_event_read'];
+const SCAN_PERMISSIONS = ['invoice_read', 'plan_read', 'billing_meter_read', 'billing_meter_event_read', 'subscription_read'];
 /** Unverified: event summaries may be covered by billing_meter_read alone (see apps/stripe-app/README.md). */
 const MAYBE_UNNEEDED = new Set(['billing_meter_event_read']);
 const PLACEHOLDER_HOST = 'hub.kirbege.com';
@@ -153,7 +153,7 @@ Kirbege checks usage-based billing. Connected to your Stripe account, it compare
 counted with what the invoice for that period billed. It reports each difference as confirmed or potential, with a
 price, and says how to recover it.
 
-The app reads only: invoices, prices, billing meters and their usage totals. It cannot change anything in your
+The app reads only: invoices, prices, billing meters and their usage totals, and subscriptions (for their free trials). It cannot change anything in your
 account, it never issues refunds, credits or invoices, and it stores only its findings, not your invoices or customer
 details. Disconnect it in Kirbege or uninstall it here at any time.
 

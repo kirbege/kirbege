@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Revenue leakage scenarios and what to do · Kirbege</title>
-  <meta name="description" content="Every way Kirbege knows revenue leaks between your app and the invoice, and what the report tells you to do about each, generated from the engine.">
+  <title>Billing error scenarios and what to do · Kirbege</title>
+  <meta name="description" content="Every way Kirbege knows a usage bill goes wrong, over-billing first, and what the report tells you to do about each. Generated from the engine.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/" aria-current="true">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -36,9 +37,10 @@
 
   <div class="wrap docs">
     <main id="main" class="prose">
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Revenue leakage scenarios</span></nav>
-      <h1>Revenue leakage scenarios</h1>
-      <p class="lede">Every way Kirbege knows revenue leaks between your app and the invoice, and what the report tells you to do about each. This list is generated from the engine's own table, so it is exactly what a report can say.</p>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Billing error scenarios</span></nav>
+      <h1>Billing error scenarios</h1>
+      <p class="lede">Every way Kirbege knows a usage bill goes wrong between your app and the invoice, and what the report tells you to do about each. Customers billed for more than they used come first, then usage that was never billed. This list is generated from the engine's own table, so it is exactly what a report can say.</p>
+      <p>A cause says what the inputs show, not how sure the finding is. Each finding carries its own class: confirmed when your own data proves it, potential when it holds only if your records are complete or a provider rule applies as documented, and to investigate when nothing explains the difference. A customer billed for more than they used is at most potential when the invoices are read from a provider, since Kirbege cannot see all that was given back since (credit notes, refunds, a balance credit). Only an invoice file that states <code>creditNotesMinor</code> on every invoice can confirm it, and then only where your records themselves prove it: see <a href="/docs/report/#accuracy">how this is measured</a>.</p>
       <!-- on-this-page -->
       <!-- leakage-scenarios -->
       <!-- docs-pager -->
@@ -59,8 +61,9 @@
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

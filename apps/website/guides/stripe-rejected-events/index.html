@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -45,11 +46,11 @@
       <h2 id="why">Why your logs don't show it</h2>
       <p>It depends on how you send usage. We checked both in a Stripe sandbox on 3 December 2026:</p>
       <ul>
-        <li><strong>One event at a time</strong> (<code>POST /v1/billing/meter_events</code>): Stripe checks the event before it answers. An unknown customer gets a 404; a missing customer key or value, a value that isn't a number, an unknown event name or too many payload keys get a 400. Your app sees the error. If your sender only logs it and moves on, the usage is lost quietly: record the response in your <a href="/guides/production-send-log/">send log</a> (<code>"outcome": "rejected", "status": 404</code>) and Kirbege reports each one as sent and refused, confirmed, with the error.</li>
+        <li><strong>One event at a time</strong> (<code>POST /v1/billing/meter_events</code>): Stripe checks the event before it answers. An unknown customer gets a 404; a missing customer key or value, a value that isn't a number, an unknown event name or too many payload keys get a 400. Your app sees the error. If your sender only logs it and moves on, the usage is lost quietly: record the response in your <a href="/guides/production-send-log/">send log</a> (<code>"outcome": "rejected", "status": 404</code>) and Kirbege reports each one as sent and refused, with the error. It is confirmed once the invoices are read as well.</li>
         <li><strong>The meter event stream</strong> (<code>/v2/billing/meter_event_stream</code>, for high volumes): Stripe answers 200 first and checks afterwards. An unknown customer, a missing value and an unknown event name were all accepted. Your send log says the event went through.</li>
       </ul>
       <p>Events Stripe refuses after accepting them are not counted. Stripe reports them later through two events: <code>v1.billing.meter.error_report_triggered</code> (a meter received invalid events) and <code>v1.billing.meter.no_meter_found</code> (no meter matches the event name). In our test the report arrived about two minutes after the event was sent.</p>
-      <p>Without those reports, Kirbege can only predict what Stripe counted, and it predicts these events as counted. With them, the refused event becomes a <b>confirmed</b> finding, and Stripe's own report is the evidence.</p>
+      <p>Without those reports, Kirbege can only predict what Stripe counted, and it predicts these events as counted. With them, the refused event becomes a finding, and Stripe's own report is the evidence. It is <b>potential</b> until the invoices are read too (<code>invoices: stripe</code>, or a file): a confirmed amount needs an invoice of the customer's with a usage line, which shows whether they were billed for that time and whether a discount or prepaid credit covered the usage. Where it shows neither, the same finding is <b>confirmed</b>.</p>
 
       <h2 id="get">1. Get the reports</h2>
       <p>Simplest: let Kirbege read them. With <code>--stripe-meter-errors stripe</code> (or <code>assure.stripeMeterErrors: stripe</code>), it lists each meter’s events with <code>GET /v2/core/events?object_id=&lt;meter&gt;</code> and fetches every error report in full, GET only, with the same restricted key. Reports for events with no meter at all (<code>no_meter_found</code>) belong to no meter, so save those from an event destination. Or save them yourself; either of these works:</p>
@@ -65,23 +66,29 @@
 Compared: your records against what was sent, event by event; ...;
   Stripe's meter error reports (3 invalid events, 1 matched to what you sent).
 
-1 discrepancy: 1 confirmed, 0 potential, 0 to investigate.
-  Confirmed, not billed     50.00 USD
+1 discrepancy: 0 confirmed, 1 potential, 0 to investigate.
+  Potential, not billed     50.00 USD (not confirmed: each finding says what it rests on)
 
 Causes, largest first:
-  1. [high] 1 event was rejected by Stripe: the customer does not exist
-     in Stripe (acme): confirmed +50.00 USD
-     → Check the customer mapping, then resend with the right ID.
+  1. [medium] 1 event was rejected by Stripe: the customer does not exist
+     in Stripe (acme): potential +50.00 USD
+     → The event names a Stripe customer ID that Stripe does not know
+       (deleted, test vs live, or another account). Check the customer
+       mapping, then resend with the right ID. ...
 
+[medium] Potential · Missing usage · acme · not billed 50.00 USD
   Event evt_2 was sent but the provider rejected it (meter_event_customer_not_found)
   - provider_rejected errors.json: the provider's own error report lists
     this identifier as invalid
+  - not_known discount: potential, not confirmed: what a discount takes
+    off it is not known (discounts were not read)
+  ...
 
 Warnings:
   - Stripe's error reports carry samples: 1 of 3 invalid events have an
     identifier Kirbege can match. For every one, export the invalid
-    events table from Stripe Sigma or Data Pipeline as CSV.</pre>
-      <p>To use it on every run, set <code>assure.stripeMeterErrors: errors.json</code> in the config.</p>
+    events table from Stripe Sigma or Data Pipeline as CSV (identifier, error_code).</pre>
+      <p>This run had no invoices, so the finding is potential. Add <code>--invoices-from stripe</code> (or an invoice file): where acme's invoice has a usage line and nothing taken off it, the same finding reads <code>1 confirmed</code>, <code>[high] Confirmed · Missing usage</code>. To use it on every run, set <code>assure.stripeMeterErrors: errors.json</code> in the config.</p>
 
       <h2 id="rules">What Kirbege does and doesn't conclude</h2>
       <ul>
@@ -122,8 +129,9 @@ Warnings:
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

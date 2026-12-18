@@ -10,7 +10,7 @@
 # need no token, as with the provider's own test API. It never sends anything to a billing provider.
 
 # --- build: compile the CLI and the workspace packages it uses ---
-FROM docker.io/library/node:24-bookworm-slim AS build
+FROM docker.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS build
 WORKDIR /src
 COPY . .
 RUN npm ci --ignore-scripts --no-audit --no-fund \
@@ -19,7 +19,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
  && find packages apps -mindepth 2 -maxdepth 2 -name package.json -exec cp --parents {} /manifests \;
 
 # --- runtime: production dependencies of the CLI only, and the compiled output ---
-FROM docker.io/library/node:24-bookworm-slim
+FROM docker.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ENV NODE_ENV=production PORT=12111
 WORKDIR /app
 COPY package.json package-lock.json ./

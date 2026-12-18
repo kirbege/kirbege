@@ -4,8 +4,7 @@
  * built from it, and a test checks it against the config schema, so an option cannot be half-added.
  */
 import { Option } from 'commander';
-import type { Confidence } from '@kirbege/core';
-import { GENERIC_PROVIDERS, type GenericProvider } from './providers.js';
+import { PROVIDER_IDS, type Confidence, type ProviderId } from '@kirbege/core';
 
 /**
  * Where an option's value can also come from in `assure:`:
@@ -13,7 +12,7 @@ import { GENERIC_PROVIDERS, type GenericProvider } from './providers.js';
  * - `value`: the same key, used as written;
  * - `switch`: the same key, true on either side turns it on;
  * - `amount`: the same key, a number or a decimal string, kept as a string (never a float);
- * - `source`: through `assure.usage` / `assure.invoices` (stripe, metronome, a provider, or `{ file }`);
+ * - `source`: through `assure.usage` / `assure.invoices` (a provider, or `{ file }`);
  * - `customers`: through `assure.customers` (`{ file }` or `{ stripeMetadata }`);
  * - `cli`: the command line only.
  */
@@ -44,15 +43,11 @@ export const ASSURE_OPTIONS = {
   recordingSession: { flag: '--recording-session <name>', help: 'the session to read, when the --recording file holds several (kirbege record starts one at each reset)', config: 'value', hidden: true },
   stripeMeterErrors: { flag: '--stripe-meter-errors <file|stripe>', help: 'Stripe meter error reports: "stripe" reads them from the API (GET only), or a file of v1.billing.meter.error_report_triggered events (JSON or JSON Lines) or a CSV of invalid events (identifier, error_code). Rejected events are matched to what you sent', config: 'path', hidden: true },
   providerUsage: { flag: '--provider-usage <file>', help: 'what the provider counted per customer: CSV or JSON Lines (customer, quantity)', config: 'source', hidden: true },
-  stripeUsage: { flag: '--stripe-usage', help: 'read what the Stripe meter counted (read-only; STRIPE_SECRET_KEY)', config: 'source', hidden: true },
-  meter: { flag: '--meter <id>', help: 'Stripe meter for --stripe-usage (default: the meter of the plan\'s stripe price)', config: 'value', hidden: true },
+  meter: { flag: '--meter <id>', help: 'Stripe meter for --usage-from stripe (default: the meter of the plan\'s stripe price)', config: 'value', hidden: true },
   invoices: { flag: '--invoices <file>', help: 'invoices as normalized JSON (array or JSON Lines)', config: 'source', hidden: true },
-  stripeInvoices: { flag: '--stripe-invoices', help: 'read the customers\' invoices from Stripe (read-only); plans are matched through their stripe links', config: 'source', hidden: true },
-  metronomeUsage: { flag: '--metronome-usage', help: 'read what a Metronome billable metric counted (read-only; METRONOME_API_TOKEN; needs --allow-live-read)', config: 'source', hidden: true },
-  metronomeMetric: { flag: '--metronome-metric <id>', help: 'billable metric for --metronome-usage (default: the plan\'s metronome.billableMetric)', config: 'value', hidden: true },
-  usageFrom: { flag: '--usage-from <provider>', help: 'read what the provider counted (read-only)', config: 'source', choices: ['stripe', 'metronome', ...GENERIC_PROVIDERS] },
-  invoicesFrom: { flag: '--invoices-from <provider>', help: 'read the invoices (read-only)', config: 'source', choices: ['stripe', 'metronome', ...GENERIC_PROVIDERS] },
-  metronomeInvoices: { flag: '--metronome-invoices', help: 'read the customers\' Metronome invoices (read-only; needs --allow-live-read)', config: 'source', hidden: true },
+  metronomeMetric: { flag: '--metronome-metric <id>', help: 'billable metric for --usage-from metronome (default: the plan\'s metronome.billableMetric)', config: 'value', hidden: true },
+  usageFrom: { flag: '--usage-from <provider>', help: 'read what the provider counted (read-only)', config: 'source', choices: PROVIDER_IDS },
+  invoicesFrom: { flag: '--invoices-from <provider>', help: 'read the invoices (read-only)', config: 'source', choices: PROVIDER_IDS },
   customerTerms: { flag: '--customer-terms <file>', help: 'CSV with customer,discount_percent: each customer\'s agreed discount, checked against the invoices\' discount lines', config: 'path', hidden: true },
   credits: { flag: '--credits <file>', help: 'CSV with customer,balance (and optional expires_at): each customer\'s prepaid credit at the start of the period, checked against the credit lines on their invoices', config: 'path', hidden: true },
   customerPeriods: { flag: '--customer-periods <invoices|file>', help: 'for customers who renew on different days. `invoices`: reconcile each customer in the billing period their invoice covers, of the periods that ended inside --period (after its start, up to its end). Or a CSV with customer,start,end (ISO times; a row for customer * covers everyone not listed), which replaces --period. One report a period', config: 'value', hidden: true },
@@ -97,16 +92,12 @@ export interface AssureOptions {
   recordingSession?: string;
   stripeMeterErrors?: string;
   providerUsage?: string;
-  stripeUsage?: boolean;
   meter?: string;
   invoices?: string;
-  stripeInvoices?: boolean;
-  metronomeUsage?: boolean;
   metronomeMetric?: string;
-  /** Lago, Orb, OpenMeter, Polar or Chargebee: read usage totals or invoices from it (see providers.ts). */
-  usageFrom?: GenericProvider;
-  invoicesFrom?: GenericProvider;
-  metronomeInvoices?: boolean;
+  /** The provider to read usage totals or invoices from (see providers.ts): any of core's PROVIDER_IDS. */
+  usageFrom?: ProviderId;
+  invoicesFrom?: ProviderId;
   customerPeriods?: string;
   customerPlans?: string;
   customerTerms?: string;

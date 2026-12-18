@@ -54,6 +54,7 @@ function holdAfterRead(db: Db) {
     system: async (fn) => {
       let hold = false;
       const out = await db.system((tx) => fn({
+        ...tx,
         query: async <T>(sql: string, params?: unknown[]) => {
           if (armed && /^select id, user_id, public_key/.test(sql)) { armed = false; hold = true; }
           return (tx as Tx).query<T>(sql, params);

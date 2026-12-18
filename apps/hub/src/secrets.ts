@@ -1,15 +1,14 @@
 /**
- * Encryption for credentials the hub must keep (Slack webhook URLs, Stripe keys and refresh tokens): AES-256-GCM with a key from the environment
- * (HUB_ENCRYPTION_KEY, 32 bytes, base64). The database only ever holds ciphertext; a database leak alone does
- * not reveal them. Format: "v1:" + base64(iv[12] | tag[16] | ciphertext).
+ * Encryption for credentials the hub must keep (Slack webhook URLs, Stripe keys and refresh tokens): AES-256-GCM with
+ * a key from the environment (HUB_ENCRYPTION_KEY, 32 bytes, base64). The database only ever holds ciphertext; a
+ * database leak alone does not reveal them. Format: "v2:" + base64(iv[12] | tag[16] | ciphertext), always with
+ * associated data: the row the value belongs to (e.g. "project:<id>:stripe-key"), so a ciphertext copied onto
+ * another row will not decrypt there. No other format is read: the earlier "v1:" (no associated data) is refused
+ * like any unknown one.
  *
- * "v2:" is the same with associated data (the row it belongs to, e.g. "project:<id>:stripe"): a ciphertext copied
- * onto another project's row will not decrypt there. Stripe credentials and Slack webhooks use v2 (Slack since the
-December 2026 remediation; older v1 webhooks still decrypt, and rotation rewrites them as v2).
-
-Keys come from the environment and are held in this process's memory: this is not a key management service, and
-anyone who can read the hub's environment can decrypt. docs/security/KEY_MANAGEMENT.md covers loss, rotation and
-customer-managed secret stores.
+ * Keys come from the environment and are held in this process's memory: this is not a key management service, and
+ * anyone who can read the hub's environment can decrypt. docs/security/KEY_MANAGEMENT.md covers loss, rotation and
+ * customer-managed secret stores.
  *
  * Key rotation: HUB_ENCRYPTION_KEYS_PREVIOUS holds earlier keys (comma-separated, base64), used only to decrypt.
  * New ciphertext always uses the current key, and `npm run rotate-keys -w @kirbege/hub` re-encrypts everything
@@ -59,24 +58,25 @@ export function parseKeyring(currentB64: string | undefined, previousB64: string
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
-export function encrypt(key: EncryptionKey, plaintext: string, aad?: string): string {
+/** Encrypts under the current key, bound to `aad` (which row and column the value is for). */
+export function encrypt(key: EncryptionKey, plaintext: string, aad: string): string {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', currentOf(key), iv, { authTagLength: TAG_BYTES });
-  if (aad !== undefined) cipher.setAAD(Buffer.from(aad, 'utf8'));
+  cipher.setAAD(Buffer.from(aad, 'utf8'));
   const body = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  return `${aad !== undefined ? 'v2' : 'v1'}:${Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64')}`;
+  return `v2:${Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64')}`;
 }
 
 /** Decrypts with the current key, else a previous one. */
-export function decrypt(key: EncryptionKey, stored: string, aad?: string): string {
+export function decrypt(key: EncryptionKey, stored: string, aad: string): string {
   return decryptWithIndex(key, stored, aad).plaintext;
 }
 
 /** Decrypts, and says which key did it (0: the current one), so rotation knows what to re-encrypt. */
-export function decryptWithIndex(key: EncryptionKey, stored: string, aad?: string): { plaintext: string; keyIndex: number } {
-  const v = stored.slice(0, 3);
-  if (v !== 'v1:' && v !== 'v2:') throw new Error('unknown ciphertext format');
-  if (v === 'v2:' && aad === undefined) throw new Error('this ciphertext needs its associated data');
+export function decryptWithIndex(key: EncryptionKey, stored: string, aad: string): { plaintext: string; keyIndex: number } {
+  if (!stored.startsWith('v2:')) throw new Error('unknown ciphertext format');
+  // Without the row it belongs to, nothing decrypts: a caller that lost it must not fall back to "no binding".
+  if (typeof aad !== 'string' || aad === '') throw new Error('this ciphertext needs its associated data');
   const raw = Buffer.from(stored.slice(3), 'base64');
   // IV (12) + tag (16): anything shorter was cut, and must not reach setAuthTag as a shorter, weaker tag.
   if (raw.length < IV_BYTES + TAG_BYTES) throw new Error('ciphertext too short');
@@ -85,7 +85,7 @@ export function decryptWithIndex(key: EncryptionKey, stored: string, aad?: strin
     try {
       // authTagLength: GCM would otherwise accept a truncated tag (as short as 4 bytes), which is far easier to forge.
       const decipher = createDecipheriv('aes-256-gcm', keys[i]!, raw.subarray(0, IV_BYTES), { authTagLength: TAG_BYTES });
-      if (v === 'v2:') decipher.setAAD(Buffer.from(aad!, 'utf8'));
+      decipher.setAAD(Buffer.from(aad, 'utf8'));
       decipher.setAuthTag(raw.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
       return { plaintext: Buffer.concat([decipher.update(raw.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]).toString('utf8'), keyIndex: i };
     } catch { /* the next key */ }

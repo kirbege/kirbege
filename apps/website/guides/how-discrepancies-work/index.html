@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -49,8 +50,8 @@
         <tbody>
           <tr><td><b>1. Recorded</b></td><td>Your application's usage export (<code>--ledger</code>)</td><td>What should be billed</td></tr>
           <tr><td><b>2. Sent</b></td><td>A recording of the requests your app made (<code>--recording</code>)</td><td>Did the usage leave your system, and in what shape?</td></tr>
-          <tr><td><b>3. Counted</b></td><td>The provider's own totals (<code>--stripe-usage</code>, <code>--metronome-usage</code>, <code>--usage-from</code> for Lago, Orb, OpenMeter, Polar or Chargebee, or a file)</td><td>What the provider will bill</td></tr>
-          <tr><td><b>4. Invoiced</b></td><td>The invoices (<code>--stripe-invoices</code>, <code>--metronome-invoices</code>, <code>--invoices-from</code>, or a file)</td><td>What the customer was charged</td></tr>
+          <tr><td><b>3. Counted</b></td><td>The provider's own totals (<code>--usage-from</code> with Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale, or a file)</td><td>What the provider will bill</td></tr>
+          <tr><td><b>4. Invoiced</b></td><td>The invoices (<code>--invoices-from</code> with the same providers, or a file)</td><td>What the customer was charged</td></tr>
         </tbody>
       </table></div>
       <p>You don't need all four. A ledger plus the provider's totals already finds missing usage. Each extra layer explains more: the recording says <em>which</em> event went wrong and why, and the invoices check the price. When no provider totals are given, Kirbege predicts what the provider counted by applying its rules (deduplication windows, age limits, period cut-offs) to the recording.</p>
@@ -89,26 +90,33 @@
           <tr><td><code>customer_attribution</code></td><td>An event was billed to another customer. Reported twice: once for the customer who lost it, once for the one who gained it</td><td>Both</td></tr>
           <tr><td><code>identifier_mismatch</code></td><td>An event was billed, but under a different identifier from the ledger's. No money lost, but it is the sign of retries that create new identifiers</td><td>None</td></tr>
           <tr><td><code>unmapped_customer</code></td><td>A customer has usage but no billing customer in your customer map: a missing mapping, or a customer never set up for billing</td><td>Not priced as a loss</td></tr>
-          <tr><td><code>not_in_ledger</code></td><td>Usage was billed that your records don't have</td><td>Over-billed</td></tr>
-          <tr><td><code>unexplained_difference</code></td><td>Totals differ and no event explains the gap</td><td>Either</td></tr>
+          <tr><td><code>unpriced_usage</code></td><td>A customer has usage under a value of the pricing dimension (a model, say) that has no plan in <code>dimension.plans</code>. To investigate: the run goes on for the other values</td><td>Not priced</td></tr>
+          <tr><td><code>not_in_ledger</code></td><td>Usage was billed that your records don't have: an event with no record, or a provider total above your records. Potential at most</td><td>Over-billed</td></tr>
+          <tr><td><code>non_billable_usage</code></td><td>An event your records mark as not billable (a failed job, internal traffic) was sent and billed</td><td>Over-billed</td></tr>
+          <tr><td><code>unexplained_difference</code></td><td>Totals differ and no event explains the gap, or most customers are billed at one common ratio of their records</td><td>Either</td></tr>
           <tr><td><code>invoice_quantity</code></td><td>The invoiced quantity differs from what the provider counted</td><td>Either</td></tr>
-          <tr><td><code>pricing</code></td><td>The invoice's usage charge or base fee differs from your plan applied to the invoice's own quantity</td><td>Either</td></tr>
+          <tr><td><code>pricing</code></td><td>The invoice's usage charge or base fee differs from your plan applied to the invoice's own quantity; or its discount, prepaid credit or commitment true-up differs from what was agreed or held (never confirmed)</td><td>Either</td></tr>
           <tr><td><code>unbilled_overage</code></td><td>Usage above the included allowance has no usage charge on the invoice</td><td>Not billed</td></tr>
           <tr><td><code>missing_invoice</code></td><td>A customer has billable usage but no invoice covers the period</td><td>Not priced</td></tr>
+          <tr><td><code>duplicate_invoice</code></td><td>A second invoice bills the same lines for the same customer and period. Potential at most</td><td>Over-billed</td></tr>
+          <tr><td><code>unexpected_charge</code></td><td>An invoice carries a one-off charge that no plan describes. To investigate: it may have been agreed</td><td>Never counted as a loss</td></tr>
         </tbody>
       </table></div>
 
       <h2 id="confidence">Confirmed, potential, investigate</h2>
-      <p>Telling a finance team they lost money when they didn't is worse than missing a finding. So every finding states how it is known, and only confirmed findings count as money lost or over-billed.</p>
+      <p>Telling a finance team they lost money when they didn't is worse than missing a finding, and telling them a customer was over-charged when they weren't is worse still: acting on it credits money the customer owed. So every finding states how it is known, and only confirmed findings count as money lost or over-billed.</p>
       <div class="table-scroll"><table>
         <thead><tr><th>Confidence</th><th>Meaning</th><th>Examples</th></tr></thead>
         <tbody>
-          <tr><td><b>Confirmed</b></td><td>Provable from your data and the provider's data alone</td><td>An event no request carried. An identifier sent with another quantity. A provider total below the ledger. An invoice that differs from the plan.</td></tr>
-          <tr><td><b>Potential</b></td><td>Depends on Kirbege's model of the provider's rules, or on a match by customer, quantity and time</td><td>An event Kirbege predicts was dropped as too old. A probable retry counted twice.</td></tr>
-          <tr><td><b>Investigate</b></td><td>A difference nothing explains, or a pattern worth a look with no money attached</td><td>Totals that differ with no event behind the gap. Usage sent under a different identifier.</td></tr>
+          <tr><td><b>Confirmed</b></td><td>Provable from your data and the provider's data alone, with everything the amount depends on known</td><td>An event no request carried. An identifier sent with a smaller quantity than recorded. A provider total below the ledger. An invoice that charges less than the plan.</td></tr>
+          <tr><td><b>Potential</b></td><td>Depends on Kirbege's model of the provider's rules, on a match by customer, quantity and time, or on your records holding all of a customer's usage; or something a confirmed amount needs is not known, such as whether a discount or prepaid credit covered the usage</td><td>An event Kirbege predicts was dropped as too old. A probable retry counted twice. A provider total above the ledger. Over-billing read from a provider, such as an event marked as not billable that was sent and counted, or one identifier counted twice.</td></tr>
+          <tr><td><b>Investigate</b></td><td>A difference nothing explains, or a pattern worth a look with no money attached</td><td>Totals that differ where only the model's own count says so. Most customers billed at one common ratio of their records. Usage sent under a different identifier.</td></tr>
         </tbody>
       </table></div>
-      <p>A potential finding becomes confirmed when the provider's own totals show a shortfall at least as large. For example, when Kirbege predicts that Stripe dropped an event and Stripe's meter total is short by that much, the drop is confirmed, and the evidence says the provider's total backs it up. Investigate findings are sized so you can see how big they are, but are never added to the money totals.</p>
+      <p>Every finding starts as potential. It becomes confirmed only when everything its amount depends on is known: that both sides mean the same customer and count in the same unit, that the customer was billed at the time, and that no discount, prepaid credit, trial or other charge covered the usage. For lost usage, that takes an invoice that charges the customer for usage. A draft is enough, so missing usage can be confirmed before the invoice closes. A draft or pending invoice can still change, so a wrong quantity or price on it, in either direction, stays potential. Where something is not known, the finding stays potential and its evidence says what.</p>
+      <p>Some runs confirm nothing, on purpose. Nothing is confirmed from Orb, OpenMeter, Polar, Chargebee or 3scale, whose readers have not yet run against a real account. Nothing is confirmed under volume tiers, where more units can cost less, or in a run split by a property (per model) or at a price change, and nothing for a customer whose usage is charged in credits or another unit that is not money, where what a difference is worth to them is not known. Those findings are reported as potential, with the same amounts and evidence.</p>
+      <p>What Kirbege predicts from its model of the provider has to be shown by the provider's own totals too. For example, when Kirbege predicts that Stripe dropped an event and Stripe's meter total is short by that much, the drop is shown, and the evidence says the provider's total backs it up. Investigate findings are sized so you can see how big they are, but are never added to the money totals.</p>
+      <p>The other direction is stricter. A row your records lack is weak evidence that the usage did not happen: an export can be filtered, cut at the edges of the period, or fed by a second sender. So a provider total above the ledger is potential, and says it is an over-charge only if your records are complete. Your own data can show why, such as one identifier sent twice after the provider's duplicate window, with the provider's total above the ledger by those units. Even then, over-billing read from a provider is at most potential: Kirbege cannot see all that was given back since (credit notes, refunds, a balance credit). Only an invoice file that states <code>creditNotesMinor</code> on every invoice (0 when nothing was credited) can confirm it. When the provider's total shows no excess, a repeat the send log reads as counted is withdrawn with a warning. <a href="/docs/report/#over-billing">What each class rests on, by direction</a>.</p>
 
       <h2 id="impact">How the money is calculated</h2>
       <p>Multiplying missing units by a unit price is wrong when prices are tiered, when usage starts with a free allowance, or when a minimum charge applies, because a unit's value depends on where it falls. Kirbege prices with your plan, exactly as an invoice would be priced. All arithmetic is in exact decimals, never floating point, rounded per line as the invoice would be.</p>
@@ -128,9 +136,10 @@
       </table></div>
       <p>The total −0.90 equals price(19) − price(28) = 0.90 − 1.80. A positive impact is revenue not billed; a negative one is billed in excess. If the other customer's 10 units had fallen inside <em>their</em> free allowance, the same finding would be worth 0 for them, and Kirbege would say so.</p>
       <h3>Priced per model or tier</h3>
-      <p>When one meter is priced differently per value of a field (per AI model, per image type), Kirbege reconciles each value separately, with its own plan, the provider's total for that value and the invoice lines for it, and then adds the results up. Every finding names its value, such as <code>model=large</code>, and each value's plan is applied on its own: an allowance on one model does not cover another.</p>
+      <p>When one meter is priced differently per value of a field (per AI model, per image type), Kirbege reconciles each value separately, with its own plan, the provider's total for that value and the invoice lines for it, and then adds the results up. Every finding names its value, such as <code>model=large</code>, and each value's plan is applied on its own: an allowance on one model does not cover another. A run split this way confirms nothing: its findings are potential, with their amounts.</p>
       <h3>Invoice findings: priced from the invoice itself</h3>
-      <p>A <code>pricing</code> finding applies your plan to the quantity the invoice itself billed and compares the usage charge line by line: an invoice that charges 360.00 for 2,200 units when the plan prices them at 240.00 is −120.00. An <code>invoice_quantity</code> finding prices the gap between what the provider counted and what was invoiced. Prorations, discounts, credits and tax lines are listed but not compared yet, so they never create a finding.</p>
+      <p>A <code>pricing</code> finding applies your plan to the quantity the invoice itself billed and compares the usage charge line by line: an invoice that charges 360.00 for 2,200 units when the plan prices them at 240.00 is −120.00. An <code>invoice_quantity</code> finding prices the gap between what the provider counted and what was invoiced. Prorations of metered prices are compared as usage.</p>
+      <p>Three other kinds of line are compared when there is something to compare them with, and are never confirmed: discounts with the terms you give (<code>--customer-terms</code>), prepaid credit with the balances you give or that Kirbege reads from Stripe or Metronome, and a Metronome commitment’s true-up with what its term used. Tax, other discounts and credits, and prorations of prices that are not metered are listed and not compared. <a href="/docs/reconcile/#scope">What is compared, and what is not</a>.</p>
 
       <h2 id="causes">Grouped by cause</h2>
       <p>One bug usually produces many findings: an ID generator that repeats itself drops a dozen events, and an outage leaves a block of hours unsent. Every finding records what produced it, and findings with the same cause form one group, with one title, one total and one piece of advice:</p>
@@ -157,15 +166,16 @@
         <li><strong>How long events take to reach the provider</strong>: median, 95th percentile and slowest. When one event in twenty takes longer than the grace period, the report says how much of each period’s usage is routinely too late for its invoice.</li>
       </ul>
       <p>Run with <code>--period closing</code> on a schedule around the end of the month (see <a href="/guides/run-it-every-day/#close">Run it every day</a>). The hub emails each fixable finding once, with its deadline, and the weekly digest repeats deadlines coming up.</p>
-      <p><strong>The corrections, written out:</strong> <code>kirbege assure --corrections out/</code> turns the confirmed findings into files you review and then act on yourself:</p>
+      <p><strong>The corrections, written out:</strong> <code>kirbege assure --corrections out/</code> turns the confirmed findings into files you review and then act on yourself. A resend or a cancellation is also written for a potential finding where the provider's count is shown to be wrong and only its worth on the bill is not known; what those are worth is never added to the confirmed amount.</p>
       <ul>
-        <li><code>resend.jsonl</code>: each event to send again, written as the exact request your provider's ingest API takes, with its ledger ID as the identifier. Sending the file twice bills once.</li>
-        <li><code>cancel.jsonl</code>: Stripe cancellations for duplicates still inside the 24 hours.</li>
+        <li><code>resend.jsonl</code>: each event to send again, written as the exact request your provider's ingest API takes, with its ledger ID as the identifier (<code>&lt;id&gt;:corrected</code> for an event counted for the wrong customer, which has used the first). Sending the file twice bills once.</li>
+        <li><code>cancel.jsonl</code>: Stripe cancellations for duplicates still inside the 24 hours (Orb: event deprecations).</li>
         <li><code>charges.csv</code>: what to bill or credit by hand, per customer, with the finding it comes from.</li>
+        <li>For Orb, <code>backfill.jsonl</code> (events older than Orb's grace period, which it takes only through a backfill) and <code>amend.jsonl</code> (an event counted with the wrong quantity). For Metronome, <code>preview.jsonl</code>: the resends as preview requests, which show the draft invoice the customer would get without sending anything.</li>
         <li><code>CORRECTIONS.md</code>: totals, the earliest deadline, and whether the provider's rules would still bill each resend if it were sent now.</li>
       </ul>
       <p>On the hub, <strong>Charges to bill (CSV)</strong> on the Discrepancies page gives finance the same <code>charges.csv</code> for every open, confirmed finding to bill or credit by hand, across runs. Events to resend come only from the CLI: the hub never holds your usage data.</p>
-      <p>Potential findings are listed separately, to confirm first: acting on a prediction that turns out wrong can bill a customer twice. Kirbege never sends a correction or changes an invoice.</p>
+      <p>The other potential findings are listed separately, to confirm first: acting on a prediction that turns out wrong can bill a customer twice. Kirbege never sends a correction or changes an invoice.</p>
 
       <h2 id="severity">Severity</h2>
       <ul>
@@ -203,7 +213,7 @@
         <li><strong>vBilling, sending to both Stripe and Metronome:</strong> a 6-hour delivery outage was found exactly on both providers. Lost responses, retries, a replay and a restart produced no false findings. A deliberately planted retry bug was caught.</li>
         <li><strong>LiteLLM's Lago callback, sent to a real, self-hosted Lago:</strong> its random event IDs let a re-sent call be billed twice, and an outage dropped a call for good. Lago confirmed both. Kirbege confirmed and priced the lost call and flagged the double charge to investigate: with random IDs, nothing shows which side is right. A re-send that kept its ID was refused by Lago, so a stable ID fixes it.</li>
       </ul>
-      <p>The first two used Kirbege's stand-in for the providers, so drops that depend on the providers' rules showed as potential. Against a live account they are confirmed by the provider's own totals.</p>
+      <p>The first two used Kirbege's stand-in for the providers, so drops that depend on the providers' rules showed as potential. Against a live account the provider's own totals show them, and with its invoices read too they can be confirmed.</p>
 
       <h2 id="try">Try it</h2>
 <pre class="code"><span class="c">$ npx kirbege ledger check            # is the export ready?
@@ -224,8 +234,9 @@ $ npx kirbege assure --period last-month</span></pre>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

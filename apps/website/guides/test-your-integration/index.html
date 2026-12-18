@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -82,7 +83,7 @@
 
       <h2 id="limits">What a passing test proves, and what it doesn’t</h2>
       <p>The recorder answers as the provider does where that was measured: Stripe refuses a repeated identifier, an out-of-range timestamp and an over-long identifier with a 400; Metronome refuses a whole request for one out-of-range event; Lago refuses a whole request that repeats a <code>transaction_id</code>. Orb’s replies come from its documentation, and OpenMeter’s and Polar’s from their source code; none of those three was compared with a real account.</p>
-      <p>It’s a model of the provider, not the provider. It doesn’t know your customers, so Stripe’s 404 for an unknown customer isn’t simulated; it doesn’t simulate Stripe’s v2 meter event stream, authentication or real rate limits. A green test says your code sends what the model bills as you expect. Keep one test against the provider’s sandbox for whatever your billing depends on, and run <code>assure</code> in production to see what really arrived. The full list is in the <a href="/docs/testing/#recorder-replies">testing documentation</a>.</p>
+      <p>It’s a model of the provider, not the provider. It doesn’t know your customers: to test Stripe’s 404 for an unknown one, name it when you reset (<code>{"unknownCustomers": ["cus_gone"]}</code>). Stripe’s v2 meter events are recorded and judged in the bill, but Stripe’s later notice of a rejected one isn’t simulated, and neither are authentication or real rate limits. A green test says your code sends what the model bills as you expect. Keep one test against the provider’s sandbox for whatever your billing depends on, and run <code>assure</code> in production to see what really arrived. The full list is in the <a href="/docs/testing/#recorder-replies">testing documentation</a>.</p>
 
       <h2 id="failures">The failures worth a test each</h2>
       <ul>
@@ -95,6 +96,7 @@
         <li><strong>All at once</strong>: <code>--faults flaky-network</code> (or <code>{"preset": "flaky-network"}</code>). Other presets: <code>lost-response</code>, <code>server-error</code>, <code>timeout</code>, <code>rate-limited</code>, <code>late-delivery</code>.</li>
         <li><strong>Period boundaries</strong>: usage at 23:59 on the last day lands in the right invoice.</li>
       </ul>
+      <p>To put your whole reporting job through these failures around the end of a billing period, and see what each would bill, use the drill: <a href="/guides/drill-your-usage-reporting/">Drill your usage reporting</a>.</p>
 
       <h2 id="webhooks">3. Check your webhook handler</h2>
       <p>Stripe delivers each event at least once, in any order, and retries for days. This plays Stripe against your local endpoint:</p>
@@ -143,8 +145,9 @@ billing-tests:
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

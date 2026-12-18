@@ -3,7 +3,8 @@
  * a contract may override (Metronome). Neither may ever turn into a confirmed amount the data does not prove.
  */
 import { describe, expect, it } from 'vitest';
-import { reconcileRevenue, type AssuranceInput, type NormalizedInvoice } from '../src/assurance.js';
+import type { AssuranceInput, NormalizedInvoice } from '../src/assurance.js';
+import { reconcileRevenue } from './known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const plan = { name: 'pu', model: { currency: 'usd', usage: { type: 'per_unit' as const, unitPrice: '0.10' } } };
@@ -51,7 +52,7 @@ describe('a price the plan may not describe', () => {
     expect(priced.length).toBeGreaterThan(0);
     for (const d of priced) {
       expect(d.impact.amountMinor).toBeNull();
-      expect(d.impact.method).toMatch(/^not priced: a contract override/);
+      expect(d.impact.method).toMatch(/^Not priced: a contract override/);
     }
   });
 

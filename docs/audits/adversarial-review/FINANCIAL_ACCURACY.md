@@ -175,11 +175,11 @@ What the engine gets right (all passed):
 
 | ID | Issue | Where | Why not confirmed |
 |---|---|---|---|
-| FIN-P1 | The waterfall prices confirmed and potential findings in one sequence (`engine/pricing.ts:17-61`). With tiers, the confirmed amount depends on which potential findings happened to be priced first. Totals stay exact; the split between confirmed and potential does not. | pricing.ts:17, :59 | Effect only with tiered plans and mixed confidences; magnitude bounded by one tier step. |
+| FIN-P1 (fixed 2026-12-15: confirmed findings are priced first) | The waterfall prices confirmed and potential findings in one sequence (`engine/pricing.ts:17-61`). With tiers, the confirmed amount depends on which potential findings happened to be priced first. Totals stay exact; the split between confirmed and potential does not. | pricing.ts:17, :59 | Effect only with tiered plans and mixed confidences; magnitude bounded by one tier step. |
 | FIN-P2 | Stripe aggregated values and Metronome/Orb/OpenMeter quantities arrive as JSON numbers (`String(d.aggregated_value)`), not strings. Large or fractional meter values carry float artefacts into the "exact decimal" path. | stripe/reconcile.ts:52, scan.ts:226, metronome/reconcile.ts:84 | Stripe/Metronome serialise as numbers; no case of a wrong digit was observed. |
-| FIN-P3 | `scan` (no-config Stripe) compares a **customer's** meter count with **one invoice line**. Usage-threshold invoices and subscriptions that split one meter across invoices may be compared over overlapping windows. | stripe/src/scan.ts:166-238 | Not reproduced against Stripe; threshold billing not covered by `stripe-drafts`. |
+| FIN-P3 (settled 2026-12-16: one subscription's usage billed on several invoices for the same time is not compared, and the scan says so) | `scan` (no-config Stripe) compares a **customer's** meter count with **one invoice line**. Usage-threshold invoices and subscriptions that split one meter across invoices may be compared over overlapping windows. | stripe/src/scan.ts:166-238 | Not reproduced against Stripe; threshold billing not covered by `stripe-drafts`. |
 | FIN-P4 | The scan lists invoices by `created ≥ window − 3 days`; an invoice created earlier and finalized inside the window (a draft held longer than 72 h) is never scanned. | stripe/src/scan.ts:189 | Coverage gap, not a wrong number. |
-| FIN-P5 | Orb and OpenMeter usage is summed from daily buckets and buckets crossing the period edge are dropped (`orb.ts:59`, `openmeter.ts:47`). If the account bills in a non-UTC timezone, the edge days are lost and, by FIN-06, confirmed. | providers | Needs a real Orb/OpenMeter account to confirm bucket alignment. |
+| FIN-P5 (settled 2026-12-15) | Orb and OpenMeter usage is summed from daily buckets and buckets crossing the period edge are dropped (`orb.ts`, `openmeter.ts`). If the account bills in a non-UTC timezone, the edge days could be lost. | providers | Orb's API reference shows the first and last day cut to the timeframe asked for (docs.withorb.com/api-reference/subscription/fetch-subscription-usage), so none crosses the edge; read in the documentation, not tried on a live account. OpenMeter is asked for UTC days, and a customer with a window across the edge is marked unread, never short. |
 
 ## Usage-accounting topics: what the engine does
 
@@ -192,7 +192,7 @@ What the engine gets right (all passed):
 | Out-of-order | Processed in arrival order | ✓ |
 | Partial ingestion | Batch-atomic providers modelled; partial provider reads → FIN-06 | ✗ |
 | Retried / failed webhooks | Not ingested by the product (it reads provider APIs); the `webhooks` test tool simulates them | n/a |
-| Period boundaries / DST / timezone | Instants only; end exclusive; non-UTC billing anchors not modelled for Orb/OpenMeter | ✓ / FIN-P5 |
+| Period boundaries / DST / timezone | Instants only; end exclusive; Orb cuts its days to the period, and OpenMeter windows across the edge are marked unread | ✓ / FIN-P5 |
 | Usage spanning periods | Lines overlapping the period are kept whole with a warning; `investigate` only (harness FIN-09 test passed) | ✓ acceptable |
 | Credits, discounts | Checked only against `--credits` / `--customer-terms`; potential only; otherwise listed as not checked | ✓ honest |
 | Taxes, refunds, credit notes | Not compared (stated in `notChecked`) | ✓ honest, a coverage gap |

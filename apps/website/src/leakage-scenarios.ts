@@ -1,22 +1,38 @@
 // Renders /docs/leakage-scenarios/ at build time from the engine's own cause table
-// (packages/core/src/causes.ts): every way Kirbege knows revenue leaks, and what it tells you to do.
+// (packages/core/src/causes.ts): every way Kirbege knows a bill goes wrong, and what it tells you to do.
+// The page is "Billing error scenarios"; its address keeps the old name, because the site has no redirects.
 import { CAUSES, DROPPED_CAUSES, type CauseInfo } from '@kirbege/core/browser';
 import { esc } from './escape.js';
 
 export const LEAKAGE_MARKER = '<!-- leakage-scenarios -->';
 
-/** Where in the chain each cause happens. Every cause is in exactly one group (tested). */
+/**
+ * By what the customer ends up paying, over-billing first. Every cause is in exactly one group (tested). A cause
+ * that can go either way (a wrong quantity, a wrong price) is in the group of its own.
+ */
 export const LEAKAGE_GROUPS: { id: string; title: string; where: string; causes: string[] }[] = [
+  {
+    id: 'over-billed', title: 'A customer billed for more than they used', where: 'what the provider counted, and the invoice',
+    causes: ['retry_new_identifier', 'resent_after_window', 'billed_non_billable', 'provider_excess', 'not_in_ledger', 'duplicate_invoice', 'credit_not_applied', 'credit_held_back', 'one_off_charge'],
+  },
+  {
+    id: 'either-way', title: 'The wrong amount, customer or price, either way', where: 'what was sent, and the invoice',
+    causes: ['wrong_quantity', 'wrong_value', 'wrong_customer', 'invoice_quantity', 'usage_price', 'minimum', 'base_fee', 'wrong_discount', 'commitment_shortfall', 'credit_note'],
+  },
   { id: 'never-reached', title: 'Usage that never reached the provider', where: 'your app → the provider', causes: ['never_sent', 'not_yet_sent', 'unmapped_customer', 'usage_stopped'] },
   {
     id: 'not-counted', title: 'Usage the provider received but would not count', where: 'the provider\'s ingest rules',
-    causes: ['dropped:duplicate', 'dropped:superseded', 'shared_identifier', 'resend_grew', 'dropped:rejected:too_old', 'dropped:rejected:too_far_in_future', 'dropped:late', 'dropped:outside_period'],
+    causes: ['dropped:duplicate', 'dropped:superseded', 'shared_identifier', 'resend_grew', 'dropped:rejected:too_old', 'dropped:rejected:too_far_in_future', 'dropped:late', 'dropped:outside_period', 'provider_shortfall', 'total_reset'],
   },
   {
-    id: 'counted-wrongly', title: 'Usage counted wrongly', where: 'what the provider counted',
-    causes: ['retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'wrong_customer', 'not_in_ledger', 'billed_non_billable', 'provider_shortfall', 'total_reset', 'billed_next_period', 'billed_from_previous_period', 'period_tail', 'period_head', 'unexplained', 'identifier_mismatch', 'ledger_duplicate', 'provider_unread'],
+    id: 'not-invoiced', title: 'Usage counted and never invoiced', where: 'the invoice',
+    causes: ['missing_invoice', 'late_not_invoiced', 'late_units_not_invoiced', 'usage_after_billing_ended', 'meter_not_billed', 'unbilled_overage', 'credit_overapplied', 'unpriced_value'],
   },
-  { id: 'invoiced-wrongly', title: 'Usage invoiced wrongly', where: 'the invoice', causes: ['missing_invoice', 'late_not_invoiced', 'late_units_not_invoiced', 'invoice_quantity', 'usage_price', 'unbilled_overage', 'minimum', 'base_fee', 'wrong_discount', 'credit_overapplied', 'credit_not_applied', 'currency', 'rounding', 'duplicate_invoice', 'one_off_charge', 'credit_note', 'commitment_shortfall'] },
+  { id: 'another-period', title: 'Usage billed in another period', where: 'the period\'s edges', causes: ['billed_next_period', 'billed_from_previous_period', 'period_tail', 'period_head'] },
+  {
+    id: 'not-comparable', title: 'Differences that are not billing errors yet', where: 'the inputs, before anything is concluded',
+    causes: ['systematic_difference', 'count_disagrees', 'unexplained', 'identifier_mismatch', 'ledger_duplicate', 'provider_unread', 'other_customer_id', 'other_period_invoice', 'currency', 'rounding'],
+  },
 ];
 
 export const causeFor = (key: string): CauseInfo => (key.startsWith('dropped:') ? DROPPED_CAUSES[key.slice('dropped:'.length)]! : CAUSES[key]!);

@@ -8,9 +8,10 @@
  */
 import type { Evidence, SubmittedEvent } from '../assurance.js';
 import { isoSeconds } from '../time.js';
+import { maxOf, minOf } from '../extent.js';
 import { parseTimestamp } from '../meter.js';
 import { D, ledgerTime, type EngineContext } from './context.js';
-import type { Decimal } from 'decimal.js';
+import type { Decimal } from '../decimal.js';
 
 export interface TotalsTrace {
   evidence: Evidence[];
@@ -56,7 +57,7 @@ export function traceTotals(ctx: EngineContext, customer: string, residual: Deci
     const after = sends.filter((s) => s.t >= end).sort((a, b) => a.t - b.t);
     if (Number.isFinite(last)) {
       const tail = sum(rows.filter((r) => r.t > last && r.t < end));
-      if (tail.isPositive()) {
+      if (tail.greaterThan(0)) {
         const whole = same(tail, residual);
         out.evidence.push({ kind: 'ledger', ref: ledgerRef, detail: `${customer}: ${fmt(tail)} units are dated after the last send counted in this period (${isoSeconds(last)})${whole ? ', the size of the difference' : ''}` });
         if (whole) out.boundary = { kind: 'tail', at: isoSeconds(last), units: tail };
@@ -71,7 +72,7 @@ export function traceTotals(ctx: EngineContext, customer: string, residual: Deci
     const first = inPeriod.sort((a, b) => a.t - b.t)[0];
     if (Number.isFinite(before) && first) {
       const head = sum(rows.filter((r) => r.t > before && r.t < start));
-      if (head.isPositive()) {
+      if (head.greaterThan(0)) {
         const whole = same(head, residual.neg());
         out.evidence.push({ kind: 'ledger', ref: ledgerRef, detail: `${customer}: ${fmt(head)} units are dated before this period and after the last send of the one before (${isoSeconds(before)})${whole ? ', the size of the difference' : ''}; the first send of this period is dated ${isoSeconds(first.t)}` });
         if (whole) out.boundary = { kind: 'head', at: isoSeconds(before), units: head };
@@ -81,7 +82,9 @@ export function traceTotals(ctx: EngineContext, customer: string, residual: Deci
 
   // The day, and in it the hour, in which the two differ most (UTC). A sender that reports a little behind shifts
   // usage between neighbouring hours, so this is a place to look, not a cause.
-  const span = Math.max(...rows.map((r) => r.t), ...inPeriod.map((s) => s.t)) - Math.min(...rows.map((r) => r.t), ...inPeriod.map((s) => s.t));
+  // By loops: one customer's rows and sends in a period can be more than Math.max(...list) can take.
+  const times = function* () { for (const r of rows) yield r.t; for (const s of inPeriod) yield s.t; };
+  const span = maxOf(times()) - minOf(times());
   if (!out.boundary && inPeriod.length > 0 && span > DAY) {
     const worst = (size: number, from: number, to: number) => {
       const diff = new Map<number, { l: Decimal; s: Decimal }>();

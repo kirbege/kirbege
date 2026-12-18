@@ -1,4 +1,4 @@
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import type { RunResult } from './scenario.js';
 import type { EventStatus } from './meter.js';
 import { ConfigError } from './config.js';

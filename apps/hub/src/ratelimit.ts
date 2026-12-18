@@ -65,6 +65,13 @@ export const RATE_LIMIT_DEFAULTS = {
   SCAN: { max: 6, windowMs: 3_600_000 },
   /** Organization settings changes (members, tokens, credentials, retention, deletion), per person. */
   ADMIN: { max: 60, windowMs: 10 * 60_000 },
+  /**
+   * Invitation emails: those one person causes in a day, in every organization they administer, and those one
+   * address is sent in a day, whoever invites it. An invitation is mail from the hub to someone who never asked for
+   * it, naming an organization its owner named: the hub must not be a way to send that in bulk, or to one inbox.
+   */
+  INVITE: { max: 30, windowMs: 24 * 3_600_000 },
+  INVITE_EMAIL: { max: 3, windowMs: 24 * 3_600_000 },
   /** Account changes and recovery (confirmation links, passkeys, linked accounts, sessions, deletion), per person. */
   ACCOUNT: { max: 20, windowMs: 15 * 60_000 },
   /** Other changes (statuses, comments, assignments, sign-offs), per person. */
@@ -145,12 +152,17 @@ export function makeLimiters(db: Db, limits: RateLimits = RATE_LIMIT_DEFAULTS) {
     perEmailDay: sliding('email-day', limits.SIGNIN_EMAIL_DAY),
     perIp: sliding('ip', limits.SIGNIN_IP),
     perIpAuth: sliding('auth-ip', limits.AUTH_IP),
+    // Links to confirm it is you, for someone signed in: as many as sign-in links, but counted apart, so sign-in requests
+    // others make for the address cannot use them up.
+    perConfirmEmail: sliding('confirm-email', limits.SIGNIN_EMAIL),
     apiAuthFailures: counted('api-auth-fail', limits.API_AUTH_FAILURES),
     apiRead: counted('api-read', limits.API_READ),
     apiUpload: counted('api-upload', limits.API_UPLOAD),
     export: counted('export', limits.EXPORT),
     scan: counted('scan', limits.SCAN),
     admin: counted('admin', limits.ADMIN),
+    invite: sliding('invite', limits.INVITE),
+    inviteEmail: sliding('invite-email', limits.INVITE_EMAIL),
     account: counted('account', limits.ACCOUNT),
     write: counted('write', limits.WRITE),
   };
@@ -162,7 +174,7 @@ export async function purgeRateLimits(db: Db, now: Date, olderThanMs = 24 * 3_60
   return db.system(async (tx) => {
     // Kept as long as the longest configured window (a limit may be set to up to seven days), at least a day: purged
     // sooner, a longer window would count only the hits that were left.
-    const longest = Math.max(...Object.values(limits).map((l) => l.windowMs), olderThanMs);
+    const longest = Object.values(limits).reduce((m, l) => Math.max(m, l.windowMs), olderThanMs);
     const hits = await tx.query('delete from rate_limit_hits where at < $1 returning 1', [new Date(now.getTime() - longest)]);
     // Counters: kept two of the longest windows (a previous window still weighs on the current one).
     const counters = await tx.query('delete from rate_limit_counters where window_start < $1 returning 1', [new Date(now.getTime() - 2 * longest)]);

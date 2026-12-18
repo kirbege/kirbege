@@ -158,19 +158,30 @@ export interface RejectionMatch {
 
 /**
  * Marks send-log events Stripe reported as invalid. Only events received up to the report's validation window
- * end are marked: a later event with the same identifier is a resend, and Stripe may have accepted it.
+ * end are marked: a later event with the same identifier is a resend, and Stripe may have accepted it. A list that gives
+ * no time (a CSV of invalid events) marks as many sends of an identifier as it lists, the first to arrive first.
  */
 export function applyMeterRejections(submitted: readonly SubmittedEvent[], report: MeterErrorReport): RejectionMatch {
   const byId = new Map<string, MeterRejection>();
-  for (const r of report.rejections) if (r.identifier) byId.set(r.identifier, r);
+  const untimed = new Map<string, number>();
+  for (const r of report.rejections) {
+    if (!r.identifier) continue;
+    byId.set(r.identifier, r);
+    if (!r.reportedUpTo) untimed.set(r.identifier, (untimed.get(r.identifier) ?? 0) + 1);
+  }
+  const arrivedAt = (e: SubmittedEvent) => Date.parse(e.receivedAt ?? e.timestamp);
+  const listed = new Set<SubmittedEvent>();
+  for (const e of submitted.filter((x) => untimed.has(x.id)).sort((a, b) => arrivedAt(a) - arrivedAt(b))) {
+    const left = untimed.get(e.id)!;
+    if (left > 0) { listed.add(e); untimed.set(e.id, left - 1); }
+  }
   const seen = new Set<string>();
   let matched = 0;
   const out = submitted.map((e) => {
     const r = byId.get(e.id);
     if (!r) return e;
     seen.add(e.id);
-    const arrived = e.receivedAt ?? e.timestamp;
-    if (r.reportedUpTo && Date.parse(arrived) > Date.parse(r.reportedUpTo)) return e;
+    if (r.reportedUpTo ? arrivedAt(e) > Date.parse(r.reportedUpTo) : !listed.has(e)) return e;
     matched++;
     const what = STRIPE_METER_ERROR_CODES[r.code]?.label ?? r.code;
     return { ...e, status: 'rejected' as const, reason: `stripe:${r.code}`, message: `Stripe's meter error report: ${what}${r.message ? ` ("${r.message}")` : ''}`, reportedBy: report.source };

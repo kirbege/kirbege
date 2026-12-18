@@ -6,7 +6,7 @@ import { ingestReport } from '../reports.js';
 import { reviewAnomaly } from '../anomalies.js';
 import { evidenceFor, evidenceForPeriod, readEvidence } from '../evidence.js';
 import { getDrill, listDrills, previousDrill } from '../drills.js';
-import { type CustomerSort, assign, bulkSetStatus, customerDetail, removeSample, trend, causes, customers, discrepanciesCsv, chargesToBillCsv, facets, getDiscrepancy, listComments, addComment, getRun, listDiscrepancies, listRuns, overview, exposure, setStatus, approveDecision, rejectDecision, pendingCount } from '../queries.js';
+import { type CustomerSort, assign, bulkSetStatus, customerDetail, removeSample, trend, causes, customers, discrepanciesCsv, chargesToBillCsv, creditedAlready, facets, getDiscrepancy, listComments, addComment, getRun, listDiscrepancies, listDiscrepanciesForExport, listRuns, overview, exposure, setStatus, approveDecision, rejectDecision, pendingCount } from '../queries.js';
 import { parseMajorToMinor } from '../money.js';
 import { sampleReport } from '../sample.js';
 import { ANOMALY_COLUMNS, type AnomalyRow, type FailureRow, connectPage, isConnectProvider, customerPage, customersPage, evidencePage, discrepanciesPage, discrepancyPage, onboardingPage, homePage, reportsPage, runPage, runsPage, drillPage, drillsPage } from '../views/pages.js';
@@ -48,7 +48,8 @@ export function registerDashboardRoutes(h: HubContext): void {
       const { orgId, projectSlug } = await createOrganization(db, user.userId, String(body.org ?? ''), String(body.project ?? ''));
       return c.redirect(`/o/${orgId}/p/${projectSlug}`, 303);
     } catch (err) {
-      if (err instanceof HubError) return page(c, { title: 'Set up' }, onboardingPage(csrfFor(c.get('session')!), err.message), 400);
+      // On the form, with the refusal's own status (a name that will not do is a 400; the limit on organizations a 403).
+      if (err instanceof HubError) return page(c, { title: 'Set up' }, onboardingPage(csrfFor(c.get('session')!), err.message), err.status === 403 ? 403 : 400);
       throw err;
     }
   });
@@ -75,7 +76,7 @@ export function registerDashboardRoutes(h: HubContext): void {
     return page(c, a.ctx('Overview', 'overview'), homePage(a.base, {
       ...data, health: a.health, counts: a.counts, csrf: csrfFor(c.get('session')!), now: at,
       canUpload: ROLE_RANK[a.m.role] >= ROLE_RANK.admin, canReview: ROLE_RANK[a.m.role] >= ROLE_RANK.member,
-      materialityMinor: materialityOf(a.project), settingsHref: `/o/${a.m.orgId}/settings/alerts`,
+      materiality: materialityOf(a.project), settingsHref: `/o/${a.m.orgId}/settings/alerts`,
     }));
   });
 
@@ -104,11 +105,12 @@ export function registerDashboardRoutes(h: HubContext): void {
 
   app.get('/o/:org/p/:project/customers/:customer', async (c) => {
     const a = await projectAccess(c);
-    const customer = decodeURIComponent(c.req.param('customer'));
+    // As Hono gives it: decoded once already. Decoded a second time, an id with a percent sign ("50%off") was a 500.
+    const customer = c.req.param('customer');
     const x = await db.tenant(a.m.orgId, (tx) => customerDetail(tx, a.project.id, customer), a.user.userId);
     if (x.periods.length === 0 && x.findings.length === 0) throw new HubError('No such customer in this project', 404);
     const evidence = await db.tenant(a.m.orgId, (tx) => evidenceFor(tx, a.project.id, customer), a.user.userId);
-    return page(c, a.ctx(x.name ?? customer, 'customers', [{ href: `${a.base}/customers`, label: 'Customers' }, { label: x.name ?? customer }]), customerPage(a.base, customer, x, { materialityMinor: materialityOf(a.project), showSmall: c.req.query('small') === '1', evidence }));
+    return page(c, a.ctx(x.name ?? customer, 'customers', [{ href: `${a.base}/customers`, label: 'Customers' }, { label: x.name ?? customer }]), customerPage(a.base, customer, x, { materiality: materialityOf(a.project), showSmall: c.req.query('small') === '1', evidence }));
   });
 
   app.get('/o/:org/p/:project/discrepancies', async (c) => {
@@ -116,17 +118,17 @@ export function registerDashboardRoutes(h: HubContext): void {
     const f = filtersFrom(c);
     const causesView = c.req.query('view') === 'causes';
     const pageNo = f.offset ? f.offset / PAGE_SIZE + 1 : 1;
-    const { rows, fac, digits, currency, groups, pending } = await db.tenant(a.m.orgId, async (tx) => ({
+    const { rows, fac, groups, pending } = await db.tenant(a.m.orgId, async (tx) => ({
       // One more than a page: whether there is a next page, without counting every row.
-      rows: causesView ? [] : await listDiscrepancies(tx, a.project.id, f, PAGE_SIZE + 1), fac: await facets(tx, a.project.id), ...(await overview(tx, a.project.id).then((o) => ({ digits: o.minorUnitDigits, currency: o.currency }))),
+      rows: causesView ? [] : await listDiscrepancies(tx, a.project.id, f, PAGE_SIZE + 1), fac: await facets(tx, a.project.id),
       groups: await causes(tx, a.project.id, f), pending: await pendingCount(tx, a.project.id),
     }), a.user.userId);
     const query = new URL(c.req.url).search.slice(1);
-    return page(c, a.ctx('Issues', 'discrepancies'), discrepanciesPage(a.base, rows.slice(0, PAGE_SIZE), f, fac, digits, query, {
+    return page(c, a.ctx('Issues', 'discrepancies'), discrepanciesPage(a.base, rows.slice(0, PAGE_SIZE), f, fac, query, {
       // Causes group open findings; the waiting-for-approval view is a list of decisions, so it shows none.
       causes: f.pending ? [] : f.group ? groups.filter((g) => g.group_id === f.group) : groups, csrf: csrfFor(c.get('session')!), canEdit: ROLE_RANK[a.m.role] >= ROLE_RANK.member,
-      materialityMinor: materialityOf(a.project), showSmall: c.req.query('small') === '1',
-      counts: { ...a.counts, pending }, now: now(), hasMore: rows.length > PAGE_SIZE, page: pageNo, causesView, currency,
+      materiality: materialityOf(a.project), showSmall: c.req.query('small') === '1',
+      counts: { ...a.counts, pending }, now: now(), hasMore: rows.length > PAGE_SIZE, page: pageNo, causesView,
     }));
   });
 
@@ -134,7 +136,7 @@ export function registerDashboardRoutes(h: HubContext): void {
     const a = await projectAccess(c);
     // Every match, whatever page the list was on.
     const { offset: _page, ...f } = filtersFrom(c);
-    const csv = await db.tenant(a.m.orgId, async (tx) => discrepanciesCsv(await listDiscrepancies(tx, a.project.id, f, 50_000), (await overview(tx, a.project.id)).minorUnitDigits), a.user.userId);
+    const csv = await db.tenant(a.m.orgId, async (tx) => discrepanciesCsv(await listDiscrepanciesForExport(tx, a.project.id, f, 50_000)), a.user.userId);
     const filters = Object.entries(f).filter(([, v]) => v !== undefined && v !== '' && v !== false).map(([k, v]) => `${k}=${String(v)}`);
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="discrepancies-${a.project.slug}.csv"`);
@@ -148,15 +150,19 @@ export function registerDashboardRoutes(h: HubContext): void {
   app.get('/o/:org/p/:project/charges.csv', async (c) => {
     const a = await projectAccess(c);
     const f = filtersFrom(c);
-    const csv = await db.tenant(a.m.orgId, async (tx) => chargesToBillCsv(
-      await listDiscrepancies(tx, a.project.id, { confidence: 'confirmed', active: true, ...(f.period ? { period: f.period } : {}) }, 50_000),
-      (await overview(tx, a.project.id)).minorUnitDigits,
+    const { csv, creditsLeftOut: left, waiting, partDecided, contradicted } = await db.tenant(a.m.orgId, async (tx) => chargesToBillCsv(
+      await listDiscrepanciesForExport(tx, a.project.id, { confidence: 'confirmed', active: true, ...(f.period ? { period: f.period } : {}) }, 50_000),
+      await creditedAlready(tx, a.project.id),
     ), a.user.userId);
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="charges-${a.project.slug}.csv"`);
     return c.body(csvWithPreamble(c, csv, { orgId: a.m.orgId, project: a.project, generatedAt: now(), scope: [
       `Open, confirmed findings still detected${f.period ? `, period ${String(f.period)}` : ''}; potential and unexplained differences are left out`,
       'A proposed charge or credit, not an invoice: check each against the customer\'s contract before billing or crediting anyone',
+      ...(waiting.length ? [`Left out for ${waiting.length} customer${waiting.length === 1 ? '' : 's'} (${waiting.slice(0, 20).join(', ')}${waiting.length > 20 ? ', ...' : ''}): a decision on the issue is waiting for a second approval, so it may be billed or credited already. Approve or reject it first`] : []),
+      ...(left.length ? [`Credits left out for ${left.length} customer${left.length === 1 ? '' : 's'} (${left.slice(0, 20).join(', ')}${left.length > 20 ? ', ...' : ''}): credit notes were already issued on their invoices. Decide the credit note issue first; what it does not cover is then listed here`] : []),
+      ...(partDecided.length ? [`Left out for ${partDecided.length} customer${partDecided.length === 1 ? '' : 's'} (${partDecided.slice(0, 20).join(', ')}${partDecided.length > 20 ? ', ...' : ''}): part of the amount was already decided on another issue about the same invoice lines. Open the issue, and bill or credit only what is left`] : []),
+      ...(contradicted.length ? [`Left out for ${contradicted.length} customer${contradicted.length === 1 ? '' : 's'} (${contradicted.slice(0, 20).join(', ')}${contradicted.length > 20 ? ', ...' : ''}): another issue about the same invoice line says the opposite. Find out which count is right first`] : []),
     ] }));
   });
 
@@ -179,14 +185,14 @@ export function registerDashboardRoutes(h: HubContext): void {
 
   app.get('/o/:org/p/:project/discrepancies/:id', async (c) => {
     const a = await projectAccess(c);
-    const found = await db.tenant(a.m.orgId, async (tx) => ({ x: await getDiscrepancy(tx, a.project.id, c.req.param('id')), comments: await listComments(tx, a.project.id, c.req.param('id')), digits: (await overview(tx, a.project.id)).minorUnitDigits, members: await listMembers(tx),
+    const found = await db.tenant(a.m.orgId, async (tx) => ({ x: await getDiscrepancy(tx, a.project.id, c.req.param('id')), comments: await listComments(tx, a.project.id, c.req.param('id')), members: await listMembers(tx),
       requireSecond: (await tx.query<{ r: boolean }>('select require_second_approval as r from organizations'))[0]?.r ?? false }), a.user.userId);
-    const pack = found.x ? await db.tenant(a.m.orgId, (tx) => evidenceForPeriod(tx, a.project.id, found.x!.d.customer, found.x!.d.period_start, found.x!.d.period_end), a.user.userId) : null;
+    const pack = found.x ? await db.tenant(a.m.orgId, (tx) => evidenceForPeriod(tx, a.project.id, found.x!.d.customer, found.x!.d.count_start ?? found.x!.d.period_start, found.x!.d.count_end ?? found.x!.d.period_end), a.user.userId) : null;
     if (!found.x) throw new HubError('No such issue', 404);
     const events = await db.tenant(a.m.orgId, (tx) => issueEvents(tx, found.x!.d.id), a.user.userId);
     const d = found.x.d;
     const trail = [{ href: `${a.base}/discrepancies?active=1`, label: 'Issues' }, { href: `${a.base}/customers/${encodeURIComponent(d.customer)}`, label: d.customer_name ?? d.customer }, { label: d.title }];
-    return page(c, a.ctx(d.title, 'discrepancies', trail), discrepancyPage(a.base, found.x.d, found.x.history, found.digits, csrfFor(c.get('session')!), ROLE_RANK[a.m.role] >= ROLE_RANK.member,
+    return page(c, a.ctx(d.title, 'discrepancies', trail), discrepancyPage(a.base, found.x.d, found.x.history, found.x.sameLines, found.x.d.digits, csrfFor(c.get('session')!), ROLE_RANK[a.m.role] >= ROLE_RANK.member,
       found.members.filter((m) => m.role !== 'viewer' && m.role !== 'auditor').map((m) => ({ id: m.user_id, email: m.email })), found.comments,
       // From an alert's link: one click to confirm, never a change on GET.
       { action: c.req.query('do') === 'acknowledge' || c.req.query('do') === 'assign-me' ? c.req.query('do') as 'acknowledge' | 'assign-me' : null, userId: a.user.userId, canRedact: ROLE_RANK[a.m.role] >= ROLE_RANK.admin, requireSecond: found.requireSecond, ...(pack ? { evidenceId: pack.id } : {}), now: now(), events, pageUrl: `${cfg.baseUrl}${a.base}/discrepancies/${d.id}` }));
@@ -230,10 +236,11 @@ export function registerDashboardRoutes(h: HubContext): void {
     const a = await projectAccess(c, 'member');
     const body = await c.req.parseBody();
     await db.tenant(a.m.orgId, async (tx) => {
-      const digits = (await overview(tx, a.project.id)).minorUnitDigits;
+      // Typed in the finding's own currency.
+      const digits = (await getDiscrepancy(tx, a.project.id, c.req.param('id')))?.d.digits ?? 2;
       const raw = String(body.recovered ?? '').trim();
       const recovered = raw === '' ? undefined : parseMajorToMinor(raw, digits);
-      if (recovered === null) throw new HubError(`Enter the amount recovered as a number with at most ${digits} decimals`);
+      if (recovered === null) throw new HubError(`Enter the amount recovered as a number like 1234.50: a point for the decimals, at most ${digits} of them`);
       await setStatus(tx, a.m.orgId, a.project.id, a.user.userId, c.req.param('id'), {
         status: String(body.status ?? ''), note: String(body.note ?? ''),
         ...(body.resolution ? { resolution: String(body.resolution) } : {}),
@@ -304,7 +311,7 @@ export function registerDashboardRoutes(h: HubContext): void {
     const q = (c.req.query('q') ?? '').slice(0, 100) || undefined;
     const view = { ...(sort ? { sort } : {}), ...(dir ? { dir } : {}), ...(q ? { q } : {}) };
     const r = await db.tenant(a.m.orgId, (tx) => customers(tx, a.project.id, view), a.user.userId);
-    return page(c, a.ctx('Customers', 'customers'), customersPage(a.base, r.run, r.rows, view));
+    return page(c, a.ctx('Customers', 'customers'), customersPage(a.base, r.run, r.rows, { ...view, others: r.others }));
   });
 
   app.get('/o/:org/p/:project/runs', async (c) => {

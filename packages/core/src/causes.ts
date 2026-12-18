@@ -73,12 +73,17 @@ export const CAUSES: Record<string, CauseInfo> = {
   resent_after_window: {
     label: 'events were counted again after the deduplication window',
     one: 'event was counted again after the deduplication window',
-    advice: 'The provider only remembers identifiers for a while (Stripe about 24 hours). Replays and backfills must skip events already delivered: keep a record of what was sent.',
+    advice: 'The provider only remembers identifiers for a while (Stripe about 24 hours). Replays and backfills must skip events already delivered: keep a record of what was sent. Read from a provider it is potential, even when the provider\'s own count is above your records by these units: over-billing read from a provider is never confirmed.',
   },
   wrong_quantity: {
     label: 'events were sent with a different quantity from your records',
     one: 'event was sent with a different quantity from your records',
     advice: 'Compare how the quantity is computed where usage is recorded and where it is reported: rounding, units (seconds vs minutes, tokens vs thousands) and partial updates.',
+  },
+  wrong_value: {
+    label: 'events were billed at another price: sent with another model, tier or time than your records hold',
+    one: 'event was billed at another price: sent with another model, tier or time than your records hold',
+    advice: 'The field that sets the price (a model, a tier), or the time, differs between your records and the request. Check where it is set when usage is sent: a default, an alias, a version name, or a clock. The amount is the difference between the two prices. Do not send the event again under its own identifier: it was already billed once.',
   },
   wrong_customer: {
     label: 'findings come from usage billed to the wrong customer',
@@ -93,7 +98,7 @@ export const CAUSES: Record<string, CauseInfo> = {
   not_in_ledger: {
     label: 'events were billed that your records do not have',
     one: 'event was billed that your records do not have',
-    advice: 'Either your export misses some usage, or something else reports usage for these customers. Find the source of these identifiers before refunding anyone.',
+    advice: 'Either your export misses some usage, or something else reports usage for these customers. Find the source of these identifiers before crediting anyone. Potential where the provider\'s own count is above your records by these units; to investigate where only the send log says so.',
   },
   billed_non_billable: {
     label: 'events were billed that your records mark as not billable',
@@ -110,6 +115,16 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'customer has usage but no billing customer',
     advice: 'Add them to the customer map, or set them up for billing. Until then their usage is not billed.',
   },
+  other_customer_id: {
+    label: 'customers were sent for under an ID your records do not have',
+    one: 'customer was sent for under an ID your records do not have',
+    advice: 'Your records and the provider probably name the same customers in two ways. Give Kirbege a customer map (`kirbege customers` writes one) and reconcile again: until then their usage is compared with nothing, and no loss or over-billing is claimed. If the two IDs are two customers, this usage was billed to the wrong one.',
+  },
+  unpriced_value: {
+    label: 'customers have usage under a value with no plan',
+    one: 'customer has usage under a value with no plan',
+    advice: 'A value of the pricing dimension (a model, a tier) is in the usage and has no plan in `dimension.plans`, usually because it was added since the config was written. Add its plan and reconcile again. Check whether the billing provider has a price for it: usage a provider has no price for may be counted and never billed. Shown to investigate, never counted as exposure.',
+  },
   ledger_duplicate: {
     label: 'customers have rows repeated exactly in your usage export',
     one: 'customer has rows repeated exactly in your usage export',
@@ -119,6 +134,11 @@ export const CAUSES: Record<string, CauseInfo> = {
     label: 'customers whose usage the provider could not report',
     one: 'customer whose usage the provider could not report',
     advice: 'The provider had no data for them (no such customer, no subscription, or billing periods that do not line up with this run). Check the customer map and the period before treating any of it as lost.',
+  },
+  other_period_invoice: {
+    label: 'customers are invoiced for another period than this run reads',
+    one: 'customer is invoiced for another period than this run reads',
+    advice: 'The invoice bills usage from outside the period (a subscription that renews on the 15th, a run for the calendar month), bills only part of it (a customer who started on the 10th) or does not say how much, so its quantity cannot be compared with this period\'s usage. Run each customer on their own billing period (`--customer-periods invoices`), or give the period their invoice covers.',
   },
   rounding: {
     label: 'invoices differ from the plan by rounding only',
@@ -135,6 +155,21 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'customer was billed for less usage than your records show',
     advice: 'The provider counted less than your records. Without an ID per event, Kirbege cannot say which events: export the identifier you send, or record a test run, to find out.',
   },
+  provider_excess: {
+    label: 'customers were billed for more usage than your records show',
+    one: 'customer was billed for more usage than your records show',
+    advice: 'The provider counted more than your records. It is an over-charge only if your records hold all of the customer\'s billable usage, which the inputs cannot show: an export that is filtered, cut at the period\'s edges or missing a second sender reads the same way. Compare the two by day, and export the identifier you send (or record a run) to see which events. Do not credit anyone before that.',
+  },
+  count_disagrees: {
+    label: 'customers have a count at the provider that neither their records nor their invoice bear out',
+    one: 'customer has a count at the provider that neither their records nor their invoice bear out',
+    advice: 'What a customer owes is the difference between your records and their invoice, and that is all this report claims for them. The count is worth a look all the same. It may have been read for another time, meter or filter; it may have changed after the invoice was finalized (an event counted late, or cancelled since); or the invoice may have been corrected by hand. Read the count for the period again, and do not send or cancel events because of it alone: the bill does not rest on it.',
+  },
+  systematic_difference: {
+    label: 'customers were all counted at one common ratio of your records',
+    one: 'customer was counted at a ratio of your records that others share',
+    advice: 'Usage lost or added event by event moves each customer by a different amount. One ratio for most customers means the two sides count different things: check the unit on both (tokens against thousands, seconds against minutes), any multiplier or transformation on the provider\'s price or meter, the column your records are read from, and filters applied on one side only. If both sides do count the same thing, every one of these customers is billed at that ratio: a send log (`--recording`) shows which. Shown to investigate, never counted as exposure.',
+  },
   resend_grew: {
     label: 'customers had sends refused as duplicates that carried more units than the first',
     one: 'customer had sends refused as duplicates that carried more units than the first',
@@ -148,7 +183,7 @@ export const CAUSES: Record<string, CauseInfo> = {
   unexplained: {
     label: 'customers\' totals differ and no event explains it',
     one: 'customer\'s total differs and no event explains it',
-    advice: 'Each finding says where the two totals part, when both sides are dated. More billed than recorded is most often one send repeated; less is most often usage never sent, at the end of the period or after a failed run. Check also that your export and the provider cover the same period, customers and meter, and that IDs match.',
+    advice: 'Each finding says where the two totals part, when both sides are dated. More sent than recorded is most often one send repeated; less is most often usage never sent, at the end of the period or after a failed run. Check also that your export and the provider cover the same period, customers and meter, and that IDs match.',
   },
   late_units_not_invoiced: {
     label: 'customers had usage reach the provider after the period\'s invoice was finalized',
@@ -190,6 +225,16 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'event reached the provider after the invoice was finalized: counted, but not billed',
     advice: 'The provider counts late usage but bills it on no invoice, this one or the next: bill it by hand. Then find what delays sending (a queue, a batch job, retries) and flush usage before the period closes, or ask the provider for a longer grace period.',
   },
+  meter_not_billed: {
+    label: 'customers had usage counted on a meter no invoice line bills',
+    one: 'customer had usage counted on a meter no invoice line bills',
+    advice: 'The customer\'s price moved to another meter (or was removed), and usage kept arriving on the old meter: it is counted, and billed on no line. Send the customer\'s usage to the meter their price uses now, and bill what was missed by hand if their terms make it billable.',
+  },
+  usage_after_billing_ended: {
+    label: 'customers had usage counted after their last usage line ended',
+    one: 'customer had usage counted after their last usage line ended',
+    advice: 'Two things look alike here. A subscription that ended inside the period (a cancellation): the provider kept counting usage sent for the customer after it, which is on no invoice and may be owed by no one. Or one that renews inside the period: its next invoice bills this usage, and billing it by hand would charge it twice. Look at the subscription first. If it renewed, reconcile the customer\'s own billing period (--customer-periods); if it ended, check whether the customer should still have access, and bill the usage by hand only if their terms make it billable. Usage dated before the line ended and sent after it is a separate finding.',
+  },
   invoice_quantity: {
     label: 'invoices bill a different quantity from what the provider counted',
     one: 'invoice bills a different quantity from what the provider counted',
@@ -225,6 +270,11 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'customer paid for usage their prepaid credit should have covered',
     advice: 'Check which prices the credit applies to and whether it was active: if it should have applied, credit the customer the difference.',
   },
+  credit_held_back: {
+    label: 'customers paid for usage while holding prepaid credit the provider did not use',
+    one: 'customer paid for usage while holding prepaid credit the provider did not use',
+    advice: 'The provider\'s rules kept the credit from this invoice: another currency, an effective date after the period, or a grant limited to other prices. If the credit was meant for this usage, correct the grant and credit the customer; if it was meant for later, nothing is owed.',
+  },
   commitment_shortfall: {
     label: 'commitments ended with a true-up that does not match what was unused',
     one: 'commitment ended with a true-up that does not match what was unused',
@@ -247,7 +297,7 @@ export const CAUSES: Record<string, CauseInfo> = {
   },
 };
 
-const EVENT_LEVEL_CAUSES = new Set(['billed_next_period', 'billed_from_previous_period', 'never_sent', 'retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'identifier_mismatch', 'not_in_ledger', 'billed_non_billable', 'shared_identifier', 'late_not_invoiced']);
+const EVENT_LEVEL_CAUSES = new Set(['billed_next_period', 'billed_from_previous_period', 'never_sent', 'retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'wrong_value', 'identifier_mismatch', 'not_in_ledger', 'billed_non_billable', 'shared_identifier', 'late_not_invoiced']);
 
 /**
  * Whether a cause's findings are one per usage event. Its group is then counted in events ("24 events … across 3
@@ -273,14 +323,20 @@ export function causeInfo(cause: string): CauseInfo {
     const http = /^rejected:(?:http:(\d+)|send:(rejected|failed))$/.exec(rest);
     if (http) {
       const what = http[1] ? `HTTP ${http[1]}` : http[2] === 'failed' ? 'a failed request' : 'refused';
-      // A 5xx, 429 or 408 says nothing was wrong with the event: the provider could not take it then.
+      // A 429 says nothing was wrong with the event, and that it was not taken. A 5xx, a timeout or a conflict does not say.
       const status = http[1] ? Number(http[1]) : null;
-      const notTheEvent = status !== null && (status >= 500 || status === 429 || status === 408);
+      const notTheEvent = status === 429;
+      const unsettled = status === null ? http[2] === 'failed' : status >= 500 || status === 408 || status === 409;
+      if (unsettled) return {
+        label: `events were answered with an error when sent (${what})`,
+        one: `event was answered with an error when sent (${what})`,
+        advice: 'Your send log records an error and no later send that got through, and an error like this does not say whether the event was counted: the provider may have taken it and failed to answer. Compare with what the provider counted before sending or billing anything: where its count is short by these events, the finding is confirmed, and they can be sent again under the same identifiers. Make the sender keep what failed and retry it under the same identifier, instead of only logging it.',
+      };
       return {
         label: `events were refused by the provider when sent (${what})`,
         one: `event was refused by the provider when sent (${what})`,
         advice: notTheEvent
-          ? `Your send log records the provider's answer (${status === 429 ? 'it was limiting requests' : 'it could not take the request then'}) and no later send that got through, so these were never counted. Nothing is wrong with the events: send them again under the same identifiers, dated when the usage happened, before the invoice closes; make the sender keep what failed and retry it instead of only logging it.`
+          ? `Your send log records the provider's answer (it was limiting requests) and no later send that got through, so these were never counted. Nothing is wrong with the events: send them again under the same identifiers, dated when the usage happened, before the invoice closes; make the sender keep what failed and retry it instead of only logging it.`
           : 'Your send log records the provider\'s error response, so these were never counted. Read the error on each finding (often a customer ID that does not exist there), fix it and send the events again before the invoice closes; make the sender alert on 4xx responses instead of only logging them.',
       };
     }

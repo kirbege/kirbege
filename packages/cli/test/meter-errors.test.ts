@@ -40,12 +40,12 @@ assure: { ledger: ledger.csv, period: 2026-02, recording: recording.jsonl, failO
     expect(r.out).toContain('Chain coverage: 2 of 4 links checked, 1 in part');
   });
 
-  it('with it, the rejected event is a confirmed finding with Stripe\'s reason, and the report says what samples miss', async () => {
+  it('with it, the rejected event is a finding with Stripe\'s reason, and the report says what samples miss', async () => {
     const r = await cli(['assure', '-c', cfg, '--stripe-meter-errors', join(dir, 'errors.json'), '--json'], '2026-03-05T00:00:00Z');
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(0); // failOn: confirmed, and no invoice was read
     const report = JSON.parse(r.out) as { discrepancies: { confidence: string; cause: string; impact: { amountMinor: number } }[]; compared: string[]; warnings: string[]; coverage: { checked: number } };
     expect(report.discrepancies).toHaveLength(1);
-    expect(report.discrepancies[0]).toMatchObject({ confidence: 'confirmed', cause: 'dropped:rejected:stripe:meter_event_customer_not_found', impact: { amountMinor: 5000 } });
+    expect(report.discrepancies[0]).toMatchObject({ confidence: 'potential', notKnown: ['subscribed', 'discount', 'credit'], cause: 'dropped:rejected:stripe:meter_event_customer_not_found', impact: { amountMinor: 5000 } });
     expect(report.compared).toContain("Stripe's meter error reports (3 invalid events, 1 matched to what you sent)");
     expect(report.warnings.join('\n')).toContain('1 of 3 invalid events have an identifier Kirbege can match');
     expect(report.coverage.checked).toBe(2); // the send log, and Stripe's close
@@ -95,13 +95,13 @@ assure: { ledger: ledger.csv, period: 2026-02, recording: recording.jsonl, strip
     return { status: 'error' in body ? 404 : 200, text: async () => JSON.stringify(body) };
   };
 
-  it('lists the meter\'s events, fetches each error report in full, and confirms the rejected event: GET only', async () => {
+  it('lists the meter\'s events, fetches each error report in full, and finds the rejected event: GET only', async () => {
     let out = '';
     const io = { stdout: (s: string) => { out += s; }, stderr: () => {}, color: false, now: () => new Date('2026-03-05T00:00:00Z'), env: { STRIPE_SECRET_KEY: 'rk_test_abc123' }, fetch };
     const code = await main(['assure', '-c', join(dir, 'kirbege.yml'), '--json'], io);
     expect(code).toBe(0);
     const report = JSON.parse(out) as { discrepancies: { confidence: string; cause: string }[]; compared: string[] };
-    expect(report.discrepancies).toEqual([expect.objectContaining({ confidence: 'confirmed', cause: 'dropped:rejected:stripe:meter_event_customer_not_found' })]);
+    expect(report.discrepancies).toEqual([expect.objectContaining({ confidence: 'potential', notKnown: ['subscribed', 'discount', 'credit'], cause: 'dropped:rejected:stripe:meter_event_customer_not_found' })]);
     expect(report.compared.join('\n')).toContain("Stripe's meter error reports (1 invalid event, 1 matched to what you sent)");
     expect(calls.every((c) => c.method === 'GET' && c.version === '2025-09-30.clover')).toBe(true);
     // Two pages listed, one report fetched; the older one (before the period) and other event types are skipped.

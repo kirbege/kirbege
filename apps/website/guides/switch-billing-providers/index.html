@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -40,6 +41,7 @@
       <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
 
       <p class="lede">Moving from Stripe Billing meters to Metronome, from Chargebee to Lago, or between any two providers Kirbege reads: run both side by side for a billing period, then compare every customer’s invoice before you cut over. Kirbege does the comparison, explains each difference, and writes a report finance can sign off.</p>
+      <p><strong>What you need:</strong> a key for each provider and a customer map. No usage export, no plans and no config file: both sides are read from the providers, so this is the shortest way to a first answer on your own data.</p>
 
       <h2 id="why">Why a parallel run</h2>
       <p>Both Stripe’s guide for moving usage billing to Metronome and Orb’s guide for moving from Stripe tell you to run old and new billing together and check that invoices match before switching.</p>
@@ -72,11 +74,11 @@ newco,,9a1c0f2e-…,New Co        <span class="c"># only on the new provider yet
     --period 2026-11 --allow-live-read -f markdown -o parity.md --save-invoices parity-inputs</span>
 Migration parity, Stripe → Metronome, 2026-11-01 to 2026-12-01
 ✗ FAIL: 41 match, 0 within tolerance, 2 mismatch, 0 only on Stripe, 1 only on Metronome (44 customers; tolerance exact (no tolerance); tax not compared)
-Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60 USD, gross difference 60 USD
+Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60.00 USD, gross difference 60.00 USD
 
-✗ bolt (Bolt): MISMATCH, 409 USD → 399 USD (-10 USD, -2.44%)
-    usage quantity 2200 → 2150 (-50): the two providers counted different usage
-    usage charges 360 → 350 (-10)
+✗ bolt (Bolt): MISMATCH, 409.00 USD → 399.00 USD (-10.00 USD, -2.44%)
+    usage quantity 2,200 → 2,150 (-50): the two providers counted different usage
+    usage charges 360.00 → 350.00 (-10.00)
 …</pre>
       <p class="muted">The output above is illustrative. Kirbege read both sides for real in a Stripe test account and the Metronome sandbox on 3 December 2026.</p>
       <ul>
@@ -96,10 +98,11 @@ Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60 USD, gross diff
 <pre class="code"><span class="c">$ npx kirbege migrate compare --from parity-inputs/from-invoices.json \
     --to parity-inputs/to-invoices.json --map map.csv --period 2026-11</span></pre>
       <p><code>-f csv</code> gives one row per customer for a spreadsheet; <code>-f json</code> gives everything.</p>
+      <p>To sign off the reporting as well as the invoices, run <code>kirbege drill --out</code> on your current reporting and on the reporting written for the new provider, and pass both folders with <code>--drill-from</code> and <code>--drill-to</code> (and <code>--drill-map</code> when the drills’ test customers are not in <code>--map</code>). The report gains a “Reporting under failure” section, and the command exits 1 unless the invoices match and the new reporting bills the same or better in every scenario. A drill is a test against each provider’s rules as Kirbege models them; the invoice comparison is still the sign-off.</p>
 
       <h2 id="providers">Which providers</h2>
-      <p>Any two of Stripe, Metronome, Lago, Orb, OpenMeter, Polar and Chargebee, or saved invoice files. Two accounts of the same provider (for example two Stripe accounts) need one side saved to a file first, because keys come from one environment.</p>
-      <p>Without a <code>kirbege.yml</code>, Kirbege tells usage from base fees on Stripe by the price (metered or not) and on Metronome by the line type. The <a href="/providers/">provider matrix</a> says what has been checked against a real account for each.</p>
+      <p>Any two of Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee and 3scale, or saved invoice files. Two accounts of the same provider (for example two Stripe accounts) need one side saved to a file first, because keys come from one environment.</p>
+      <p>Without a <code>kirbege.yml</code>, Kirbege tells usage from base fees on Stripe by the price (metered or not) and on Metronome by the line type. On the others only a plan’s link in the config (<code>lago: { billableMetric: api_calls }</code>) says which lines bill usage. Without it the totals are still compared and still decide the result, but usage, base fees and other lines are compared as one amount, quantities are not compared, and the report says so. The <a href="/providers/">provider matrix</a> says what has been checked against a real account for each.</p>
 
       <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/how-discrepancies-work/">How discrepancies work →</a></nav>
     </article>
@@ -116,8 +119,9 @@ Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60 USD, gross diff
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

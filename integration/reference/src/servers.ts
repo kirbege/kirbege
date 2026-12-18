@@ -95,6 +95,13 @@ export async function startStripeStub(): Promise<StripeStub> {
       const inv = fx.invoices.find((i) => i.id === m![1]);
       return inv ? list(inv.lines.data) : err(404, 'resource_missing', `No such invoice: '${m[1]}'`);
     }
+    if ((m = /^\/v1\/billing\/meters\/([^/]+)$/.exec(p))) {
+      const meter = fx.meters.find((x) => x.id === m![1]);
+      return meter ? { status: 200, body: meter } : err(404, 'resource_missing', `No such meter: '${m[1]}'`);
+    }
+    // Every paid invoice was paid by one payment, and none was refunded.
+    if (p === '/v1/balance_transactions') return list([]);
+    if (p === '/v1/invoice_payments') return list(fx.invoices.filter((i) => i.status === 'paid').map((i) => ({ id: `inpay_${i.id}`, object: 'invoice_payment', invoice: i.id, status: 'paid', payment: { type: 'payment_intent', payment_intent: `pi_${i.id}` } })));
     if (p === '/v1/customers') return list(fx.customers);
     if ((m = /^\/v1\/customers\/([^/]+)$/.exec(p))) {
       const c = fx.customers.find((x) => x.id === m![1]);

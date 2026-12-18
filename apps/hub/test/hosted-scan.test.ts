@@ -6,7 +6,9 @@
 import { randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FetchLike } from '@kirbege/stripe';
-import { runDueScans, scanAlerts } from '../src/hosted-scan.js';
+import { runDueScans, runHostedScan, SCAN_TOO_LONG, scanAlerts, scanCappedNote } from '../src/hosted-scan.js';
+import { closePeriods } from '../src/close.js';
+import { trend } from '../src/queries.js';
 import { startHub } from './helpers.js';
 
 const KEY = randomBytes(32);
@@ -75,6 +77,48 @@ describe('hosted Stripe scan', () => {
     expect(scanAlerts).toBeTypeOf('function');
   });
 
+  it('is not a billing period to close: its window is never offered, shown as 0.00 or signed off', async () => {
+    // The window's own period holds none of the findings (each keeps its line's), so it read as a period with nothing open.
+    const text = (page: string) => page.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+    const owner = await new hub.Browser().signIn('owner@closescan.test');
+    const org = await owner.setUp('Close Scan Co');
+    const [p] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
+    expect((await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/stripe-key`, { key: RK })).res.status).toBe(303);
+    expect((await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/scan`, {})).res.status).toBe(303);
+    const [run] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string; period_start: Date; period_end: Date }>('select id, period_start, period_end from runs'));
+    const window = `${new Date(run!.period_start).toISOString()}/${new Date(run!.period_end).toISOString()}`;
+    const read = () => hub.db.tenant(org.orgId, async (tx) => ({ periods: (await closePeriods(tx, p!.id)).length, trend: (await trend(tx, p!.id)).length }));
+
+    const close = await owner.get(`${org.base}/close`);
+    expect(close.res.status).toBe(200);
+    expect(text(close.text)).toContain('No billing period has been reconciled yet. The Stripe scan reads a moving window');
+    expect(close.text).not.toContain('0.00 USD');
+    expect(await read()).toEqual({ periods: 0, trend: 0 });
+    expect((await owner.get(`${org.base}/close?period=${encodeURIComponent(window)}`)).res.status).toBe(404);
+    expect((await owner.get(`${org.base}/close.csv?period=${encodeURIComponent(window)}`)).res.status).toBe(404);
+    expect((await owner.post(`${org.base}/close/sign-off`, { period: window, note: 'all good' })).res.status).toBe(404);
+    expect(await hub.db.tenant(org.orgId, (tx) => tx.query('select 1 from period_signoffs'))).toEqual([]);
+    // What the scan found is on Home and in the list, and its own page points there, not at an empty list for the window.
+    const home = text((await owner.get(org.base)).text);
+    expect(home).toContain('10.00 USD is confirmed not billed');
+    expect(home).toContain('The latest run is a Stripe scan.');
+    expect(home).not.toContain('did not read invoices');
+    const page = (await owner.get(`${org.base}/runs/${run!.id}`)).text;
+    expect(page).not.toContain('Issues for this period');
+    expect(page).toContain(`href="${org.base}/discrepancies?active=1">See open issues</a>`);
+    const list = (await owner.get(`${org.base}/discrepancies`)).text;
+    expect(list).toContain('2026-01-01T00:00:00.000Z/2026-02-01T00:00:00.000Z'); // the finding's own period can be picked
+    expect(list).not.toContain(window);
+
+    // Beside monthly reconciliations, the scans add no period, and the page says where what they found is counted.
+    expect((await owner.post(`${org.base}/sample`, {})).res.status).toBe(303);
+    expect(await read()).toEqual({ periods: 1, trend: 1 });
+    const both = text((await owner.get(`${org.base}/close`)).text);
+    expect(both).toMatch(/Month-end close: \w+ 202\d/);
+    expect(both).toContain('The Stripe scan reads a moving window, not a billing period, so it is not closed here.');
+    expect((await owner.get(`${org.base}/customers`)).text).toContain('cus_cove');
+  });
+
   it('is off unless the server turns it on, and members who are not admins cannot use it', async () => {
     const off = await startHub({ encryptionKey: KEY });
     const owner = await new off.Browser().signIn('owner@noscan.test');
@@ -89,5 +133,93 @@ describe('hosted Stripe scan', () => {
     const member = await new hub.Browser().signIn('member@scan2.test');
     const [p2] = await hub.db.tenant(org2.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
     expect((await member.post(`/o/${org2.orgId}/settings/projects/${p2!.id}/stripe-key`, { key: RK })).res.status).toBe(403);
+  }, 60_000);
+
+  it('a scan has a time limit: a Stripe that never answers is given up on, and the project says why', async () => {
+    const owner = await new hub.Browser().signIn('owner@slowscan.test');
+    const org = await owner.setUp('Slow Scan Co');
+    const [p] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
+    expect((await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/stripe-key`, { key: RK })).res.status).toBe(303);
+    // Answers only when the request is cancelled, as a real fetch does.
+    const never: FetchLike = (_url, init) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })), { once: true });
+    });
+    const started = Date.now();
+    const err = await runHostedScan({ db: hub.db, encryptionKey: KEY, stripeFetch: never, now: () => new Date('2026-02-10T00:00:00Z'), afterIngest: async () => {}, deadlineMs: 200 },
+      org.orgId, p!.id, { type: 'system', id: 'schedule' }).catch((e: unknown) => e as Error);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect((err as Error).message).toBe(SCAN_TOO_LONG);
+    const [row] = await hub.db.system((tx) => tx.query<{ last_scan_error: string }>('select last_scan_error from projects where id = $1', [p!.id]));
+    expect(row!.last_scan_error).toBe(SCAN_TOO_LONG);
+    expect(row!.last_scan_error).not.toContain('rk_test');
+  }, 60_000);
+
+  it('a scan reads a bounded number of invoices, keeps what it found, and says what it did not read', async () => {
+    const owner = await new hub.Browser().signIn('owner@bigscan.test');
+    const org = await owner.setUp('Big Scan Co');
+    const [p] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
+    await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/stripe-key`, { key: RK });
+    // Three finalized invoices, all with the same under-count; the scan may read two.
+    const invoice = (n: number) => ({ id: `in_${n}`, customer: `cus_${n}`, currency: 'usd', status: 'paid', created: FEB + 3600, livemode: false, status_transitions: { finalized_at: FEB + 3600 },
+      lines: { data: [{ id: `il_${n}`, amount: 25000, quantity: 1250, period: { start: JAN, end: FEB }, pricing: { price_details: { price: 'price_metered' } }, parent: { subscription_item_details: { proration: false } } }], has_more: false } });
+    const many: FetchLike = async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname === '/v1/invoices') return { status: 200, text: async () => JSON.stringify({ data: [invoice(1), invoice(2), invoice(3)], has_more: false }) } as never;
+      return stripeFetch(url, init);
+    };
+    const r = await runHostedScan({ db: hub.db, encryptionKey: KEY, stripeFetch: many, now: () => new Date('2026-02-10T00:00:00Z'), afterIngest: async () => {}, maxInvoices: 2 },
+      org.orgId, p!.id, { type: 'system', id: 'schedule' });
+    expect(r.findings).toBe(2);
+    const stored = async () => (await hub.db.system((tx) => tx.query<{ last_scan_error: string | null; last_scan_note: string | null }>('select last_scan_error, last_scan_note from projects where id = $1', [p!.id])))[0]!;
+    expect(await stored()).toEqual({ last_scan_error: null, last_scan_note: scanCappedNote(2) });
+    expect(scanCappedNote(2)).toContain('older ones in that window were not checked');
+    // The scan worked, and what it found is current: Home says so, and beside it what was not read (2026-12-16 review).
+    const home = async () => (await owner.get(org.base)).text;
+    expect(await home()).not.toContain('Data is not arriving');
+    expect(await home()).toContain('is confirmed not billed');
+    expect(await home()).toContain('older ones in that window were not checked');
+    // With nothing open, it does not call billing accounted for.
+    await hub.db.tenant(org.orgId, (tx) => tx.query("update discrepancies set status = 'resolved', resolution = 'not_an_issue'"));
+    expect(await home()).toContain('No open issue was found, but the last Stripe scan did not read every invoice.');
+    expect(await home()).not.toContain('Billing is accounted for');
+    expect((await owner.get(`/o/${org.orgId}/settings/scan`)).text).toContain('older ones in that window were not checked');
+    // Within the limit: the note is cleared.
+    await runHostedScan({ db: hub.db, encryptionKey: KEY, stripeFetch: many, now: () => new Date('2026-02-10T00:00:00Z'), afterIngest: async () => {} }, org.orgId, p!.id, { type: 'system', id: 'schedule' });
+    expect(await stored()).toEqual({ last_scan_error: null, last_scan_note: null });
+    await hub.db.tenant(org.orgId, (tx) => tx.query("update discrepancies set status = 'resolved', resolution = 'not_an_issue'")); // the third invoice's too
+    expect(await home()).toContain('Billing is accounted for');
+    // One that fails says only that: the note was of the scan before.
+    await hub.db.system((tx) => tx.query("update projects set last_scan_note = 'old' where id = $1", [p!.id]));
+    const down: FetchLike = async () => { throw new Error('connect ECONNREFUSED'); };
+    await runHostedScan({ db: hub.db, encryptionKey: KEY, stripeFetch: down, now: () => new Date('2026-02-10T00:00:00Z'), afterIngest: async () => {} }, org.orgId, p!.id, { type: 'system', id: 'schedule' }).catch(() => undefined);
+    expect(await stored()).toEqual({ last_scan_error: expect.any(String), last_scan_note: null });
+    expect(await home()).toContain('Data is not arriving');
+  }, 60_000);
+
+  it('scheduled scans run side by side: one slow account does not hold the others', async () => {
+    const side = await startHub({ encryptionKey: KEY, hostedScan: true, stripeFetch, now: () => new Date('2026-02-10T00:00:00Z') });
+    const projects: string[] = [];
+    for (const n of [1, 2, 3]) {
+      const owner = await new side.Browser().signIn(`owner${n}@side.test`);
+      const org = await owner.setUp(`Side ${n}`);
+      const [p] = await side.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
+      await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/stripe-key`, { key: RK });
+      await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/scan-schedule`, { hours: '1' });
+      projects.push(p!.id);
+    }
+    await side.db.system((tx) => tx.query("update projects set last_scan_at = '2026-02-09T00:00:00Z' where stripe_key_encrypted is not null"));
+    // Every scan's first request waits until all three scans have started: one after another, that never happens.
+    let waiting = 0;
+    let open: () => void = () => undefined;
+    const allStarted = new Promise<void>((r) => { open = r; });
+    const gated: FetchLike = async (url, init) => {
+      if (new URL(url).pathname === '/v1/invoices') { if (++waiting === 3) open(); await allStarted; }
+      return stripeFetch(url, init);
+    };
+    const n = await Promise.race([
+      runDueScans({ db: side.db, encryptionKey: KEY, stripeFetch: gated, now: () => new Date('2026-02-10T02:00:00Z'), afterIngest: async () => {} }),
+      new Promise<string>((r) => setTimeout(() => r('scans ran one after another'), 20_000)),
+    ]);
+    expect(n).toBe(3);
   }, 60_000);
 });

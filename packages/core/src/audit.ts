@@ -10,7 +10,7 @@
  * A failing tie is reported, never hidden; it means the report should not be relied on until explained.
  */
 import { createHash } from 'node:crypto';
-import { Decimal } from 'decimal.js';
+import { Decimal } from './decimal.js';
 import type { AssuranceReport } from './assurance.js';
 import { addMinor } from './minor.js';
 

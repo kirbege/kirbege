@@ -3,7 +3,9 @@
  * system operations (the user row is shared across organizations); everything else runs inside withTenant.
  */
 import type { EncryptionKey } from './secrets.js';
-import type { Db, Tx } from './db.js';
+import { lockFindings, recount, settledBeside } from './counted-once.js';
+import { SLOW_STATEMENT_TIMEOUT_MS, type Db, type Tx } from './db.js';
+import { digitsOf, mainCurrency, NO_THRESHOLD, thresholdInDigits } from './totals.js';
 import { hashSecret, newSecret, sha256, uuid } from './crypto.js';
 import { SESSION_IDLE_MS, type Role } from './auth.js';
 
@@ -69,7 +71,8 @@ export async function audit(tx: Tx, orgId: string, actor: Actor, action: string,
   const [last] = await tx.query<{ hash: string | null }>('select hash from audit_log where org_id = $1 order by id desc limit 1', [orgId]);
   const entry: AuditEntryFields = {
     orgId, actorType: actor.type, actorId: actor.id ?? null, action, target: target ?? null,
-    detail: JSON.parse(JSON.stringify(detail)) as unknown, at: new Date().toISOString(),
+    // The transaction's clock (the hub's): an entry carries the time of the request that wrote it.
+    detail: JSON.parse(JSON.stringify(detail)) as unknown, at: tx.now().toISOString(),
   };
   const prev = last?.hash ?? null;
   await tx.query('insert into audit_log (org_id, actor_type, actor_id, action, target, detail, at, prev_hash, hash) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [
@@ -79,8 +82,6 @@ export async function audit(tx: Tx, orgId: string, actor: Actor, action: string,
 
 export interface ChainReport {
   entries: number;
-  /** Entries written before the chain started (before migration 018): no hash to check. */
-  unchained: number;
   /** The latest entry's hash: record it outside the hub to detect a rewrite of the whole chain after it. */
   headHash: string | null;
   headAt: Date | null;
@@ -90,14 +91,13 @@ export interface ChainReport {
 }
 
 /** Where a check may start instead of the first entry: the end of a chain already found intact. */
-export interface ChainStart { afterId: string; prevHash: string; entries: number; unchained: number }
+export interface ChainStart { afterId: string; prevHash: string; entries: number }
 
 /** Recomputes every hash in the organization's audit log, oldest first, and reports the first entry that does not fit. */
 export async function verifyAuditChain(tx: Tx, orgId: string, from?: ChainStart): Promise<ChainReport> {
   type Row = { id: string; actor_type: string; actor_id: string | null; action: string; target: string | null; detail: unknown; at: Date; prev_hash: string | null; hash: string | null };
   let after = from?.afterId ?? '0';
   let entries = from?.entries ?? 0;
-  let unchained = from?.unchained ?? 0;
   let started = Boolean(from);
   let prev: string | null = from?.prevHash ?? null;
   let head: { hash: string | null; at: Date | null } = { hash: from?.prevHash ?? null, at: null };
@@ -108,15 +108,12 @@ export async function verifyAuditChain(tx: Tx, orgId: string, from?: ChainStart)
     for (const r of rows) {
       entries++;
       after = r.id;
-      const broken = (reason: string): ChainReport => ({ entries, unchained, headHash: head.hash, headAt: head.at, broken: { id: r.id, at: r.at, reason } });
-      if (r.hash === null) {
-        if (started) return broken('this entry has no hash, but the chain had started');
-        unchained++;
-        continue;
-      }
+      const broken = (reason: string): ChainReport => ({ entries, headHash: head.hash, headAt: head.at, broken: { id: r.id, at: r.at, reason } });
+      // Every entry is written with its hash (audit()): one without was put there, or had its hash taken away.
+      if (r.hash === null) return broken('this entry has no hash');
       if (!started) {
         started = true;
-        if (r.prev_hash !== null) return broken('the first chained entry points to an earlier entry that is not there');
+        if (r.prev_hash !== null) return broken('the first entry points to an earlier entry that is not there');
       } else if (r.prev_hash !== prev) {
         return broken('this entry does not follow the one before it: an entry was removed, inserted or reordered');
       }
@@ -126,7 +123,7 @@ export async function verifyAuditChain(tx: Tx, orgId: string, from?: ChainStart)
       head = { hash: r.hash, at: r.at };
     }
   }
-  return { entries, unchained, headHash: head.hash, headAt: head.at, broken: null };
+  return { entries, headHash: head.hash, headAt: head.at, broken: null };
 }
 
 /**
@@ -134,8 +131,8 @@ export async function verifyAuditChain(tx: Tx, orgId: string, from?: ChainStart)
  * else from the start. `full` checks from the start, and records a checkpoint when the chain is intact.
  */
 export async function checkAuditChain(tx: Tx, orgId: string, full = false): Promise<ChainReport> {
-  const [cp] = full ? [] : await tx.query<{ last_id: string; last_hash: string; entries: number; unchained: number; verified_at: Date }>(
-    'select last_id::text as last_id, last_hash, entries, unchained, verified_at from audit_checkpoints where org_id = $1 order by id desc limit 1', [orgId]);
+  const [cp] = full ? [] : await tx.query<{ last_id: string; last_hash: string; entries: number; verified_at: Date }>(
+    'select last_id::text as last_id, last_hash, entries, verified_at from audit_checkpoints where org_id = $1 order by id desc limit 1', [orgId]);
   if (cp) {
     // The entry the checkpoint ends on must still be what was checked: its stored hash, recomputed from its contents.
     const [end] = await tx.query<{ actor_type: string; actor_id: string | null; action: string; target: string | null; detail: unknown; at: Date; prev_hash: string | null; hash: string | null }>(
@@ -143,14 +140,14 @@ export async function checkAuditChain(tx: Tx, orgId: string, full = false): Prom
     const intact = end && end.hash === cp.last_hash
       && auditHash(end.prev_hash, { orgId, actorType: end.actor_type, actorId: end.actor_id, action: end.action, target: end.target, detail: end.detail, at: new Date(end.at).toISOString() }) === end.hash;
     if (end && intact) {
-      const r = await verifyAuditChain(tx, orgId, { afterId: cp.last_id, prevHash: cp.last_hash, entries: cp.entries, unchained: cp.unchained });
+      const r = await verifyAuditChain(tx, orgId, { afterId: cp.last_id, prevHash: cp.last_hash, entries: cp.entries });
       return { ...r, headAt: r.headAt ?? end.at, fullCheckAt: cp.verified_at };
     }
   }
   const r = await verifyAuditChain(tx, orgId);
   const [last] = r.broken || !r.headHash ? [] : await tx.query<{ id: string }>('select id::text as id from audit_log where org_id = $1 and hash = $2 order by id desc limit 1', [orgId, r.headHash]);
   if (last) {
-    const [row] = await tx.query<{ verified_at: Date }>('insert into audit_checkpoints (org_id, last_id, last_hash, entries, unchained) values ($1, $2::bigint, $3, $4, $5) returning verified_at', [orgId, last.id, r.headHash, r.entries, r.unchained]);
+    const [row] = await tx.query<{ verified_at: Date }>('insert into audit_checkpoints (org_id, last_id, last_hash, entries) values ($1, $2::bigint, $3, $4) returning verified_at', [orgId, last.id, r.headHash, r.entries]);
     return { ...r, fullCheckAt: row!.verified_at };
   }
   return { ...r, fullCheckAt: null };
@@ -161,15 +158,29 @@ export function slugify(name: string): string {
   return s || 'project';
 }
 
+/**
+ * The most organizations one person may own. Each new organization is a trial with its own allowance of uploads,
+ * members and invitation emails: without a limit, one account multiplies every other limit by creating more.
+ */
+export const MAX_OWNED_ORGANIZATIONS = 10;
+
 /** A new organization with its first project; the creator is its owner. */
 export async function createOrganization(db: Db, userId: string, orgName: string, projectName: string): Promise<{ orgId: string; projectSlug: string }> {
   const name = orgName.trim();
   const project = projectName.trim();
   if (!name || name.length > 120) throw new HubError('Organization name must be 1 to 120 characters');
+  // The name is written into emails to people the owner invites, who have not heard of the hub: a link or a line
+  // break in it would make the hub's own mail carry someone's message. (Markup needs no rule: every page and email
+  // writes the name as text.)
+  if (/[\u0000-\u001f\u007f]|:\/\/|\bwww\./i.test(name)) throw new HubError('An organization name cannot hold a link or a line break');
   if (!project || project.length > 80) throw new HubError('Project name must be 1 to 80 characters');
   const orgId = uuid();
   const slug = slugify(project);
   await db.system(async (tx) => {
+    // One at a time per person, so two requests at once cannot both pass the count.
+    await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`org-create:${userId}`]);
+    const [{ n }] = await tx.query<{ n: number }>("select count(*)::int as n from memberships where user_id = $1 and role = 'owner'", [userId]) as [{ n: number }];
+    if (n >= MAX_OWNED_ORGANIZATIONS) throw new HubError(`You own ${n} organizations, the most one person can. Delete one you no longer use, or have a colleague create this one.`, 403);
     await tx.query('insert into organizations (id, name) values ($1, $2)', [orgId, name]);
     await tx.query("insert into memberships (org_id, user_id, role) values ($1, $2, 'owner')", [orgId, userId]);
     await tx.query('insert into projects (id, org_id, name, slug) values ($1, $2, $3, $4)', [uuid(), orgId, project, slug]);
@@ -178,14 +189,16 @@ export async function createOrganization(db: Db, userId: string, orgName: string
   return { orgId, projectSlug: slug };
 }
 
-export interface Project { id: string; name: string; slug: string; /** Findings below it fold into one line in the dashboard (minor units); 0 folds nothing. */ materiality_minor?: string | number }
+export interface Project { id: string; name: string; slug: string; /** Findings below it fold into one line in the dashboard (minor units of materiality_currency); 0 folds nothing. */ materiality_minor?: string | number; materiality_currency?: string | null; materiality_digits?: number | null }
 
 export async function listProjects(tx: Tx): Promise<Project[]> {
   return tx.query<Project>('select id, name, slug from projects order by created_at');
 }
 
 export async function projectBySlug(tx: Tx, slug: string): Promise<Project | null> {
-  return (await tx.query<Project>('select id, name, slug, materiality_minor from projects where slug = $1', [slug]))[0] ?? null;
+  return (await tx.query<Project>(`select id, name, slug, materiality_minor, materiality_currency,
+    (select r.minor_unit_digits from runs r where r.project_id = projects.id and lower(r.currency) = materiality_currency order by r.uploaded_at desc limit 1) as materiality_digits
+    from projects where slug = $1`, [slug]))[0] ?? null;
 }
 
 export async function createProject(db: Db, orgId: string, userId: string, name: string): Promise<Project> {
@@ -255,9 +268,9 @@ export function parseAccessUntil(text: string | undefined, role: Role, now: Date
   return d;
 }
 
-export async function addMember(db: Db, orgId: string, actorId: string, email: string, role: Role, accessUntil: Date | null = null): Promise<void> {
+export async function addMember(db: Db, orgId: string, actorId: string, email: string, role: Role, accessUntil: Date | null = null): Promise<{ userId: string }> {
   if (role === 'owner') throw new HubError('There is one owner per organization');
-  await db.system(async (tx) => {
+  return db.system(async (tx) => {
     const [org] = await tx.query<{ plan: string }>('select plan from organizations where id = $1', [orgId]);
     const [{ n }] = await tx.query<{ n: number }>('select count(*)::int as n from memberships where org_id = $1', [orgId]) as [{ n: number }];
     if (n >= limitsFor(org!.plan).members) throw new HubError(`Your plan allows ${limitsFor(org!.plan).members} members`, 403);
@@ -268,6 +281,7 @@ export async function addMember(db: Db, orgId: string, actorId: string, email: s
     const added = await tx.query('insert into memberships (org_id, user_id, role, access_until, alerts, digest) values ($1, $2, $3, $4, $5, $5) on conflict do nothing returning user_id', [orgId, userId, role, accessUntil, role !== 'auditor']);
     if (added.length === 0) throw new HubError('Already a member', 409);
     await audit(tx, orgId, { type: 'user', id: actorId }, 'member.added', userId, { role, ...(accessUntil ? { accessUntil: accessUntil.toISOString() } : {}) });
+    return { userId };
   });
 }
 
@@ -371,16 +385,64 @@ export async function setRetention(db: Db, orgId: string, actorId: string, days:
   }, actorId);
 }
 
-/** Deletes runs, findings, failed-run messages, unusual-usage rows and drill scorecards older than each organization's retention. Run daily. */
+/** Rows deleted by one statement of the retention purge. */
+const PURGE_BATCH = 5_000;
+
+/**
+ * One batch of findings past the retention, with no upload or decision in between. A settled finding that the amount of
+ * one still found rests on (counted-once.ts) goes with that one; and what was counted in a deleted one is counted again.
+ */
+async function purgeFindings(tx: Tx, orgId: string, now: Date, days: number): Promise<unknown[]> {
+  await lockFindings(tx, orgId);
+  const kept = await settledBeside(tx, new Date(now.getTime() - days * 86_400_000));
+  const gone = await tx.query<{ project_id: string }>(
+    `delete from discrepancies where ctid in (select ctid from discrepancies where last_seen_at < $1::timestamptz - make_interval(days => $2)
+       and (project_id, id) not in (select * from unnest($3::uuid[], $4::text[])) limit ${PURGE_BATCH}) returning project_id`,
+    [now, days, kept.map((x) => x.projectId), kept.map((x) => x.id)]);
+  for (const projectId of new Set(gone.map((r) => r.project_id))) await recount(tx, projectId);
+  return gone;
+}
+
+/**
+ * Deletes runs, findings, failed-run messages, unusual-usage rows and drill scorecards older than each organization's
+ * retention. Run daily.
+ *
+ * Organization by organization, inside that organization (row-level security confines each delete to it; drill
+ * scorecards excepted, see below), a batch of rows per transaction. It was one transaction for every organization: one large or failing organization held
+ * the others' deletions, and its locks, for as long as it took, and a statement past the time limit undid them all.
+ */
 export async function purgeExpired(db: Db, now = new Date()): Promise<{ runs: number; discrepancies: number; sessions: number }> {
-  return db.system(async (tx) => {
-    const runs = await tx.query(`delete from runs r using organizations o where r.org_id = o.id and r.uploaded_at < $1::timestamptz - make_interval(days => o.retention_days) returning r.id`, [now]);
-    const d = await tx.query(`delete from discrepancies d using organizations o where d.org_id = o.id and d.last_seen_at < $1::timestamptz - make_interval(days => o.retention_days) returning d.id`, [now]);
+  const orgs = await db.system((tx) => tx.query<{ id: string; retention_days: number }>('select id, retention_days from organizations order by created_at'));
+  let runs = 0;
+  let discrepancies = 0;
+  for (const o of orgs) {
+    /** Deletes this organization's rows of `table` older than its retention by `column`; returns how many. */
+    const purge = async (table: 'runs' | 'discrepancies' | 'run_failures' | 'usage_anomalies' | 'drill_runs', column: string): Promise<number> => {
+      let total = 0;
+      for (;;) {
+        // Drill scorecards are append-only for the request role (migration 040): it may not delete one, so retention
+        // removes them as the owner, with the organization named in the statement instead of by row-level security.
+        const gone = table === 'drill_runs'
+          ? await db.system((tx) => tx.query(
+            `delete from drill_runs where ctid in (select ctid from drill_runs where org_id = $3 and ${column} < $1::timestamptz - make_interval(days => $2) limit ${PURGE_BATCH}) returning 1`,
+            [now, o.retention_days, o.id]))
+          : await db.tenant(o.id, (tx) => (table === 'discrepancies' ? purgeFindings(tx, o.id, now, o.retention_days) : tx.query(
+            `delete from ${table} where ctid in (select ctid from ${table} where ${column} < $1::timestamptz - make_interval(days => $2) limit ${PURGE_BATCH}) returning 1`,
+            [now, o.retention_days])));
+        total += gone.length;
+        if (gone.length < PURGE_BATCH) return total;
+      }
+    };
+    runs += await purge('runs', 'uploaded_at');
+    discrepancies += await purge('discrepancies', 'last_seen_at');
     // Failed-run messages and unusual-usage rows name customers too: they follow the same retention as runs.
-    await tx.query(`delete from run_failures f using organizations o where f.org_id = o.id and f.reported_at < $1::timestamptz - make_interval(days => o.retention_days)`, [now]);
-    await tx.query(`delete from usage_anomalies a using organizations o where a.org_id = o.id and a.detected_at < $1::timestamptz - make_interval(days => o.retention_days)`, [now]);
+    await purge('run_failures', 'reported_at');
+    await purge('usage_anomalies', 'detected_at');
     // Drill scorecards name no customer; they are still the organization's history, kept as long as its runs.
-    await tx.query(`delete from drill_runs d using organizations o where d.org_id = o.id and d.uploaded_at < $1::timestamptz - make_interval(days => o.retention_days)`, [now]);
+    await purge('drill_runs', 'uploaded_at');
+  }
+  // What belongs to no organization (sign-in state), as the system role.
+  const sessions = await db.system(async (tx) => {
     // Sessions past their end or a week idle can no longer sign anyone in (auth.ts): remove them.
     const s = await tx.query('delete from sessions where expires_at <= $1 or last_seen_at <= $2 returning 1', [now, new Date(now.getTime() - SESSION_IDLE_MS)]);
     // Sign-ins in progress past their 10 minutes; a person's security history after 400 days; webhook ids after 30.
@@ -391,10 +453,13 @@ export async function purgeExpired(db: Db, now = new Date()): Promise<{ runs: nu
     await tx.query('delete from stripe_oauth_states where expires_at <= $1', [now]);
     // Tokens a CI job was given (ci-identity.ts) once they expired: they can no longer be used.
     await tx.query('delete from api_tokens where expires_at <= $1', [now]);
+    // CI ID tokens already exchanged, once they expired: past that they are refused anyway.
+    await tx.query('delete from ci_token_uses where expires_at <= $1', [now]);
     await tx.query("delete from security_events where at < $1::timestamptz - interval '400 days'", [now]);
     await tx.query("delete from webhook_events where received_at < $1::timestamptz - interval '30 days'", [now]);
-    return { runs: runs.length, discrepancies: d.length, sessions: s.length };
+    return s.length;
   });
+  return { runs, discrepancies, sessions };
 }
 
 // ---------------------------------------------------------------- monitoring settings
@@ -436,25 +501,42 @@ export async function removeChannel(db: Db, orgId: string, actorId: string, id: 
   }, actorId);
 }
 
-export interface ProjectMonitorRow { id: string; name: string; slug: string; expected_every_hours: number | null; last_upload_at: Date | null; last_failure_at: Date | null; stripe_key_hint: string | null; stripe_account: string | null; stripe_livemode: boolean | null; stripe_connected: boolean; scan_every_hours: number | null; last_scan_at: Date | null; last_scan_error: string | null; materiality_minor: string | number; auto_accept_small: boolean; anomaly_drop_below: string | number; anomaly_spike_above: string | number; currency: string | null; minor_unit_digits: number | null }
+export interface ProjectMonitorRow { id: string; name: string; slug: string; expected_every_hours: number | null; last_upload_at: Date | null; last_failure_at: Date | null; stripe_key_hint: string | null; stripe_account: string | null; stripe_livemode: boolean | null; stripe_connected: boolean; scan_every_hours: number | null; last_scan_at: Date | null; last_scan_error: string | null; last_scan_note: string | null; auto_accept_small: boolean; anomaly_drop_below: string | number; anomaly_spike_above: string | number;
+  /** The threshold, and the currency it is in (or would be, when none is set) with its decimals. */
+  materiality_minor: string | number; currency: string | null; minor_unit_digits: number;
+  /** The currency of the project's totals now, where the threshold is in another one. */
+  totals_currency: string | null }
 
 export async function listProjectMonitoring(tx: Tx): Promise<ProjectMonitorRow[]> {
-  return tx.query<ProjectMonitorRow>(`select id, name, slug, expected_every_hours, last_upload_at, last_failure_at, stripe_key_hint, stripe_account, stripe_livemode, (stripe_refresh_encrypted is not null) as stripe_connected, scan_every_hours, last_scan_at, last_scan_error, materiality_minor, auto_accept_small, anomaly_drop_below, anomaly_spike_above,
-    (select currency from runs r where r.project_id = projects.id order by uploaded_at desc limit 1) as currency,
-    (select minor_unit_digits from runs r where r.project_id = projects.id order by uploaded_at desc limit 1) as minor_unit_digits
+  const rows = await tx.query<ProjectMonitorRow & { materiality_currency: string | null }>(`select id, name, slug, expected_every_hours, last_upload_at, last_failure_at, stripe_key_hint, stripe_account, stripe_livemode, (stripe_refresh_encrypted is not null) as stripe_connected, scan_every_hours, last_scan_at, last_scan_error, last_scan_note, materiality_minor, materiality_currency, auto_accept_small, anomaly_drop_below, anomaly_spike_above
     from projects order by created_at`);
+  const out: ProjectMonitorRow[] = [];
+  for (const { materiality_currency: set, ...p } of rows) {
+    const main = await mainCurrency(tx, p.id);
+    const currency = set ?? main?.currency ?? null;
+    out.push({ ...p, currency, minor_unit_digits: currency ? (await digitsOf(tx, p.id, [currency])).get(currency)! : 2, totals_currency: set && main && set !== main.currency ? main.currency : null });
+  }
+  return out;
 }
 
 /**
  * The project's materiality threshold, in minor units: open findings below it fold into one line in the dashboard.
- * Nothing is hidden from exports, resolved or deleted.
+ * Nothing is hidden from exports, resolved or deleted. It keeps the currency it was first set in (the project's, then);
+ * set to nothing, it forgets it. `typed` is written with `digits` decimals: before the first run there is no currency to
+ * take them from, and a run can arrive between the two.
  */
-export async function setMateriality(db: Db, orgId: string, actorId: string, projectId: string, minor: bigint): Promise<void> {
-  if (minor < 0n || minor > 1_000_000_000_00n) throw new HubError('The threshold must be between 0 and 1,000,000,000');
+export async function setMateriality(db: Db, orgId: string, actorId: string, projectId: string, typed: bigint, digits: number): Promise<void> {
+  if (typed < 0n || typed > 1_000_000_000n * 10n ** BigInt(digits)) throw new HubError('The threshold must be between 0 and 1,000,000,000');
   await db.tenant(orgId, async (tx) => {
-    const rows = await tx.query('update projects set materiality_minor = $2 where id = $1 returning id', [projectId, minor.toString()]);
-    if (rows.length === 0) throw new HubError('Unknown project', 404);
-    await audit(tx, orgId, { type: 'user', id: actorId }, 'project.materiality_changed', projectId, { minor: minor.toString() });
+    const main = await mainCurrency(tx, projectId);
+    const [set] = await tx.query<{ currency: string | null }>('select materiality_currency as currency from projects where id = $1 for update', [projectId]);
+    const currency = set?.currency ?? main?.currency ?? null;
+    const minor = thresholdInDigits(typed, digits, currency ? (await digitsOf(tx, projectId, [currency])).get(currency)! : NO_THRESHOLD.digits);
+    const [row] = await tx.query<{ currency: string | null }>(
+      'update projects set materiality_minor = $2, materiality_currency = case when $2::bigint = 0 then null else coalesce(materiality_currency, $3) end where id = $1 returning materiality_currency as currency',
+      [projectId, minor.toString(), main?.currency ?? null]);
+    if (!row) throw new HubError('Unknown project', 404);
+    await audit(tx, orgId, { type: 'user', id: actorId }, 'project.materiality_changed', projectId, { minor: minor.toString(), ...(row.currency ? { currency: row.currency } : {}) });
   }, actorId);
 }
 
@@ -474,8 +556,10 @@ export async function setExpectedInterval(db: Db, orgId: string, actorId: string
  * and for good. Users stay: they may belong to other organizations.
  */
 export async function deleteOrganization(db: Db, orgId: string): Promise<void> {
+  // One statement deletes everything the organization has, through the foreign keys: years of findings take longer
+  // than a page's statement may.
   await db.system(async (tx) => {
     const rows = await tx.query('delete from organizations where id = $1 returning id', [orgId]);
     if (rows.length === 0) throw new HubError('No such organization', 404);
-  });
+  }, { statementTimeoutMs: SLOW_STATEMENT_TIMEOUT_MS });
 }

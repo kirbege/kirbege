@@ -26,6 +26,7 @@ export interface FindingFilter {
 export interface Summary {
   source: string;
   period?: { start: string; end: string };
+  /** The currency of every finding, or null when there are none or they are in more than one. */
   currency: string | null;
   findings: { total: number; open: number; byConfidence: Record<Confidence, number>; /** True when the source returned its maximum: the counts are at least these. */ truncated?: boolean };
   /** Kirbege's own revenue-at-risk numbers, confirmed and potential kept apart. Null when the source has none. */
@@ -88,7 +89,7 @@ export function reportSource(path: string): FindingSource {
   };
 }
 
-export type HubFetch = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number; headers?: { get(name: string): string | null }; text: () => Promise<string>; body?: unknown }>;
+export type HubFetch = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal?: AbortSignal; redirect?: 'manual' }) => Promise<{ status: number; headers?: { get(name: string): string | null }; text: () => Promise<string>; body?: unknown }>;
 
 /** Limits on one request to the hub. An assistant waits on every tool call: a hub that stalls must end in an error, not in silence. */
 export interface HubSourceOptions {
@@ -119,7 +120,7 @@ export function hubOptionsFromEnv(env: Record<string, string | undefined>): HubS
 export function hubAddress(raw: string | undefined): string {
   if (!raw) throw new Error('Set KIRBEGE_HUB_URL to the hub address, or pass --report <file>');
   let u: URL;
-  try { u = new URL(raw); } catch { throw new Error(`The hub address "${raw}" is not a URL`); }
+  try { u = new URL(raw); } catch { throw new Error('The hub address (KIRBEGE_HUB_URL) is not a URL'); }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
   if (u.protocol !== 'https:' && !(local && u.protocol === 'http:')) throw new Error('The hub address must use https (plain http is allowed only for localhost)');
   return u.origin + u.pathname.replace(/\/$/, '');
@@ -127,7 +128,7 @@ export function hubAddress(raw: string | undefined): string {
 
 interface ApiFinding {
   id: string; periodStart: string; periodEnd: string; customer: string; customerName?: string | null; category: string; confidence: Confidence; title: string;
-  impactMinor: number | null; currency: string; evidence: { kind: string; ref: string; detail: string }[]; workflow: string;
+  impactMinor: number | null; currency: string; /** The finding's own, where the hub sends it. */ minorUnitDigits?: number; evidence: { kind: string; ref: string; detail: string }[]; workflow: string;
   recovery?: { text: string; deadline: string | null } | null;
 }
 
@@ -142,7 +143,7 @@ export function hubSource(url: string, token: string, fetchImpl?: HubFetch, opts
     let res;
     try {
       // One limit for the whole request, connecting and reading the answer alike; the answer's size is bounded too.
-      res = await fetchText(f, `${base}${path}`, { method: 'GET' as const, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }, { timeoutMs, maxBytes, ...(opts.signal ? { signal: opts.signal } : {}) });
+      res = await fetchText(f, `${base}${path}`, { method: 'GET' as const, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, redirect: 'manual' as const }, { timeoutMs, maxBytes, ...(opts.signal ? { signal: opts.signal } : {}) });
     } catch (err) {
       // These three carry no URL, header or body. Anything else is the transport's own message: the token is taken out.
       if (err instanceof HttpTimeoutError) throw new Error(err.phase === 'body' ? `The hub started to answer but did not finish within ${timeoutMs} ms` : `The hub did not answer within ${timeoutMs} ms`);
@@ -150,6 +151,8 @@ export function hubSource(url: string, token: string, fetchImpl?: HubFetch, opts
       if (err instanceof HttpResponseTooLargeError) throw new Error(`The hub's answer is larger than ${maxBytes} bytes: narrow the request (a customer, a category), or raise KIRBEGE_HUB_MAX_RESPONSE_BYTES`);
       throw new Error(`Could not reach the hub: ${String((err as Error)?.message ?? err).split(token).join('[REDACTED]')}`);
     }
+    // Not followed, as in the CLI: the request names customers, and its answer is read as the hub's.
+    if (res.status >= 300 && res.status < 400) throw new Error(`The hub's address answered with a redirect (HTTP ${res.status}), which is not followed: set KIRBEGE_HUB_URL to the address the hub itself answers on`);
     const text = res.text;
     let json: unknown;
     try { json = JSON.parse(text); } catch { throw new Error(`The hub answered HTTP ${res.status} without JSON`); }
@@ -157,23 +160,28 @@ export function hubSource(url: string, token: string, fetchImpl?: HubFetch, opts
     if (res.status >= 300) throw new Error(`The hub refused the request (HTTP ${res.status}): ${String((json as { error?: string } | null)?.error ?? '').split(token).join('[REDACTED]').slice(0, 300)}`);
     return json;
   };
-  const toFinding = (a: ApiFinding, digits: number): Finding => ({
+  // Each finding carries its own currency's digits: the ones beside the list are the project's currency's.
+  const toFinding = (a: ApiFinding, listed: number | undefined): Finding => {
+    const digits = a.minorUnitDigits ?? listed ?? 2;
+    return {
     id: a.id, title: a.title, category: a.category, confidence: a.confidence, customer: a.customer, customerName: a.customerName ?? null,
     period: { start: a.periodStart, end: a.periodEnd }, amountMinor: a.impactMinor, currency: a.currency, minorUnitDigits: digits, evidence: a.evidence,
     recovery: a.recovery ? { text: a.recovery.text, deadline: a.recovery.deadline } : null, status: a.workflow, amount: amountText(a.impactMinor, digits, a.currency),
-  });
+    };
+  };
   const list = async (query: string) => {
     const r = await get(`/api/v1/discrepancies?${query}`) as { data: ApiFinding[]; minorUnitDigits?: number };
-    return r.data.map((a) => toFinding(a, r.minorUnitDigits ?? 2));
+    return r.data.map((a) => toFinding(a, r.minorUnitDigits));
   };
   return {
     describe: () => `hub ${new URL(base).host}`,
     summary: async () => {
       const rows = await list(`limit=${HUB_MAX}`);
       const exposure = await get('/api/v1/exposure');
+      const currencies = [...new Set(rows.map((r) => r.currency.toLowerCase()))];
       // The hub returns at most HUB_MAX findings: past that, the counts are lower bounds and say so. Revenue at risk
       // comes from the hub's own exposure endpoint, which counts every finding.
-      return { source: `hub ${new URL(base).host}`, currency: rows[0]?.currency ?? null, findings: { ...countBy(rows), ...(rows.length >= HUB_MAX ? { truncated: true } : {}) }, revenueAtRisk: exposure };
+      return { source: `hub ${new URL(base).host}`, currency: currencies.length === 1 ? currencies[0]! : null, findings: { ...countBy(rows), ...(rows.length >= HUB_MAX ? { truncated: true } : {}) }, revenueAtRisk: exposure };
     },
     findings: async (filter) => {
       const q = new URLSearchParams({ limit: String(HUB_MAX) });
@@ -185,7 +193,7 @@ export function hubSource(url: string, token: string, fetchImpl?: HubFetch, opts
     finding: async (id) => {
       if (!ID.test(id)) return null;
       const r = await get(`/api/v1/discrepancies/${id}`) as { data: ApiFinding; minorUnitDigits?: number } | null;
-      return r ? { raw: r.data, finding: toFinding(r.data, r.minorUnitDigits ?? 2) } : null;
+      return r ? { raw: r.data, finding: toFinding(r.data, r.minorUnitDigits) } : null;
     },
   };
 }

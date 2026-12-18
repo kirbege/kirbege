@@ -1,6 +1,6 @@
 /** Settings (one page per subject), the audit log, connecting a project, and chain coverage. */
 import type { CiRuleRow } from '../routes/ci.js';
-import { ciIssuerLabel, DEFAULT_CI_ISSUERS, type CiIssuer } from '../ci-identity.js';
+import { ciIssuerLabel, DEFAULT_CI_ISSUERS, effectiveScope, type CiIssuer } from '../ci-identity.js';
 import { email, html, raw, type Raw } from './html.js';
 import type { ProjectHealth } from '../workspace.js';
 import { healthSection } from './home.js';
@@ -12,7 +12,7 @@ import type { Role } from '../auth.js';
 import { COVERAGE_KEYS, type ProjectCoverage } from '../coverage.js';
 import { COVERAGE_LABEL, csvCell, type CoverageKey } from '@kirbege/core';
 import { day, when, ago, csrfField, ruleText, ruleFields, COVERAGE_MARK, PROVIDER } from './parts.js';
-import { exactMinor } from '@kirbege/core';
+import { exactMinor, readerTried } from '@kirbege/core';
 
 
 /** The pages of Settings, in the order of their tabs. `path` follows /o/:org/settings; the first is Settings itself. */
@@ -112,7 +112,7 @@ ${admin ? f('tokens', html`<label for="tname">Name</label><input id="tname" name
 ${card('ci-rules', 'CI without a stored token', html`A GitHub Actions or GitLab CI job can upload with no token saved in CI: it shows the hub the short-lived ID token its CI gives it, and gets a project token that ends after 30 minutes.`, html`
 <details class="how"><summary>How to set it up</summary>
 <ul>
-  <li>Name the repository and, so a pull request or another branch cannot upload, the branch or environment.</li>
+  <li>Name the repository and the branch or tag, so a pull request or another branch cannot upload. A rule that names neither gives read-only access. Each ID token is exchanged once. On GitHub only push, schedule, workflow_dispatch, release and merge_group jobs get a token: other events, such as <span class="mono">pull_request_target</span> or <span class="mono">issue_comment</span>, carry the default branch's name while running for someone else.</li>
   <li>A job on any branch can name an environment that is not protected, so an environment alone is accepted only on GitLab, and only when it is a protected environment; on GitHub name the branch too. On GitLab the branch must be protected.</li>
   <li>The repository's id is fixed at its first upload: a repository deleted and created again under the same name is refused.</li>
   <li>In the job, give the CLI an ID token with audience <span class="mono">${ctx.ciAudience ?? ''}</span>: on GitHub add <span class="mono">permissions: id-token: write</span>; on GitLab add <span class="mono">id_tokens: KIRBEGE_ID_TOKEN: aud: ${ctx.ciAudience ?? ''}</span>. Leave KIRBEGE_HUB_TOKEN unset.</li>
@@ -120,11 +120,11 @@ ${card('ci-rules', 'CI without a stored token', html`A GitHub Actions or GitLab 
 </ul></details>
 ${ctx.ciRules?.length ? html`<div class="scroll"><table><thead><tr><th>Repository</th><th>Branch or tag</th><th>Environment</th><th>Project</th><th>Access</th><th>Last used</th><th></th></tr></thead>
 <tbody>${ctx.ciRules.map((r) => html`<tr><td>${r.provider === 'github' ? 'GitHub' : 'GitLab'}${DEFAULT_CI_ISSUERS.some((i) => i.issuer === r.issuer) ? '' : html` <span class="muted">(${new URL(r.issuer).host})</span>`} <span class="mono">${r.repository}</span>${r.repository_id ? '' : html` <span class="muted">(id fixed at first upload)</span>`}</td><td class="mono">${r.ref ?? 'any'}</td><td>${r.environment ?? 'any'}</td>
-<td>${r.project} <span class="muted mono" title="The project's id: KIRBEGE_HUB_PROJECT in the job">${r.project_id}</span></td><td>${r.scope === 'read' ? 'Read only' : 'Read and upload'}</td><td>${when(r.last_used_at)}</td>
+<td>${r.project} <span class="muted mono" title="The project's id: KIRBEGE_HUB_PROJECT in the job">${r.project_id}</span></td><td>${r.scope === 'read' ? 'Read only' : effectiveScope(r) === 'write' ? 'Read and upload' : html`Read only <span class="under">(names no branch, so it may not upload: add a rule with the branch, then remove this one)</span>`}</td><td>${when(r.last_used_at)}</td>
 <td>${admin ? f(`ci-rules/${r.id}/delete`, html`<button class="link danger">Remove</button>`) : ''}</td></tr>`)}</tbody></table></div>` : html`<p class="empty-note">No repositories trusted yet.</p>`}
 ${admin ? f('ci-rules', html`<label for="ciprov">CI</label><select id="ciprov" name="issuer">${(ctx.ciIssuers ?? DEFAULT_CI_ISSUERS).map((i) => html`<option value="${i.issuer}">${ciIssuerLabel(i)}</option>`)}</select>
   <label for="cirepo">Repository</label><input id="cirepo" name="repository" required maxlength="255" placeholder="acme/billing" autocapitalize="off" spellcheck="false">
-  <label for="ciref">Branch or tag (empty: any)</label><input id="ciref" name="ref" maxlength="240" value="main" autocapitalize="off" spellcheck="false">
+  <label for="ciref">Branch or tag (empty: any, read only)</label><input id="ciref" name="ref" maxlength="240" value="main" autocapitalize="off" spellcheck="false">
   <label for="cienv">Environment (optional)</label><input id="cienv" name="environment" maxlength="255" autocapitalize="off" spellcheck="false">
   <label for="ciproject">Project</label><select id="ciproject" name="project">${ctx.projects.map((p) => html`<option value="${p.id}">${p.name}</option>`)}</select>
   <label for="ciscope">Access</label><select id="ciscope" name="scope"><option value="write">Read and upload</option><option value="read">Read only</option></select><button>Trust this repository</button>`, 'stack narrow') : ''}`)}`,
@@ -159,7 +159,7 @@ ${card('second-h', 'Second approval', ctx.requireSecond ? 'A second person must 
 ${admin ? f('second-approval', html`<input type="hidden" name="on" value="${ctx.requireSecond ? '0' : '1'}"><button class="${ctx.requireSecond ? 'btn ghost' : ''}">${ctx.requireSecond ? 'Turn off second approval' : 'Require a second approval'}</button>`, 'inline') : ''}`)}
 ${card('materiality-h', 'Materiality', 'Open issues smaller than a project\'s threshold fold into one line on the overview, the issue list, the customer pages and the close page, so the material ones stand out. They stay in every export and alert rule, and nothing is settled for you unless you turn on the rule.', html`
 <div class="scroll"><table><thead><tr><th>Project</th><th>Fold issues under</th><th>Accept small issues by rule</th></tr></thead>
-<tbody>${ctx.monitoring.map((p) => html`<tr><td>${p.name}</td><td>${admin ? f(`projects/${p.id}/materiality`, html`<input name="amount" inputmode="decimal" size="9" value="${exactMinor(p.materiality_minor) ? formatMinor(p.materiality_minor, p.minor_unit_digits ?? 2) : ''}" placeholder="nothing folded" aria-label="Amount for ${p.name}"> ${(p.currency ?? '').toUpperCase()} ${save}`, 'inline') : exactMinor(p.materiality_minor) ? money(p.materiality_minor, p.minor_unit_digits ?? 2, p.currency) : 'nothing folded'}</td>
+<tbody>${ctx.monitoring.map((p) => html`<tr><td>${p.name}</td><td>${admin ? f(`projects/${p.id}/materiality`, html`<input name="amount" inputmode="decimal" size="9" value="${exactMinor(p.materiality_minor) ? formatMinor(p.materiality_minor, p.minor_unit_digits) : ''}" placeholder="nothing folded" aria-label="Amount for ${p.name}"> ${(p.currency ?? '').toUpperCase()} ${save}`, 'inline') : exactMinor(p.materiality_minor) ? money(p.materiality_minor, p.minor_unit_digits, p.currency) : 'nothing folded'}${p.totals_currency ? html`<br><small class="muted">Only issues in ${(p.currency ?? '').toUpperCase()}. To set one in ${p.totals_currency.toUpperCase()}, save it empty first.</small>` : ''}</td>
   <td>${admin ? f(`projects/${p.id}/auto-accept`, html`<input type="hidden" name="on" value="${p.auto_accept_small ? '0' : '1'}"><span class="chip ${p.auto_accept_small ? 'ok' : 'neutral'}">${p.auto_accept_small ? 'On' : 'Off'}</span> <button class="btn ghost"${!p.auto_accept_small && !exactMinor(p.materiality_minor) ? raw` disabled title="Set a threshold first"` : ''}>${p.auto_accept_small ? 'Turn off' : 'Turn on'}</button>`, 'inline') : p.auto_accept_small ? 'On' : 'Off'}</td></tr>`)}</tbody></table></div>
 <details class="how"><summary>How accepting by rule works</summary>
 <ul>
@@ -173,7 +173,7 @@ ${card('materiality-h', 'Materiality', 'Open issues smaller than a project\'s th
 
     scan: () => (ctx.hostedScan ? card('scan-h', 'Hosted Stripe scan', html`The hub reads Stripe for you and finds usage the meters counted but invoices did not bill. It sends GET requests only. It cannot see usage your app never sent: for that, run <code>kirbege assure</code> with your usage export.`, html`
 <details class="how"><summary>Connecting, and what Kirbege may read</summary>
-${ctx.stripeConnect ? html`<p><b>Connect Stripe</b> installs the Kirbege app in your Stripe account. Stripe shows you what it may read (billing meters and their usage totals, invoices, prices: read only) and you approve it there. Stripe refuses any write from it, and you can revoke it any time under Settings, Installed apps, in Stripe. The hub keeps only an encrypted refresh token. Connect only an account your organization is authorized to give Kirbege read access to; issues found in a live account are diagnostic and need checking before anyone is billed or credited.</p>` : ''}
+${ctx.stripeConnect ? html`<p><b>Connect Stripe</b> installs the Kirbege app in your Stripe account. Stripe shows you what it may read (billing meters and their usage totals, invoices, prices, subscriptions: read only) and you approve it there. Stripe refuses any write from it, and you can revoke it any time under Settings, Installed apps, in Stripe. The hub keeps only an encrypted refresh token. Connect only an account your organization is authorized to give Kirbege read access to; issues found in a live account are diagnostic and need checking before anyone is billed or credited.</p>` : ''}
 <p>To try it on test data, you can instead paste a restricted <b>test</b> key (rk_test_...) with Read access to Billing Meters, Invoices and Prices. It is stored encrypted and shown only as a hint. Live keys are not accepted: live accounts connect through Stripe${ctx.stripeConnect ? '' : ', which this hub has not set up'}.</p>
 </details>
 <div class="scroll"><table><thead><tr><th>Project</th><th>Stripe</th><th>Scan every</th><th>Last scan</th><th></th></tr></thead>
@@ -185,7 +185,7 @@ ${admin ? f(`projects/${p.id}/stripe-disconnect`, html`<button class="link dange
 ${!p.stripe_connected ? (admin ? f(`projects/${p.id}/stripe-key`, html`<input name="key" type="password" autocomplete="off" placeholder="${p.stripe_key_hint ?? 'rk_test_...'}" aria-label="Restricted Stripe test key"> <button class="btn ghost">${p.stripe_key_hint ? 'Replace test key' : 'Save test key'}</button>`, 'inline') : p.stripe_key_hint ?? '—') : ''}
 ${admin && p.stripe_key_hint ? f(`projects/${p.id}/stripe-key`, html`<input type="hidden" name="key" value=""><button class="link danger">Remove test key</button>`, 'inline') : ''}</td>
 <td>${admin && ready ? f(`projects/${p.id}/scan-schedule`, html`<input name="hours" type="number" min="1" max="168" value="${p.scan_every_hours ?? ''}" placeholder="off" aria-label="Hours, ${p.name}"> hours ${save}`, 'inline') : p.scan_every_hours ? `${p.scan_every_hours} hours` : 'off'}</td>
-<td>${when(p.last_scan_at)}${p.last_scan_error ? html`<br><span class="under">${p.last_scan_error}</span>` : ''}</td>
+<td>${when(p.last_scan_at)}${p.last_scan_error ? html`<br><span class="under">${p.last_scan_error}</span>` : p.last_scan_note ? html`<br><span class="muted">${p.last_scan_note}</span>` : ''}</td>
 <td>${admin && ready ? f(`projects/${p.id}/scan`, html`<button>Scan now</button>`, 'inline') : ''}</td></tr>`; })}</tbody></table></div>`)
       : html`<p class="empty-note">The hosted Stripe scan is not turned on for this hub. Reconciliations arrive from <code>kirbege assure --upload</code>.</p>`),
 
@@ -214,8 +214,8 @@ export function auditPage(orgId: string, rows: AuditRow[], chain: ChainReport): 
   const short = (h: string | null) => (h ? `${h.slice(0, 12)}…` : '—');
   return html`<h1>Audit log</h1>
 ${chain.broken ? html`<div class="flash banner warn" role="alert"><span><strong>The hash chain breaks at entry ${chain.broken.id}</strong> (${when(chain.broken.at)}): ${chain.broken.reason}. Entries before it check out; this one and later ones cannot be relied on. Contact support with this page.</span></div>`
-    : chain.entries === chain.unchained ? html`<div class="flash banner" role="status"><span>The hash chain starts with the next entry. The ${chain.unchained} existing entr${chain.unchained === 1 ? 'y was' : 'ies were'} written before it and ${chain.unchained === 1 ? 'has' : 'have'} no hash.</span></div>`
-    : html`<div class="flash banner ok" role="status"><span><strong>All ${chain.entries - chain.unchained} chained entries check out:</strong> each one's hash matches its contents and the entry before it.${chain.unchained ? ` ${chain.unchained} earlier entr${chain.unchained === 1 ? 'y was' : 'ies were'} written before the chain started and ${chain.unchained === 1 ? 'has' : 'have'} no hash.` : ''}</span></div>`}
+    : chain.entries === 0 ? html`<div class="flash banner" role="status"><span>No entries yet. The hash chain starts with the first one.</span></div>`
+    : html`<div class="flash banner ok" role="status"><span><strong>All ${chain.entries} chained entries check out:</strong> each one's hash matches its contents and the entry before it.</span></div>`}
 ${chain.headHash ? html`<dl class="facts"><dt>Latest hash</dt><dd class="mono">${chain.headHash}</dd><dt>As of</dt><dd>${when(chain.headAt)}</dd></dl>
 <p class="muted">Write the latest hash down outside Kirbege, for example in your close file. A change to any entry breaks the chain from that entry on; rewriting every later entry to hide it would also change this hash.</p>` : ''}
 <p class="muted">${chain.fullCheckAt ? html`The whole chain was last checked from its first entry ${when(chain.fullCheckAt)}; entries written since were checked now. ` : ''}A check from the first entry runs daily. <a href="/o/${orgId}/audit?full=1">Check from the first entry now</a></p>
@@ -223,7 +223,7 @@ ${chain.headHash ? html`<dl class="facts"><dt>Latest hash</dt><dd class="mono">$
 <p class="muted">Entries are only ever added: the hub's database role cannot change or delete them. ${rows.length >= 1000 ? 'The latest 1,000 are shown; the download has all of them.' : ''}</p>
 <div class="scroll"><table><thead><tr><th class="num">#</th><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th><th>Hash</th></tr></thead>
 <tbody>${rows.map((a) => html`<tr><td class="num">${a.id}</td><td>${when(a.at)}</td><td>${a.actor_email ? email(a.actor_email) : a.actor_type}</td><td>${a.action}</td><td class="mono">${a.target ?? ''}</td>
-<td class="mono">${Object.keys(a.detail ?? {}).length ? JSON.stringify(a.detail) : ''}</td><td class="mono muted" title="${a.hash ?? 'before the chain started'}">${short(a.hash)}</td></tr>`)}</tbody></table></div>`;
+<td class="mono">${Object.keys(a.detail ?? {}).length ? JSON.stringify(a.detail) : ''}</td><td class="mono muted" title="${a.hash ?? 'no hash'}">${short(a.hash)}</td></tr>`)}</tbody></table></div>`;
 }
 
 /** The audit log as CSV, oldest first, with each entry's hashes so the chain can be checked outside the hub. */
@@ -290,7 +290,7 @@ ${p.link}assure:
   period: last-month
 ${`  usage: ${id}`.padEnd(45)}# what ${p.label} counted (read-only)
   invoices: ${id}
-${p.customers}  allowLiveRead: true                        # consent to read live data, read-only\n  failOn: confirmed
+${p.customers}  allowLiveRead: true                        # consent to read live data, read-only\n  failOn: ${readerTried(id) === true ? 'confirmed' : `potential                           # nothing read from ${p.label} is confirmed yet`}
   upload: true
   hubUrl: ${ctx.baseUrl}`;
   const localEnv = p.env.map(([name, , example]) => `${name}=${example}`).join(' ');

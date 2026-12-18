@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PROVIDER_MATRIX } from '@kirbege/core';
+import { PROVIDER_MATRIX, RUN_FOR_REAL } from '@kirbege/core';
 import { MARKER, renderProviderMatrix } from '../src/provider-matrix';
 
 describe('/providers/ page', () => {
@@ -19,6 +19,9 @@ describe('/providers/ page', () => {
     // Each fact appears once in the grid and once in its provider's table, plus one chip per basis in the legend.
     expect(html.match(/class="basis basis-/g)).toHaveLength(facts * 2 + 5);
     expect(html).toContain('<a href="https://docs.stripe.com/billing/subscriptions/usage-based/configure-grace-period">');
+    // A provider whose reader has not run against a real account is marked experimental, in the grid and in its own block.
+    expect(html.match(/<small>experimental<\/small>/g)).toHaveLength(PROVIDER_MATRIX.length - RUN_FOR_REAL.length);
+    expect(html.match(/Experimental: its reader/g)).toHaveLength(PROVIDER_MATRIX.length - RUN_FOR_REAL.length);
   });
 });
 

@@ -7,7 +7,8 @@ import type { AssuranceReport } from '../../core/src/index.js';
 import { main } from '../src/cli.js';
 import { nextSteps } from '../src/assure.js';
 
-const CONFIG = join(__dirname, '../../../examples/revenue-assurance/kirbege.yml');
+const EX = join(__dirname, '../../../examples/revenue-assurance');
+const CONFIG = join(EX, 'kirbege.yml');
 const NOW = () => new Date('2026-02-03T09:00:00Z');
 const dir = mkdtempSync(join(tmpdir(), 'kirbege-review-'));
 
@@ -80,7 +81,15 @@ describe('kirbege explain', () => {
     expect(one.code).toBe(0);
     expect(one.out).toContain('Late usage for cus_cove');
     expect(one.out).toContain('Confirmed: your own data proves this difference.');
-    expect(one.out).toContain('Should have been 2000 API requests, was 0 API requests.');
+    // With no invoices read, the same finding says what is not known.
+    const open = join(dir, 'no-invoices.json');
+    const bare = join(dir, 'no-invoices.yml');
+    writeFileSync(bare, readFileSync(CONFIG, 'utf8').replace(/^ {2}invoices: .*\n/m, '').replace('ledger: ', `ledger: ${EX}/`).replace('recording: ', `recording: ${EX}/`).replace('file: provider', `file: ${EX}/provider`));
+    await cli(['assure', '-c', bare, '-o', open]);
+    const unsure = (await cli(['explain', '1cab9c', '-r', open])).out;
+    expect(unsure).toContain('Potential: the records disagree, but not everything a confirmed loss needs is known');
+    expect(unsure).toContain('Not known (credit): potential, not confirmed: whether prepaid credit paid for it is not known (no invoices were read)');
+    expect(one.out).toContain('Should have been 1000 API requests, was 0 API requests.');
     expect(one.out).toContain('Calculation:');
     expect(one.out).toContain('Kirbege only reads billing data.');
   });

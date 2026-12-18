@@ -77,4 +77,16 @@ describe('hub token', () => {
     expect(JSON.parse(calls[0]!.body!)).toEqual({ id_token: JWT, project: PROJECT });
     expect(redactSecrets(`token ${JWT} here`)).toBe('token [REDACTED] here');
   });
+
+  it('redacts the hub\'s own secrets by today\'s prefixes before an error message leaves the machine', () => {
+    const body = 'x'.repeat(43);
+    // Built here, so no token-shaped text sits in the file: API token, sign-in link, session, device id, Stripe state.
+    for (const prefix of ['kbk', 'kbl', 'kbs', 'kbd', 'kbst']) {
+      const secret = `${prefix}_${body}`;
+      expect(redactSecrets(`the hub refused ${secret}: expired`), prefix).toBe('the hub refused [REDACTED]: expired');
+    }
+    expect(redactSecrets(`Authorization: Bearer ${TOKEN}`)).toBe('Authorization: Bearer [REDACTED]');
+    // Words that only begin like a token are left alone.
+    expect(redactSecrets('kbk_short and kbd-not-one')).toBe('kbk_short and kbd-not-one');
+  });
 });

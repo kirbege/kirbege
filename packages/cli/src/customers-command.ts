@@ -7,11 +7,12 @@
 import { writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { Command } from 'commander';
-import { ConfigError, formatCustomerSuggestion, formatPairing, loadTestFile, pairCustomers, pairingCsv, parseLedger, PROVIDER_NAMES, resolvePeriod, suggestCustomerMapping, type ProviderCustomer } from '@kirbege/core';
+import { ConfigError, formatCustomerCsv, formatCustomerSuggestion, formatPairing, loadTestFile, pairCustomers, pairingCsv, parseLedger, PROVIDER_NAMES, resolvePeriod, suggestCustomerMapping, type ProviderCustomer } from '@kirbege/core';
 import { listMetronomeCustomersForMapping } from '@kirbege/metronome';
 import { listStripeCustomersForMapping } from '@kirbege/stripe';
 import { makeMetronomeClient, makeStripeClient } from './assure.js';
 import { EXIT, readText, type Io, nowOf } from './io.js';
+import { monthlyFiles } from './monthly-files.js';
 
 interface Opts { config: string; from?: string; to?: string; by?: string; includeUnpaired?: boolean; period?: string; output?: string; allowLiveRead?: boolean }
 
@@ -68,11 +69,10 @@ export function registerCustomersCommand(program: Command, io: Io, defaultConfig
       }
       const a = file.assure ?? {};
       const spec = opts.period ?? a.period ?? 'last-month';
-      const month = resolvePeriod(spec, nowOf(io)).start.slice(0, 7);
       const rel = (p: string) => (isAbsolute(p) ? p : join(dirname(opts.config), p));
-      const path = ledgerArg ?? (a.ledger ? rel(a.ledger).replace('{month}', month) : undefined);
-      if (!path) throw new ConfigError('Which ledger? Pass the file, or set assure.ledger in the config');
-      const ids = [...new Set(parseLedger(readText(path), basename(path), file.ledgerColumns ? { columns: file.ledgerColumns } : {}).map((r) => r.customer))];
+      const paths = ledgerArg ? [ledgerArg] : a.ledger ? monthlyFiles(rel(a.ledger), resolvePeriod(spec, nowOf(io)), nowOf(io), { option: 'the ledger argument' }) : [];
+      if (paths.length === 0) throw new ConfigError('Which ledger? Pass the file, or set assure.ledger in the config');
+      const ids = [...new Set(paths.flatMap((path) => parseLedger(readText(path), basename(path), file.ledgerColumns ? { columns: file.ledgerColumns } : {}).map((r) => r.customer)))];
       let list: ProviderCustomer[];
       if (provider === 'stripe') list = await listStripeCustomersForMapping(makeStripeClient(io, Boolean(opts.allowLiveRead)));
       else list = await listMetronomeCustomersForMapping(makeMetronomeClient(io, Boolean(opts.allowLiveRead)));
@@ -89,7 +89,7 @@ export function registerCustomersCommand(program: Command, io: Io, defaultConfig
       } else if (best) {
         io.stdout(`\n${opts.output ? `Map written to ${opts.output}.` : 'Write the map with -o customers.csv,'} then set assure.customers: { file: ${opts.output ?? 'customers.csv'} }.\n`);
       }
-      if (opts.output && s.map.length) writeFileSync(opts.output, `customer,${provider}_customer_id\n${s.map.map(([a2, b]) => `${a2},${b}`).join('\n')}\n`);
+      if (opts.output && s.map.length) writeFileSync(opts.output, formatCustomerCsv(['customer', `${provider}_customer_id`], s.map));
       setCode(s.best && s.unmatched.length === 0 ? EXIT.ok : EXIT.failed);
     });
 }

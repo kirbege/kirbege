@@ -19,8 +19,9 @@
         Kirbege
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#testing">Testing</a>
         <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
         <a href="/docs/" aria-current="true">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +29,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/Kirbege/kirbege">GitHub</a>
-        <a class="btn btn-small" href="/try/">Run the sample</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -53,18 +54,26 @@
 <pre class="code"><span class="f">Stripe closes this period's invoice at 2026-02-01 01:00 UTC, in 40m (grace 1h; the period has ended).</span>
   Fix before then, the normal way (1): 100.00 USD not billed, confirmed:
     2026-02-01 01:00 UTC · cus_acme · send the usage (100.00 USD)
-Delivery to Stripe: 7 events · median 4s · 95% within 41 days · slowest 41 days (evt_7, cus_cove)</pre>
+Delivery to Stripe: 8 events · median 4s · slowest 41 days (evt_7, cus_cove)</pre>
       <p><code>--period closing</code> picks the month whose invoice closes next: last month until its invoice closes, then this month. Run it on a schedule, every 15 minutes or so around midnight UTC at the end of the month (see <a href="/guides/run-it-every-day/#close">Run it every day</a>). The hub emails each fixable finding once, with its deadline.</p>
       <p>Stripe finalizes some invoices without the grace period: a subscription's first invoice when it charges automatically, and invoices cut mid-period (a cancellation, a plan change, a billing threshold). When invoices are read, a customer whose invoice is already finalized is treated as closed.</p>
 
       <h2 id="drafts">Draft invoices</h2>
       <p><code>kirbege scan --drafts</code> lists Stripe’s draft invoices, soonest to finalize first, each with the time Stripe has scheduled to finalize it (<code>automatically_finalizes_at</code>) and how long is left. A draft with automatic advancement off has no deadline: someone finalizes it by hand.</p>
-      <p>The command sends GET requests only. Use <code>--test-clock</code> for test-clock customers. The finalization times come straight from Stripe; the command has not yet been run against a draft waiting to finalize.</p>
+      <p>The command sends GET requests only. Use <code>--test-clock</code> for test-clock customers. The finalization times come straight from Stripe. In Stripe test mode, drafts finalized at exactly the time the command listed, and usage sent before then was billed on them.</p>
+
+      <h2 id="counted-in-error">Usage counted in error, before the invoice closes</h2>
+      <p>Usage that should not be billed is cheapest to remove while the invoice is open. The finding names the way that applies:</p>
+      <ul>
+        <li><strong>Cancel the event</strong> by its identifier (Stripe, within 24 hours of receiving it).</li>
+        <li><strong>After that, send the same quantity with the sign reversed</strong>, under a new identifier and dated in the period. This works only on a meter that adds events up, at a provider whose meter accepts a negative quantity. Stripe bills a period whose total is below zero as zero.</li>
+      </ul>
+      <p>Once the invoice is final, it takes a credit. <a href="/guides/find-over-billing/">Find over-billing</a> goes through each case.</p>
 
       <h2 id="corrections">Corrections pack</h2>
-      <p><code>--corrections &lt;dir&gt;</code> writes what the confirmed findings need, as files to review. <strong>Nothing is sent</strong>: sending usage, cancelling events and billing customers stay your decision.</p>
+      <p><code>--corrections &lt;dir&gt;</code> writes what the confirmed findings need, as files to review. It also writes the resends and cancellations of potential findings where the count is certainly wrong and only what that is worth on the bill is not known (a free trial, say). Their amounts are never added to what is confirmed. <strong>Nothing is sent</strong>: sending usage, cancelling events and billing customers stay your decision.</p>
       <dl class="defs">
-        <div><dt><code>resend.jsonl</code></dt><dd>One ingest request per line, in the provider's format, for usage to send again. Each event keeps its ledger ID as its identifier, so sending the file twice bills once.</dd></div>
+        <div><dt><code>resend.jsonl</code></dt><dd>One ingest request per line, in the provider's format, for usage to send again. Each event keeps its ledger ID as its identifier, or <code>&lt;id&gt;:corrected</code> if it was counted for the wrong customer, so sending the file twice bills once.</dd></div>
         <div><dt><code>cancel.jsonl</code></dt><dd>Duplicates to cancel by identifier (Stripe, within its 24 hours). Providers without cancellation by identifier are listed to do by hand.</dd></div>
         <div><dt><code>charges.csv</code></dt><dd>Invoice items and credits to make by hand, with exact amounts.</dd></div>
         <div><dt><code>CORRECTIONS.md</code></dt><dd>What to do and by when, and the potential findings to confirm before acting: acting on a wrong prediction can bill twice.</dd></div>
@@ -89,8 +98,9 @@ Delivery to Stripe: 7 events · median 4s · 95% within 41 days · slowest 41 da
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing tests</a>
           <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
           <a href="/try/">Interactive demo</a>
           <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>

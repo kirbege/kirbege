@@ -20,6 +20,8 @@ import { columnRefs, compileLedgerColumns, isPlainColumn, type ColumnExpr, type 
 
 /** Columns a totals export adds: the rows a line stands for, and the exact repeats among them. */
 export const TOTALS_ROWS_COLUMN = 'kirbege_rows';
+/** The earliest time among the rows a line stands for (the time column holds the latest). */
+export const TOTALS_FIRST_TIME_COLUMN = 'kirbege_first_time';
 export const TOTALS_REPEAT_ROWS_COLUMN = 'kirbege_repeat_rows';
 export const TOTALS_REPEAT_QUANTITY_COLUMN = 'kirbege_repeat_quantity';
 
@@ -32,7 +34,12 @@ export interface LedgerSqlOptions {
   table: string;
   columns: LedgerColumns;
   period: { start: string; end: string };
-  /** Your own extra condition, appended as is, e.g. "not internal". */
+  /**
+   * Your own extra condition, e.g. "not internal": SQL you wrote, put inside the query's WHERE in parentheses.
+   * It is trusted text, the one place where this module takes SQL and not a value: never build it from anything a
+   * third party supplies. It must be one self-contained condition (checkCondition): it cannot end the query, close
+   * the parentheses around it, or hide the rest of the query in a comment.
+   */
   where?: string;
   /** Other columns to export as they are: a pricing dimension, a customer name. */
   extra?: string[];
@@ -55,14 +62,26 @@ export interface LedgerSql {
 // Snowflake to upper); Kirbege matches the exported header ignoring case. Only names that need quoting get it.
 const SIMPLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED = new Set(['user', 'order', 'group', 'select', 'from', 'where', 'table', 'end', 'default', 'limit', 'to', 'column', 'case', 'when', 'all', 'and', 'or', 'not', 'null', 'check', 'primary', 'references', 'union', 'with', 'window', 'current_user', 'current_date', 'current_time', 'current_timestamp']);
+// One exception: on Postgres, a name written with a capital letter can only be a column created under that exact
+// name (an ORM's "startTime" or "userId": Prisma, Sequelize and TypeORM name columns this way). Unquoted, Postgres
+// would look for "starttime" and not find it, so such a name is quoted. Redshift, which takes the same dialect,
+// ignores case in quoted names unless told otherwise, so the query reads the same there.
+const exactCase = (d: SqlDialect, name: string) => d === 'postgres' && /[A-Z]/.test(name);
 function ident(d: SqlDialect, name: string): string {
-  if (SIMPLE.test(name) && !RESERVED.has(name.toLowerCase())) return name;
+  if (SIMPLE.test(name) && !RESERVED.has(name.toLowerCase()) && !exactCase(d, name)) return name;
   if (d === 'bigquery' || d === 'mysql') return `\`${name.replace(/`/g, '``')}\``;
   return `"${name.replace(/"/g, '""')}"`;
 }
 export const tableRef = (d: SqlDialect, t: string) => {
-  if (!/^[A-Za-z0-9_.$-]+$/.test(t)) throw new ConfigError(`--table "${t}" has characters a table name cannot have: give the name as your database knows it (schema.table)`);
+  // A hyphen only on BigQuery, where project names have them and the whole name is written inside backticks:
+  // elsewhere the name is written bare, and "--" there would start a comment.
+  if (!(d === 'bigquery' ? /^[A-Za-z0-9_.$-]+$/ : /^[A-Za-z0-9_.$]+$/).test(t)) throw new ConfigError(`--table "${t}" has characters a table name cannot have: give the name as your database knows it (schema.table)`);
   return d === 'bigquery' ? `\`${t}\`` : t;
+};
+/** The usage table as the person named it. On Postgres, each part written with a capital letter is quoted, as a column is. */
+const usageTable = (d: SqlDialect, t: string) => {
+  const ref = tableRef(d, t);
+  return d === 'postgres' ? ref.split('.').map((part) => (exactCase(d, part) ? `"${part}"` : part)).join('.') : ref;
 };
 /**
  * A value as a string literal, read as the same text by every database of the dialect. A quote is doubled everywhere.
@@ -78,6 +97,58 @@ export function sqlString(d: SqlDialect, v: string): string {
   if (!v.includes('\\')) return quoted(v);
   if (d === 'postgres') return `(${v.split('\\').map(quoted).join(' || chr(92) || ')})`;
   return quoted(v.replace(/\\/g, '\\\\'));
+}
+
+/**
+ * Checks that an extra condition (--where) is one self-contained expression, and returns it trimmed. It is SQL the
+ * person running the command wrote, and it stays theirs: it may name any column, call functions and hold a
+ * subquery. What it may not do is change the query around it. Refused: a semicolon (a second statement), a comment
+ * (the rest of the query would be commented away), a closing parenthesis with no opening one before it (it would end
+ * the condition and carry on outside it, with a UNION for instance), and a quote or parenthesis left open.
+ *
+ * To know what is inside quotes, this reads them as the database will, and refuses whatever the databases of a
+ * dialect do not all read alike, so that text it takes for quoted is never SQL to the database:
+ *   - quotes: ' and " everywhere; the backtick on MySQL and BigQuery only (elsewhere it is no quote, and is refused);
+ *   - a backslash inside quotes: on BigQuery it always escapes the next character. Everywhere else whether it does
+ *     depends on the kind of literal or on a server setting, so it is refused: write chr(92) or char(92) outside;
+ *   - text quoted another way is refused: dollar quoting (Postgres, Snowflake) and triple quotes (BigQuery);
+ *   - comments: --, and / followed by *, everywhere; # on MySQL and BigQuery; // on Snowflake.
+ */
+export function checkCondition(d: SqlDialect, raw: string): string {
+  const w = raw.trim();
+  const refuse = (why: string) => new ConfigError(`--where (${JSON.stringify(w.length > 80 ? `${w.slice(0, 80)}...` : w)}) ${why}. Give one condition, as you would write it after AND, such as: not internal`);
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(w)) throw refuse('holds a control character');
+  const backtickQuotes = d === 'mysql' || d === 'bigquery';
+  const triple = (ch: string) => refuse(`uses triple quotes (${ch}${ch}${ch}): write the text in single quotes`);
+  let depth = 0;
+  for (let i = 0; i < w.length; i++) {
+    const ch = w[i]!;
+    const next = w[i + 1];
+    if (ch === "'" || ch === '"' || (ch === '`' && backtickQuotes)) {
+      if (d === 'bigquery' && next === ch && w[i + 2] === ch) throw triple(ch);
+      // To the closing quote; a doubled quote is the quote itself (on BigQuery, one text ending and the next starting).
+      let j = i + 1;
+      for (;; j++) {
+        if (j >= w.length) throw refuse(`has a ${ch} that is never closed`);
+        if (w[j] === '\\') {
+          if (d !== 'bigquery') throw refuse(`has a backslash inside quotes, which ${d === 'postgres' ? 'Postgres and Redshift read' : `${d === 'mysql' ? 'MySQL' : 'Snowflake'} reads`} differently from one kind of quote or server setting to the next: write it as ${d === 'mysql' ? 'char(92)' : 'chr(92)'}, outside the quotes`);
+          j++;
+        } else if (w[j] === ch) {
+          if (w[j + 1] !== ch) break;
+          if (d === 'bigquery' && w[j + 2] === ch) throw triple(ch);
+          j++;
+        }
+      }
+      i = j;
+    } else if (ch === '`') throw refuse('holds a backtick, which is not a quote in this dialect');
+    else if (ch === ';') throw refuse('holds a semicolon: one condition, not a second statement');
+    else if ((ch === '-' && next === '-') || (ch === '/' && next === '*') || (ch === '#' && backtickQuotes) || (ch === '/' && next === '/' && d === 'snowflake')) throw refuse('holds a comment, which would hide the rest of the query');
+    else if (ch === '$' && ((d === 'postgres' && /^\$[A-Za-z_0-9]*\$/.test(w.slice(i))) || (d === 'snowflake' && next === '$'))) throw refuse('uses dollar quoting: write the text in single quotes');
+    else if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) throw refuse('closes a parenthesis it did not open');
+  }
+  if (depth !== 0) throw refuse('leaves a parenthesis open');
+  return w;
 }
 
 function isoUtc(d: SqlDialect, col: string): string {
@@ -100,6 +171,15 @@ function timeLiteral(d: SqlDialect, iso: string): string {
 const jsonText = (d: SqlDialect, col: string) => (d === 'bigquery' ? `to_json_string(${col})` : d === 'snowflake' ? `to_json(${col})` : col);
 const TEXT_TYPE: Record<SqlDialect, string> = { postgres: 'text', bigquery: 'string', snowflake: 'varchar', mysql: 'char' };
 const asText = (d: SqlDialect, expr: string) => `cast(${expr} as ${TEXT_TYPE[d]})`;
+
+/**
+ * A column that totals are grouped by, told apart exactly. MySQL compares text without regard to case, accents or (in
+ * most collations) trailing spaces unless the column says otherwise, so `Acme` and `acme` would come out as one customer
+ * with both usages; its bytes are compared instead, and written back as text by `exactOut`. On Postgres a citext column
+ * does the same, and is plain text once cast.
+ */
+const exactKey = (d: SqlDialect, col: string) => (d === 'mysql' ? `cast(convert(${col} using utf8mb4) as binary)` : d === 'postgres' ? asText(d, col) : col);
+const exactOut = (d: SqlDialect, col: string) => (d === 'mysql' ? `convert(${col} using utf8mb4)` : col);
 
 /** True for a decimal literal whose reciprocal terminates (only factors 2 and 5), so dividing a sum by it is exact. */
 function dividesExactly(literal: string): boolean {
@@ -176,8 +256,8 @@ export function ledgerSql(o: LedgerSqlOptions): LedgerSql {
   const where = [
     `${tref} >= ${bound(o.period.start)}`, `${tref} < ${bound(o.period.end)}`,
     // Compared as text, so a numeric customer column takes the same list in every dialect.
-    ...(o.customers ? [`${asText(d, q((c.exprs.customer as { name: string }).name))} in (${o.customers.map((v) => sqlString(d, v)).join(', ')})`] : []),
-    ...(o.where ? [`(${o.where})`] : []),
+    ...(o.customers ? [`${d === 'mysql' ? `convert(${q((c.exprs.customer as { name: string }).name)} using utf8mb4) collate utf8mb4_bin` : asText(d, q((c.exprs.customer as { name: string }).name))} in (${o.customers.map((v) => sqlString(d, v)).join(', ')})`] : []),
+    ...(o.where?.trim() ? [`(${checkCondition(d, o.where)})`] : []),
   ];
   if (o.totals) return totalsSql(o, { c, timeCol, epoch, where, jsonCols });
   const lines = [
@@ -185,7 +265,7 @@ export function ledgerSql(o: LedgerSqlOptions): LedgerSql {
     ...(d === 'mysql' && !epoch ? ['set time_zone = \'+00:00\';'] : []),
     ...(d === 'postgres' ? ['copy (', 'select'] : ['select']),
     select.map((s) => `  ${s}`).join(',\n'),
-    `from ${tableRef(d, o.table)} as u`,
+    `from ${usageTable(d, o.table)} as u`,
     `where ${where.join('\n  and ')}`,
     ...(d === 'postgres' ? [') to stdout with csv header'] : []),
   ];
@@ -197,13 +277,13 @@ export function ledgerSql(o: LedgerSqlOptions): LedgerSql {
   }
   if (jsonCols.size) notes.push(`${[...jsonCols].join(', ')} ${jsonCols.size === 1 ? 'is' : 'are'} exported whole, as JSON; Kirbege reads the fields from it.`);
   if (o.columns.quantity && /\+|-|\*|\//.test(o.columns.quantity)) notes.push(`The quantity (${o.columns.quantity}) is computed by Kirbege from the exported columns, exactly; an empty cell leaves the row without a quantity, so coalesce nullable columns in your table or view.`);
-  const select_ = ['select', select.map((s) => `  ${s}`).join(',\n'), `from ${tableRef(d, o.table)} as u`, `where ${where.join('\n  and ')}`].join('\n');
+  const select_ = ['select', select.map((s) => `  ${s}`).join(',\n'), `from ${usageTable(d, o.table)} as u`, `where ${where.join('\n  and ')}`].join('\n');
   return { sql: `${lines.join('\n')};\n`, select: select_, run: RUN[d], notes };
 }
 
 /**
- * The totals query. Three levels, the same in every dialect: the rows of the period under fixed names; then, when
- * the ledger has IDs, one line per exact row with how often it occurs; then one line per customer.
+ * The totals query. Three levels, the same in every dialect: the rows of the period under fixed names; then one line per
+ * exact row (customer, quantity, time, and the ID where there is one) with how often it occurs; then one line per customer.
  */
 function totalsSql(o: LedgerSqlOptions, m: { c: NonNullable<ReturnType<typeof compileLedgerColumns>>; timeCol: string; epoch: 'ms' | 'seconds' | null; where: string[]; jsonCols: Set<string> }): LedgerSql {
   const d = o.dialect;
@@ -230,36 +310,33 @@ function totalsSql(o: LedgerSqlOptions, m: { c: NonNullable<ReturnType<typeof co
 
   const u = (n: string) => `u.${ident(d, n)}`;
   const inner = [
-    `${u(customerCol)} as c_customer`, `${u(quantityCol)} as c_quantity`,
+    `${exactKey(d, u(customerCol))} as c_customer`, `${u(quantityCol)} as c_quantity`,
     `${epoch ? u(timeCol) : isoUtc(d, u(timeCol))} as c_time`,
-    ...(idCol ? [`${u(idCol)} as c_id`] : []),
+    ...(idCol ? [`${exactKey(d, u(idCol))} as c_id`] : []),
     ...(billableCol ? [`${u(billableCol)} as c_billable`] : []),
-    ...extras.map((n, i) => `${u(n)} as x${i}`),
+    // (Not cast on Postgres: a boolean would be written otherwise than in an export of the rows.)
+    ...extras.map((n, i) => `${d === 'mysql' ? exactKey(d, u(n)) : u(n)} as x${i}`),
     // As text, so that any one of them can be taken with max() whatever the column's type.
     ...names.map((n, i) => `${asText(d, m.jsonCols.has(n) ? jsonText(d, u(n)) : u(n))} as n${i}`),
   ];
-  const rowsOf = (cols: string[]) => ['select', cols.map((x) => `      ${x}`).join(',\n'), `    from ${tableRef(d, o.table)} as u`, `    where ${m.where.join('\n      and ')}`].join('\n');
+  const rowsOf = (cols: string[]) => ['select', cols.map((x) => `      ${x}`).join(',\n'), `    from ${usageTable(d, o.table)} as u`, `    where ${m.where.join('\n      and ')}`].join('\n');
   const keys = ['c_customer', ...(billableCol ? ['c_billable'] : []), ...extras.map((_, i) => `x${i}`)];
-  // With IDs: exact repeats are counted before summing, since a sum has no rows left to compare.
-  const exact = ['c_customer', 'c_quantity', 'c_time', 'c_id', ...keys.slice(1)];
-  const from = idCol
-    ? `(\n  select ${exact.map((k) => `e.${k}`).join(', ')}${names.map((_, i) => `, max(e.n${i}) as n${i}`).join('')}, count(*) as n\n  from (\n    ${rowsOf(inner)}\n  ) as e\n  group by ${exact.map((k) => `e.${k}`).join(', ')}\n) as r`
-    : `(\n    ${rowsOf([...inner, '1 as n'])}\n) as r`;
-  const hasId = `r.c_id is not null and ${asText(d, 'r.c_id')} <> ''`;
+  // Exact repeats are counted before summing, since a sum has no rows left to compare.
+  const exact = ['c_customer', 'c_quantity', 'c_time', ...(idCol ? ['c_id'] : []), ...keys.slice(1)];
+  const from = `(\n  select ${exact.map((k) => `e.${k}`).join(', ')}${names.map((_, i) => `, max(e.n${i}) as n${i}`).join('')}, count(*) as n\n  from (\n    ${rowsOf(inner)}\n  ) as e\n  group by ${exact.map((k) => `e.${k}`).join(', ')}\n) as r`;
   const select = [
-    `r.c_customer as ${ident(d, customerCol)}`,
+    `${exactOut(d, 'r.c_customer')} as ${ident(d, customerCol)}`,
     ...(billableCol ? [`r.c_billable as ${ident(d, billableCol)}`] : []),
-    ...extras.map((n, i) => `r.x${i} as ${ident(d, n)}`),
+    ...extras.map((n, i) => `${exactOut(d, `r.x${i}`)} as ${ident(d, n)}`),
     // Empty when any of the customer's rows has no quantity: Kirbege then refuses the line, as it refuses the row.
     `case when count(r.c_quantity) = count(*) then sum(r.c_quantity * r.n) end as ${ident(d, quantityCol)}`,
     `max(r.c_time) as ${ident(d, timeCol)}`,
     ...(idCol ? [`cast(null as ${TEXT_TYPE[d]}) as ${ident(d, idCol)}`] : []),
     ...names.map((n, i) => `max(r.n${i}) as ${ident(d, n)}`),
     `sum(r.n) as ${TOTALS_ROWS_COLUMN}`,
-    ...(idCol ? [
-      `sum(case when ${hasId} then r.n - 1 else 0 end) as ${TOTALS_REPEAT_ROWS_COLUMN}`,
-      `sum(case when ${hasId} then r.c_quantity * (r.n - 1) else 0 end) as ${TOTALS_REPEAT_QUANTITY_COLUMN}`,
-    ] : []),
+    `min(r.c_time) as ${TOTALS_FIRST_TIME_COLUMN}`,
+    `sum(r.n - 1) as ${TOTALS_REPEAT_ROWS_COLUMN}`,
+    `sum(r.c_quantity * (r.n - 1)) as ${TOTALS_REPEAT_QUANTITY_COLUMN}`,
   ];
   const body = ['select', select.map((s) => `  ${s}`).join(',\n'), `from ${from}`, `group by ${keys.map((k) => `r.${k}`).join(', ')}`].join('\n');
   const lines = [
