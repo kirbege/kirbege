@@ -112,7 +112,7 @@ allows it. `kirbege.headers` names the session in a header, for SDKs that take d
 the CLI with `npx --no-install kirbege`; `kirbege_command` changes that.
 
 **Go.** The `github.com/Kirbege/kirbege/clients/go` package ([clients/go](../clients/go/README.md); standard
-library only; not tagged yet, so use a `replace` to a checkout). `Main` starts a recording server for the run from the
+library only; `go get github.com/Kirbege/kirbege/clients/go@v0.2.0`). `Main` starts a recording server for the run from the
 scenario file, or uses the one the run is under (`npx kirbege record -- go test ./...`):
 
 ```go

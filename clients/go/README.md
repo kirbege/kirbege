@@ -9,11 +9,8 @@ Drives Kirbege's recording server from `go test`:
 
 It uses only the standard library.
 
-It isn't tagged as a Go module release yet. Until it is, point at a checkout:
-
 ```sh
-go mod edit -require=github.com/Kirbege/kirbege/clients/go@v0.0.0 \
-  -replace=github.com/Kirbege/kirbege/clients/go=../Kirbege/clients/go
+go get github.com/Kirbege/kirbege/clients/go@v0.2.0
 ```
 
 ```go
