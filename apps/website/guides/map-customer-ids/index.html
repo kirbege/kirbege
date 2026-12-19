@@ -70,7 +70,7 @@ acct_456,cus_Lm2Xk9,Bolt Analytics</pre>
   customers: { file: customers.csv }</pre>
       <p>Recognised headers: yours is one of <code>customer</code>, <code>account_id</code>, <code>user_id</code>, <code>workspace_id</code>, <code>tenant</code>, <code>app_customer_id</code>; the provider's is one of <code>stripe_customer_id</code>, <code>metronome_customer_id</code>, <code>provider_customer_id</code>, <code>provider_id</code>. A Postgres export:</p>
 <pre class="code">psql "$DATABASE_URL" -c "copy (select id as account_id, stripe_customer_id, name from accounts where stripe_customer_id is not null) to stdout with csv header" &gt; customers.csv</pre>
-      <p>One of your IDs mapped to two provider customers, or the reverse, is an error: findings couldn't say whose usage it is.</p>
+      <p>One of your IDs mapped to two provider customers, or the reverse, is an error: findings couldn't say whose usage it is. A row with your ID and no provider ID is read as a customer with no mapping (below), so an export without the <code>where</code> works too.</p>
 
       <h2 id="unmapped">Customers with no mapping</h2>
       <p>Usage from a customer with no billing customer at all shows up as <b>No billing customer</b>: someone used the product and nobody is billed. That is often the most valuable finding in a first run (a sign-up flow that skipped Stripe, a migrated account). If they are free or internal, mark their rows <code>billable=false</code>.</p>

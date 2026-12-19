@@ -211,7 +211,8 @@ describe('reports: upload, history, statuses and alerts', () => {
     mailer.sent.length = 0;
     const r = await assure(token);
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/^Uploaded: http:\/\/hub\.test\/o\/.+\/runs\/[0-9a-f-]+ \(4 new, 3 new confirmed\)\n$/);
+    // The upload's line, then why the run ended with 1.
+    expect(r.err).toMatch(/^Uploaded: http:\/\/hub\.test\/o\/.+\/runs\/[0-9a-f-]+ \(4 new, 3 new confirmed\)\nExit code 1: \d+ open findings of .+ confidence \(failOn: \w+\)\. .+\n$/);
     expect(r.err).not.toContain(token);
     const alert = mailer.sent.find((m) => m.to === 'finance@acme.test')!;
     expect(alert.subject).toBe('3 new confirmed billing issues in Production billing');

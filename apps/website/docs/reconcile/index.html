@@ -57,19 +57,78 @@
       <p>This example reads files, and its invoice file states <code>creditNotesMinor</code> on each invoice, so its over-billing can be confirmed. Read from a provider, over-billing is at most potential: Kirbege cannot see all that was given back since (credit notes, refunds, a balance credit).</p>
       <p>Each layer has its own source. Counts and invoices are read, read-only, from Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale, or from files exported from any provider. Nothing read from Orb, OpenMeter, Polar, Chargebee or 3scale is confirmed yet: their readers have not run against a real account.</p>
       <dl class="defs">
-        <div><dt>Your usage ledger</dt><dd><code>--ledger</code>, with optional <code>id</code> and <code>billable</code> columns.</dd></div>
+        <div><dt>Your usage ledger</dt><dd><code>--ledger</code>, with optional <code>id</code> and <code>billable</code> columns. A column that marks usage you do not bill under another name is mapped, not renamed: <code>billable: not(is_internal)</code> under <a href="/guides/export-your-usage/"><code>ledgerColumns</code></a>.</dd></div>
         <div><dt>What your app sent</dt><dd><code>--recording</code></dd></div>
-        <div><dt>What the provider counted</dt><dd><code>--usage-from &lt;provider&gt;</code> (Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale), or a file with <code>--provider-usage</code>.</dd></div>
-        <div><dt>What it invoiced</dt><dd><code>--invoices-from &lt;provider&gt;</code>, or a file with <code>--invoices</code>.</dd></div>
+        <div><dt>What the provider counted</dt><dd><code>--usage-from &lt;provider&gt;</code> (Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale), or <a href="#files">a file</a> with <code>--provider-usage</code>.</dd></div>
+        <div><dt>What it invoiced</dt><dd><code>--invoices-from &lt;provider&gt;</code>, or <a href="#files">a file</a> with <code>--invoices</code>.</dd></div>
       </dl>
       <p>Each plan links to the provider's price or metric, for example <code>stripe: { price }</code> or <code>metronome: { billableMetric, product }</code>; see the <a href="/guides/config-reference/">config reference</a>. What each finding means is in <a href="/docs/report/">Read the report</a>.</p>
+
+      <h3 id="files">The provider’s side from files</h3>
+      <p>With no key, or a provider Kirbege has no reader for, give it two files. In the config they are <code>usage: { file: provider-usage.csv }</code> and <code>invoices: { file: invoices.json }</code> under <code>assure:</code>.</p>
+      <p>A whole <code>kirbege.yml</code> for a first run from files, with a usage export under your own column names and a map from your customer IDs to the provider’s:</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span> { eventName: tokens, profile: stripe, unit: tokens }
+<span class="k">plans:</span>
+  <span class="k">payg:</span>
+    <span class="k">currency:</span> usd
+    <span class="k">usage:</span> { type: per_unit, unitPrice: "0.00001" }   <span class="c"># per unit: 10 USD per million tokens</span>
+<span class="c"># Your export's own column names. Leave out a line whose column is already called customer, quantity, timestamp or id.</span>
+<span class="k">ledgerColumns:</span>
+  <span class="k">customer:</span> account_id
+  <span class="k">quantity:</span> tokens
+  <span class="k">timestamp:</span> created_at
+  <span class="k">id:</span> event_id
+  <span class="k">billable:</span> not(is_internal)             <span class="c"># true in is_internal marks usage you do not bill</span>
+<span class="k">assure:</span>
+  <span class="k">ledger:</span> usage.csv                       <span class="c"># your usage export</span>
+  <span class="k">period:</span> 2026-03
+  <span class="k">usage:</span> { file: provider-usage.csv }     <span class="c"># what the provider counted</span>
+  <span class="k">invoices:</span> { file: invoices.json }       <span class="c"># its invoices</span>
+  <span class="k">customers:</span> { file: customers.csv }      <span class="c"># your IDs → the provider's; leave out when your export has the provider's IDs</span></pre>
+      <p>Then <code>npx kirbege ledger check</code> and <code>npx kirbege assure -o report.json</code>. The customer map is described in <a href="/guides/map-customer-ids/">Map customer IDs</a>.</p>
+      <p><strong>What the provider counted</strong> is a CSV with one line per customer, named by the customer’s ID at the provider:</p>
+<pre class="code">customer,quantity
+cus_atlas,5000000
+cus_birch,1900000</pre>
+      <p>It is read as a usage export is, so the same column names are recognised. With pricing by model or tier, add the dimension’s column and give one line per customer and value.</p>
+      <p><strong>The invoices</strong> are a JSON array, or JSON Lines with one invoice per line. Amounts are whole numbers in the currency’s minor units (cents), never decimals:</p>
+<pre class="code">[
+  {
+    "id": "in_1",
+    "customer": "cus_atlas",
+    "period": { "start": "2026-03-01T00:00:00Z", "end": "2026-04-01T00:00:00Z" },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      { "id": "il_1", "kind": "usage", "description": "Tokens", "quantity": "5000000", "amountMinor": 5000 }
+    ],
+    "totalMinor": 5000,
+    "creditNotesMinor": 0
+  }
+]</pre>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Field</th><th scope="col">What it holds</th></tr></thead>
+          <tbody>
+            <tr><td><code>id</code>, <code>customer</code>, <code>currency</code></td><td>Required. The customer is its ID at the provider; the currency is a lowercase ISO code.</td></tr>
+            <tr><td><code>period</code></td><td>Required. <code>start</code> (inclusive) and <code>end</code> (exclusive), ISO-8601 with a timezone.</td></tr>
+            <tr><td><code>status</code></td><td>Optional. <code>draft</code> or <code>pending</code> marks an invoice that can still change.</td></tr>
+            <tr><td><code>lines</code></td><td>Required. Each line has an <code>id</code>, a <code>kind</code> (<code>usage</code>, <code>base_fee</code>, <code>minimum</code>, <code>credit</code>, <code>discount</code>, <code>tax</code> or <code>other</code>) and a signed <code>amountMinor</code>. A usage line gives its <code>quantity</code>, as text or a number. <code>description</code>, <code>dimension</code> (the model or tier the line charges for), <code>priceRef</code> and a line <code>period</code> are optional.</td></tr>
+            <tr><td><code>totalMinor</code></td><td>Required. The invoice total.</td></tr>
+            <tr><td><code>creditNotesMinor</code></td><td>Optional. What was credited back since the invoice was issued; <code>0</code> says nothing was. Leave it out when you do not know: over-billing on that invoice is then potential, not confirmed.</td></tr>
+            <tr><td><code>subscription</code></td><td>Optional. The subscription or contract billed, so that invoices of two subscriptions are not read as duplicates.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A field that is not listed is refused, as is one of the wrong type, with the invoice’s number and the field. A complete pair of files is in <a href="https://github.com/Kirbege/kirbege/tree/main/examples/over-billing"><code>examples/over-billing</code></a>.</p>
 
       <h2 id="config">Run from the config</h2>
       <p>An <code>assure:</code> section in the config holds the sources, the period, the customer mapping and the options, so a scheduled run is <code>npx kirbege assure</code>. Flags override it.</p>
       <p>The period is always UTC. It is one of <code>closing</code>, <code>last-month</code>, <code>this-month</code>, <code>yesterday</code>, <code>today</code>, a month (<code>2026-01</code>), a day (<code>2026-01-15</code>) or a range (<code>2026-01-01..2026-02-01</code>).</p>
       <p><code>npx kirbege ledger check</code> reads your usage export first and lists what would break a reconciliation:</p>
       <ul>
-        <li>unrecognized columns;</li>
+        <li>unrecognized columns, and a true/false column nothing reads that is named like a mark for usage you do not bill (<code>is_internal</code>, <code>test</code>, <code>free</code>), with the <code>billable</code> line that reads it;</li>
         <li>rows that do not line up with the header, and an export with no rows;</li>
         <li>missing or shared IDs;</li>
         <li>timestamps without a timezone;</li>
@@ -97,7 +156,7 @@
       <p>Pass that log as the recording, and production findings name the exact event. Requests the provider refused or failed are left out, because they never counted. The <a href="/guides/production-send-log/">send log guide</a> has the two lines to add.</p>
 
       <h2 id="live-data">Read live data</h2>
-      <p>Commands that only read (<code>assure</code>, <code>scan</code>, <code>scan --drafts</code>, <code>drift --from stripe</code>, <code>import --from stripe</code>) can read live billing data with explicit consent: pass <code>--allow-live-read</code>. Nothing ever writes to a live account.</p>
+      <p>Commands that read a provider (<code>assure</code>, <code>scan</code>, <code>scan --drafts</code>, <code>drift</code>, <code>import</code>, <code>customers</code>, <code>migrate compare</code>) can read live billing data with explicit consent: pass <code>--allow-live-read</code>. Nothing ever writes to a live account.</p>
       <ul>
         <li><strong>Stripe:</strong> only a restricted <code>rk_live_</code> key is accepted. Give it Read access to Billing Meters, Invoices, Prices, Customers and Subscriptions (to tell a free trial from a loss). If you like, add Read on Balance transaction sources (to name refunds made without a credit note) and on billing credits (to compare the credit on invoices with the grants). A live secret key is always refused, and only GET requests are sent: the client refuses anything else before it leaves your machine.</li>
         <li><strong>Metronome:</strong> tokens look the same in sandbox and production, so every Metronome token needs <code>--allow-live-read</code>. Only GET requests and Metronome's usage queries are sent. Ask Metronome support for a read-only token.</li>
@@ -172,7 +231,7 @@
 
       <h2 id="options">Exit code, history and output</h2>
       <ul>
-        <li><code>--fail-on</code> sets the exit code: 1 when an open finding is at least <code>confirmed</code>, <code>potential</code> (the default) or <code>investigate</code>; <code>never</code> for scheduled jobs.</li>
+        <li>A run that ends with 1 has completed: the code is the result, and the last line on standard error says which findings caused it. <code>--fail-on</code> sets the exit code: 1 when an open finding is at least <code>confirmed</code>, <code>potential</code> (the default) or <code>investigate</code>; <code>never</code> for scheduled jobs. <code>kirbege init</code> writes <code>failOn: confirmed</code> for Stripe, Metronome and Lago: that fails on missing usage your data proves, and never on over-billing read from a provider, which is at most potential. Set <code>failOn: potential</code> to fail on that too.</li>
         <li><code>--previous report.json</code> keeps each finding's status between runs and marks new ones. Each finding has a stable ID.</li>
         <li>Each customer is priced with the plan its Stripe invoices bill, or the one in <code>--customer-plans</code>.</li>
         <li><code>--markdown</code> writes a summary for CI, an issue or an email. The scheduled workflow in <code>examples/revenue-assurance/scheduled-reconciliation.yml</code> runs it daily with <code>--fail-on never</code> and opens an issue on new confirmed discrepancies only: potential findings raise no issue, and over-billing read from a provider is always potential. To hear of those, let the job fail at <code>--fail-on potential</code> (<a href="/guides/run-it-every-day/">Run it every day</a>).</li>

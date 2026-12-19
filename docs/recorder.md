@@ -17,8 +17,8 @@ The requests are written to `recordings/usage.jsonl` (`-o` names another file). 
 
 | SDK | Setting |
 |---|---|
-| Node | `new Stripe(key, { host: '127.0.0.1', port: 12111, protocol: 'http' })` · `new Metronome({ baseURL: url })` |
-| Python | `stripe.api_base = url` · `Metronome(base_url=url)` |
+| Node | `const u = new URL(url); new Stripe(key, { host: u.hostname, port: u.port, protocol: 'http' })` · `new Metronome({ baseURL: url })` |
+| Python | `stripe.api_base = url`, or with a client object `StripeClient(key, base_addresses={"api": url})` · `Metronome(base_url=url)` |
 | Ruby | `Stripe.api_base = url` |
 | Go | `stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{URL: stripe.String(url)})` |
 | Java | `Stripe.overrideApiBase(url)` |

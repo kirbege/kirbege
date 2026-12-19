@@ -81,7 +81,8 @@
 <pre class="code"><span class="c">$ npx kirbege init</span>
 <span class="c">$ npx kirbege ledger export --table usage_events --totals</span>   <span class="c"># one line per customer; the rows stay in your database</span>
 <span class="c">$ npx kirbege assure</span></pre>
-      <p>Totals from Postgres, BigQuery or Snowflake are enough for a first run: name your usage table’s columns under <code>ledgerColumns</code> in <code>kirbege.yml</code> and the command writes and runs the query. With an export of rows from anywhere else, run <code>kirbege ledger check</code> on it first.</p>
+      <p>Totals from Postgres, BigQuery or Snowflake are enough for a first run: name your usage table’s columns under <code>ledgerColumns</code> in <code>kirbege.yml</code> and the command writes and runs the query. A quantity added up from two columns, such as <code>input_tokens + output_tokens</code>, needs the rows: run the same command without <code>--totals</code>. With an export of rows from anywhere else, run <code>kirbege ledger check</code> on it first.</p>
+      <p>On a first run, expect most over-billing to be <em>potential</em>: a provider’s count above your records is an over-charge only if your export holds all of the customer’s usage. A <a href="/guides/production-send-log/">send log</a> names the event that was counted twice. No key yet? <code>assure</code> also reads <a href="/docs/reconcile/#files">what the provider counted and invoiced from files</a>.</p>
       <p>The quick starts take you through it with each provider’s keys and quirks: <a href="/guides/quick-start-stripe/">Stripe</a>, <a href="/guides/quick-start-metronome/">Metronome</a>, and <a href="/guides/other-providers/">Lago and the others</a>. Exporting your usage, with SQL for common schemas: <a href="/guides/export-your-usage/">Export your usage</a>.</p>
       <p><strong>3. Run it every day.</strong> A scheduled CI job catches problems while the invoice is still a draft and they can be fixed the normal way: <a href="/guides/run-it-every-day/">Run it every day</a>.</p>
 
@@ -95,7 +96,7 @@
       <p><strong>1. Write a starter scenario file and run it.</strong> <code>init --tests</code> writes <code>billing-tests.yml</code> with a meter, a few plans and sixteen scenarios covering retries, tier boundaries, minimums and rounding. <code>run</code> prices each one and compares it with what the scenario expects.</p>
 <pre class="code"><span class="c">$ npx kirbege init --tests</span>
 Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
-<span class="c">$ npx kirbege run</span>
+<span class="c">$ npx kirbege run billing-tests.yml</span>
 <span class="p">✓</span> minimum charge applies to low usage (minimum)
 <span class="p">✓</span> customers are billed independently (simple)
 <span class="p">✓</span> volume pricing cliff - more usage, smaller invoice (volume)
@@ -103,13 +104,13 @@ Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
 16 passed, 0 failed (16 scenarios)</pre>
       <p><strong>2. Make it yours.</strong> Replace the sample plans with your own, by hand or imported from your provider: <code>kirbege import --from stripe --plan api=price_123</code> (a test-mode key, read-only), or <code>kirbege import --from metronome|lago</code>. Then write scenarios for the cases that worry you: a retried request, an event at the period boundary, usage that crosses a tier. The <a href="/docs/testing/">billing tests reference</a> lists every field.</p>
       <p><strong>3. Lock in today’s invoices.</strong> A baseline records every scenario’s totals, so any later change fails until you accept it:</p>
-<pre class="code"><span class="c">$ npx kirbege run -b billing-baseline.json -u</span>   <span class="c"># create it, then commit the file</span></pre>
+<pre class="code"><span class="c">$ npx kirbege run billing-tests.yml -b billing-baseline.json -u</span>   <span class="c"># create it, then commit the file</span></pre>
       <p><strong>4. Run it in CI.</strong> On GitHub, the action fails the check on a failing scenario or baseline change and keeps one pull request comment up to date:</p>
 <pre class="code"><span class="k">- uses:</span> Kirbege/action@v1
   <span class="k">with:</span>
     <span class="k">config:</span> billing-tests.yml
     <span class="k">baseline:</span> billing-baseline.json</pre>
-      <p>Anywhere else, <code>npx kirbege run -f junit -o results.xml</code> produces a report GitLab, Jenkins and CircleCI display; the <a href="https://github.com/Kirbege/kirbege/tree/main/examples/gitlab-ci">GitLab example</a> is ready to copy.</p>
+      <p>Anywhere else, <code>npx kirbege run billing-tests.yml -f junit -o results.xml</code> produces a report GitLab, Jenkins and CircleCI display; the <a href="https://github.com/Kirbege/kirbege/tree/main/examples/gitlab-ci">GitLab example</a> is ready to copy.</p>
       <p><strong>5. Test what your code actually sends.</strong> Scenario files test your billing rules. The recorder tests your code: it stands in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar while your own test suite runs, in any language, and can lose responses or simulate an outage. <a href="/guides/test-your-integration/">Test your integration</a> walks through it.</p>
       <p><strong>6. Drill it through failures.</strong> <code>kirbege drill</code> runs your reporting job through seven failures around the end of a billing period: outages, answers that never arrive, rate limits, your own job being down. It compares what each would bill with a run where nothing failed, with no provider account. <a href="/guides/drill-your-usage-reporting/">Drill your usage reporting</a> walks through it.</p>
 <pre class="code"><span class="c">$ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T00:00:00Z -- npm run billing-drill</span></pre>

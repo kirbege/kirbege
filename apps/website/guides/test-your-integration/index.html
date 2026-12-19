@@ -45,12 +45,12 @@
       <h2 id="record">1. Record what your app sends</h2>
       <p><code>kirbege record</code> starts a local server that stands in for your billing provider, runs your tests, and records every usage request to <code>recordings/usage.jsonl</code>:</p>
 <pre class="code"><span class="c">$ npx kirbege record --config kirbege.yml -- npm test</span></pre>
-      <p>Your tests get <code>KIRBEGE_RECORDER_URL</code>. Point the SDK at it, in test setup only:</p>
+      <p>Your tests get <code>KIRBEGE_RECORDER_URL</code> (<code>http://127.0.0.1:12111</code> unless you pass <code>--port</code>); <code>url</code> below is its value. Point the SDK at it, in test setup only:</p>
       <div class="table-scroll"><table>
         <thead><tr><th>SDK</th><th>Setting</th></tr></thead>
         <tbody>
-          <tr><td>Node (Stripe)</td><td><code>new Stripe(key, { host: '127.0.0.1', port: 12111, protocol: 'http' })</code></td></tr>
-          <tr><td>Python</td><td><code>stripe.api_base = url</code> · <code>Metronome(base_url=url)</code></td></tr>
+          <tr><td>Node (Stripe)</td><td><code>const u = new URL(process.env.KIRBEGE_RECORDER_URL)</code><br><code>new Stripe(key, { host: u.hostname, port: u.port, protocol: 'http' })</code></td></tr>
+          <tr><td>Python</td><td><code>stripe.api_base = url</code>, or with a client object <code>StripeClient(key, base_addresses={"api": url})</code> · <code>Metronome(base_url=url)</code></td></tr>
           <tr><td>Ruby</td><td><code>Stripe.api_base = url</code></td></tr>
           <tr><td>Go</td><td><code>stripe.GetBackendWithConfig(stripe.APIBackend, &amp;stripe.BackendConfig{URL: stripe.String(url)})</code></td></tr>
           <tr><td>Java</td><td><code>Stripe.overrideApiBase(url)</code></td></tr>
@@ -66,6 +66,7 @@
     reporter.record_request("cus_a", "r2", units=2)
     result = post("/__kirbege/expect", {"expect": {"customers": {"cus_a": {"usage": 3, "total": "0.15"}}}})
     assert result["passed"], result["report"]</pre>
+      <p><code>post</code> is your own small helper: it sends JSON to <code>KIRBEGE_RECORDER_URL</code> plus the path and returns the parsed reply. On this machine the endpoints need no sign-in; a recorder started with <code>--host</code> on another interface needs <code>--control-token</code>, and each of these requests then sends <code>Authorization: Bearer &lt;token&gt;</code> (your command gets the token as <code>KIRBEGE_RECORDER_TOKEN</code>).</p>
       <p>When it fails, the reason is in your normal test output:</p>
 <pre class="code">customers.cus_a.usage: expected 3, got 5 (+2)
 → cus_a's excess of 2 equals one event that repeats an earlier quantity seconds later under a new
@@ -79,7 +80,7 @@
           <tr><td><code>PUT /__kirbege/clock</code></td><td>For tests that fake time.</td></tr>
         </tbody>
       </table></div>
-      <p>Tests that run in parallel each name their own session, so they share no identifiers or fault numbers: use <code>$KIRBEGE_RECORDER_URL/session/&lt;name&gt;</code> as the base URL, for the SDK and for these endpoints.</p>
+      <p>Tests that run in parallel each name their own session, so they share no identifiers or fault numbers: use <code>$KIRBEGE_RECORDER_URL/session/&lt;name&gt;</code> as the base URL, for the SDK and for these endpoints. An SDK that takes a host and port but no path, such as Stripe’s for Node, names its session in an <code>X-Kirbege-Session</code> header instead.</p>
 
       <h2 id="limits">What a passing test proves, and what it doesn’t</h2>
       <p>The recorder answers as the provider does where that was measured: Stripe refuses a repeated identifier, an out-of-range timestamp and an over-long identifier with a 400; Metronome refuses a whole request for one out-of-range event; Lago refuses a whole request that repeats a <code>transaction_id</code>. Orb’s replies come from its documentation, and OpenMeter’s and Polar’s from their source code; none of those three was compared with a real account.</p>

@@ -14,6 +14,11 @@ export interface CustomerMap {
   toApp: Map<string, string>;
   /** Display names by application ID, when the map has a name column. Never sent anywhere. */
   names?: Map<string, string>;
+  /**
+   * Your customers the map lists with no provider ID (an account never set up for billing): they are mapped to
+   * nothing, so their usage is reported as having no billing customer.
+   */
+  withoutProvider?: string[];
   source: string;
 }
 
@@ -42,12 +47,20 @@ export function parseCustomerMap(text: string, source: string): CustomerMap {
   }
   const ni = header.findIndex((h) => ['name', 'customer_name', 'account_name'].includes(h));
   const names = new Map<string, string>();
-  const pairs: [string, string][] = rows.map((cells, i) => {
-    if (!cells[ai] || !cells[pi]) throw new ConfigError(`${source}: row ${i + 1} has no ${header[ai]} or ${header[pi]}`);
+  const withoutProvider: string[] = [];
+  const pairs: [string, string][] = rows.flatMap((cells, i): [string, string][] => {
+    // A provider ID with no ID of yours cannot be placed, and is refused. Your ID with no provider ID is an account
+    // that is not billed there: a database export of the pairs holds such rows, and they are no reason to stop.
+    if (!cells[ai]) throw new ConfigError(`${source}: row ${i + 1} has no ${header[ai]}`);
     if (ni >= 0 && cells[ni]) names.set(cells[ai]!, cells[ni]!);
-    return [cells[ai]!, cells[pi]!];
+    if (!cells[pi]) { withoutProvider.push(cells[ai]!); return []; }
+    return [[cells[ai]!, cells[pi]!]];
   });
-  return { ...customerMapFrom(pairs, source), ...(names.size ? { names } : {}) };
+  const map = customerMapFrom(pairs, source);
+  for (const app of withoutProvider) {
+    if (map.toProvider.has(app)) throw new ConfigError(`${source}: ${app} is mapped to ${map.toProvider.get(app)} on one row and to nothing on another`);
+  }
+  return { ...map, ...(names.size ? { names } : {}), ...(withoutProvider.length ? { withoutProvider: [...new Set(withoutProvider)] } : {}) };
 }
 
 /** Translates a provider customer ID to the application's, leaving unknown ones as they are. */

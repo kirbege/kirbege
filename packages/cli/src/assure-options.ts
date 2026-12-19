@@ -36,7 +36,7 @@ export const ASSURE_OPTIONS = {
   period: { flag: '--period <period>', help: 'closing (the month whose invoice closes next), last-month, this-month, yesterday, today, 2026-01, 2026-01-15, or 2026-01-01..2026-02-01 (UTC)', config: 'value' },
   start: { flag: '--start <iso>', help: 'period start (inclusive), instead of --period', config: 'cli', hidden: true },
   end: { flag: '--end <iso>', help: 'period end (exclusive), instead of --period', config: 'cli', hidden: true },
-  customerMap: { flag: '--customer-map <file>', help: 'CSV mapping your customer IDs to the provider\'s (e.g. account_id,stripe_customer_id)', config: 'customers', hidden: true },
+  customerMap: { flag: '--customer-map <file>', help: 'CSV with a header naming your ID (customer, account_id, user_id, workspace_id or tenant) and the provider\'s (stripe_customer_id, metronome_customer_id or provider_customer_id); kirbege customers writes it', config: 'customers', hidden: true },
   stripeCustomerMetadata: { flag: '--stripe-customer-metadata <key>', help: 'map customers through this metadata key on each Stripe customer (holds your ID)', config: 'customers', hidden: true },
   plan: { flag: '--plan <name>', help: 'plan to price with (default: the only plan)', config: 'value', hidden: true },
   recording: { flag: '--recording <file>', help: 'what your app sent (kirbege record): matches events one by one when the ledger has ids', config: 'path' },

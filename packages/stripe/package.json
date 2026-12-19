@@ -1,6 +1,6 @@
 {
   "name": "@kirbege/stripe",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Stripe test-mode verification for Kirbege: checks Stripe's recorded usage against Kirbege's model.",
   "license": "MIT",
   "repository": {
@@ -30,8 +30,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@kirbege/core": "0.2.0",
-    "@kirbege/pricing-engine": "0.2.0",
+    "@kirbege/core": "0.2.1",
+    "@kirbege/pricing-engine": "0.2.1",
     "decimal.js": "^10.6.0",
     "yaml": "^2.9.0"
   },

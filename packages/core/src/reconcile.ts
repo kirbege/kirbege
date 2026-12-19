@@ -426,6 +426,12 @@ export interface LedgerCheck {
   totals?: { usageRows: number };
   /** A ledgerColumns mapping for the fields it could not find, to check and paste into the config. */
   suggestion?: LedgerSuggestion & { yaml: string };
+  /**
+   * A true/false column nothing reads whose name says it marks usage that is not billed (is_internal, test, free), or
+   * usage that is (chargeable): every row is then taken as billable. `mapping` is the ledgerColumns line that reads it,
+   * and `marked` the rows it would take out.
+   */
+  unreadBillableFlag?: { column: string; mapping: string; marked: number };
   problems: LedgerProblem[];
 }
 
@@ -539,6 +545,20 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
     if (Object.keys(sg.columns).some((f) => missingFields.includes(f as typeof missingFields[number]))) suggestion = { ...sg, yaml: suggestionYaml(sg) };
   }
 
+  // The one optional field whose absence changes the answer without a word: with no billable column, internal and test
+  // usage is priced as owed, and a customer billed for it is not found. A column that looks like that flag is named.
+  let unreadBillableFlag: LedgerCheck['unreadBillableFlag'];
+  if (!columns.billable && columns.other.length) {
+    const flag = suggestLedgerColumns(columns.other, rows.map((r) => r.row), ['billable']).columns.billable;
+    const column = flag === undefined ? undefined : columns.other.find((k) => flag === k || flag === `not(${k})` || flag.includes(`"${k}"`));
+    if (flag !== undefined && column !== undefined) {
+      const notBilled = flag.startsWith('not(');
+      const marked = rows.filter((r) => { const v = objectGetter(r.row)(column); const yes = /^(true|t|1|yes|y)$/i.test(String(v ?? '').trim()); return notBilled ? yes : !yes; }).length;
+      unreadBillableFlag = { column, mapping: `billable: ${flag}`, marked };
+      problems.push({ level: 'warning', message: `${column} is not read, so every row counts as billable${rows.length ? `: it is ${notBilled ? 'true' : 'not true'} on ${marked} of ${n_(rows.length, 'row')}` : ''}. If it marks usage you ${notBilled ? 'do not bill' : 'bill'}, add under ledgerColumns in the config: ${`billable: ${flag}`}. Without it that usage reads as owed, and a customer billed for it is not found.` });
+    }
+  }
+
   const mapErrors: Partial<Record<LedgerField, string[]>> = {};
   const fieldVal = (r: Record<string, unknown>, n: number, f: LedgerField, k?: string): string => {
     const e = exprs[f];
@@ -650,6 +670,7 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
     ...(opts.dimension ? { dimension: { key: opts.dimension.key, values: dimValues } } : {}),
     ...(mapped.length ? { mapped } : {}),
     ...(suggestion ? { suggestion } : {}),
+    ...(unreadBillableFlag ? { unreadBillableFlag } : {}),
     problems,
   };
 }

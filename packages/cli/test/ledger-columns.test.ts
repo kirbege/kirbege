@@ -57,6 +57,35 @@ describe('a usage export with its own schema', () => {
     expect(mine.discrepancies.map((d) => [d.id, d.impact.amountMinor])).toEqual(standard.discrepancies.map((d) => [d.id, d.impact.amountMinor]));
   });
 
+  it('a true/false column nothing reads, named like a mark for usage that is not billed, is said by the check and by the run', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kirbege-columns-'));
+    const base = ownSchema(dir);
+    const config = join(dir, 'kirbege.yml');
+    const assure = `assure:\n  ledger: usage.csv\n  period: 2026-01\n  usage: { file: provider-usage.csv }\n  invoices: { file: invoices.json }\n  failOn: never\n`;
+    // Every column mapped but the one that says which usage is internal: the export reads cleanly, and wrongly.
+    const mapped = 'ledgerColumns:\n  customer: ACCOUNT\n  quantity: CALLS\n  timestamp: "ms(EVENT_MS)"\n  id: REQUEST_UUID\n';
+    writeFileSync(config, base + mapped + assure);
+    const marked = readFileSync(join(dir, 'usage.csv'), 'utf8').trim().split('\n').slice(1).filter((r) => r.split(',')[4] === 't').length;
+    expect(marked).toBeGreaterThan(0);
+
+    const check = await cli(['ledger', 'check', '-c', config]);
+    expect(check.code).toBe(0);
+    expect(check.out).toContain(`! INTERNAL is not read, so every row counts as billable: it is true on ${marked} of `);
+    expect(check.out).toContain('add under ledgerColumns in the config: billable: not(INTERNAL). Without it that usage reads as owed, and a customer billed for it is not found.');
+    expect(check.out).toContain('! Usable, with the warnings above.');
+    expect((JSON.parse((await cli(['ledger', 'check', '-c', config, '--json'])).out) as { unreadBillableFlag: unknown }).unreadBillableFlag).toEqual({ column: 'INTERNAL', mapping: 'billable: not(INTERNAL)', marked });
+
+    const run = JSON.parse((await cli(['assure', '-c', config, '--json'])).out) as AssuranceReport;
+    expect(run.warnings.filter((w) => w.includes('INTERNAL'))).toEqual(['usage.csv has a column "INTERNAL" that nothing reads, so every row counts as billable. If it marks usage you do not bill, add billable: not(INTERNAL) under ledgerColumns in kirbege.yml: without it that usage reads as owed, and a customer billed for it is not found (kirbege ledger check counts the rows)']);
+
+    // Read, it is no longer said; REGION, which is no such mark, never was.
+    writeFileSync(config, `${base}${mapped}  billable: "not(INTERNAL)"\n${assure}`);
+    const read = await cli(['ledger', 'check', '-c', config]);
+    expect(read.out).not.toContain('is not read');
+    expect(read.out).toContain('ignored: REGION');
+    expect((JSON.parse((await cli(['assure', '-c', config, '--json'])).out) as AssuranceReport).warnings.join('\n')).not.toContain('nothing reads');
+  });
+
   it('ledger sql writes the export query from the mapping; it needs ledgerColumns and a known dialect', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kirbege-sql-'));
     const base = ownSchema(dir);

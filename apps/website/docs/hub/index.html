@@ -81,8 +81,8 @@
       <h2 id="hosted-scan">Hosted scan</h2>
       <p>A hub operator can turn on the hosted scan (<code>HUB_HOSTED_SCAN=1</code>), where the hub runs the scan itself on a schedule and sends GET requests only. It is off by default, and without it the hub holds no provider credential.</p>
       <ul>
-        <li><strong>Live accounts:</strong> an admin clicks <b>Connect Stripe</b> and approves the Kirbege Stripe App’s read-only permissions in Stripe. The hub keeps only an encrypted refresh token, and the customer can revoke access from Stripe.</li>
-        <li><strong>Test data:</strong> a restricted <code>rk_test_</code> key can be pasted instead. Live keys are not accepted.</li>
+        <li><strong>Live accounts:</strong> not available yet. They will connect through the Kirbege Stripe App, which is not published, so today the hosted scan reads test mode only; for live data now, run <code>kirbege scan</code> yourself. Once the app is published, an admin clicks <b>Connect Stripe</b> and approves its read-only permissions in Stripe. The hub keeps only an encrypted refresh token, and the customer can revoke access from Stripe.</li>
+        <li><strong>Test data:</strong> a restricted <code>rk_test_</code> key is pasted. Pasted live keys are refused.</li>
       </ul>
       <p>Setup for operators is in <code>apps/stripe-app/README.md</code>.</p>
 

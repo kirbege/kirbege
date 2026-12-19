@@ -28,3 +28,5 @@ packages/cli/README.md
 reports/integration/
 # Reports and per-run files of the reference-workload suite (integration/reference/run.mjs).
 reports/reference/
+# Results of the onboarding test, one folder per run (gitlab-only/onboarding-test/run.mjs).
+reports/onboarding/

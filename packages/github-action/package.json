@@ -1,6 +1,6 @@
 {
   "name": "@kirbege/github-action",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "GitHub Action: run Kirbege billing scenarios and baseline checks in CI.",
   "license": "MIT",
@@ -9,7 +9,7 @@
     "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=cjs --legal-comments=eof --outfile=dist/index.cjs"
   },
   "dependencies": {
-    "@kirbege/core": "0.2.0"
+    "@kirbege/core": "0.2.1"
   },
   "devDependencies": {
     "esbuild": "^0.28.0"

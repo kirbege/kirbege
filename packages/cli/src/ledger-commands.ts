@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { Command } from 'commander';
 import { checkLedger, ConfigError, formatLedgerCheck, EXPORT_DIALECTS, EXPORT_PROVIDERS, ledgerSql, loadTestFile, parseCustomerMap, providerExportSql, resolveMeter, resolvePeriod, SQL_DIALECTS, type ExportProvider, type SqlDialect } from '@kirbege/core';
 import { exportLedger, exportWarehouse, type ExportResult } from './ledger-export.js';
+import { placeholdersLeft } from './assure.js';
 import { EXIT, nowOf, readRecording, readText, type Io } from './io.js';
 import { monthlyFiles } from './monthly-files.js';
 
@@ -79,6 +80,9 @@ export function registerLedgerCommands(program: Command, io: Io, defaultConfig: 
         ...(provider === 'stripe' || file?.meter.profile === 'stripe' ? { stripeLimits: true } : {}),
       });
       io.stdout(opts.json ? `${JSON.stringify(result, null, 2)}\n` : formatLedgerCheck(result, basename(path)));
+      // The export can be ready while the config is not: said here, so `assure` is not where a new user finds out.
+      const left = file && existsSync(opts.config) ? placeholdersLeft(opts.config, file) : [];
+      if (left.length) io.stderr(`! ${basename(opts.config)} still has ${left.length === 1 ? 'a value' : `${left.length} values`} \`kirbege init\` left for you to fill in (line ${left.map(({ n }) => n).join(', ')}): \`kirbege assure\` does not run until ${left.length === 1 ? 'it is' : 'they are'} set.\n`);
       setCode(result.ok ? EXIT.ok : EXIT.failed);
     });
 

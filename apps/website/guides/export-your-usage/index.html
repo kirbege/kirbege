@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Export usage for billing reconciliation (SQL) · Kirbege</title>
-  <meta name="description" content="The usage file Kirbege compares against your billing: which columns it reads, which IDs to include, and SQL for Postgres, BigQuery and Snowflake.">
+  <meta name="description" content="The usage file Kirbege compares against your billing: which columns it reads, which IDs to include, and SQL for Postgres, BigQuery, Snowflake and MySQL.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -142,7 +142,7 @@ where u.occurred_at &gt;= timestamptz '2026-01-01T00:00:00Z'
       <p>The queries were run against real Postgres 16 and MySQL 8.4 servers set to another timezone: times came out in UTC, and a row at exactly midnight on the 1st fell in the new month. BigQuery and Snowflake follow their documentation and have not been run against a live warehouse yet.</p>
 
       <h2 id="export">Or let Kirbege run it</h2>
-      <p><code>kirbege ledger export</code> writes the query and runs it, read-only, so a daily job needs no export script. Credentials come from the environment, never the command line, and are never printed. Use a user or role that can read the usage table and nothing else.</p>
+      <p><code>kirbege ledger export</code> writes the query and runs it, read-only, so a daily job needs no export script. It runs Postgres, BigQuery and Snowflake; for MySQL, run the <code>ledger sql --dialect mysql</code> query with <code>mysql --batch</code> as above. The Postgres connection string is read from <code>KIRBEGE_DATABASE_URL</code>; to use the variable you already have, such as the <code>DATABASE_URL</code> in the <code>psql</code> commands on this page, pass <code>--database-url-env DATABASE_URL</code>. Credentials come from the environment, never the command line, and are never printed. Use a user or role that can read the usage table and nothing else.</p>
 <pre class="code"><span class="c"># Postgres: a READ ONLY transaction, rolled back at the end</span>
 <span class="c">$ KIRBEGE_DATABASE_URL=postgres://reader@db/app npx kirbege ledger export --table billing.usage_events</span>
 
@@ -153,7 +153,7 @@ BigQuery dry run: a single SELECT reading 2.50 GB.
 <span class="c"># Snowflake: key-pair auth preferred (SNOWFLAKE_PRIVATE_KEY_PASSPHRASE for an encrypted key), npm install snowflake-sdk</span>
 <span class="c">$ SNOWFLAKE_ACCOUNT=xy12345 SNOWFLAKE_USER=usage_reader SNOWFLAKE_PRIVATE_KEY_PATH=~/.keys/reader.p8 \
   SNOWFLAKE_ROLE=USAGE_READER SNOWFLAKE_WAREHOUSE=REPORTING npx kirbege ledger export --dialect snowflake --table ANALYTICS.PUBLIC.USAGE_EVENTS</span></pre>
-      <p>Add <code>--totals</code> to any of the three and the database does the adding up: the file has one line per customer (and per model or tier, when the price depends on one), and no usage row leaves the database. It works for meters that sum or count, with the quantity in one column; anything else is refused with the reason, and you export the rows. When a run finds something, <code>--customers-from report.json</code> exports the rows of the customers with a finding, and nobody else’s.</p>
+      <p>Add <code>--totals</code> to any of the three and the database does the adding up: the file has one line per customer (and per model or tier, when the price depends on one), and no usage row leaves the database. It works for meters that sum or count, with the quantity in one column (or one column times or divided by a number). A quantity added up from several columns, such as <code>input_tokens + output_tokens</code>, is refused with the reason: export the rows, or sum over a view that has the quantity as one column. When a run finds something, <code>--customers-from report.json</code> exports the rows of the customers with a finding, and nobody else’s.</p>
 <pre class="code"><span class="c">$ npx kirbege ledger export --table billing.usage_events --totals -o usage.csv</span>
 <span class="c">$ npx kirbege assure -o report.json</span>
 <span class="c">$ npx kirbege ledger export --table billing.usage_events --customers-from report.json -o detail.csv</span></pre>

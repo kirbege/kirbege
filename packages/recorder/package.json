@@ -1,6 +1,6 @@
 {
   "name": "@kirbege/recorder",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Stand in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar in your tests: record the usage requests your app sends and assert on what would be billed. Also the production send log and usage ledger for Kirbege.",
   "license": "MIT",
   "repository": {
@@ -30,7 +30,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@kirbege/core": "0.2.0"
+    "@kirbege/core": "0.2.1"
   },
   "engines": {
     "node": ">=22"

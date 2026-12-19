@@ -55,7 +55,9 @@ npx kirbege assure            # reads kirbege.yml; flags such as --period 2026-0
 
 **Before the first run,** `kirbege ledger check` reads the export the way `assure` will and lists what would
 weaken or break a reconciliation:
-- which column each field comes from;
+- which column each field comes from, and a true/false column nothing reads that is named like a mark for usage you
+  do not bill (`is_internal`, `test`, `free`, `sandbox`, `demo`) or usage you do (`chargeable`, `paid`): every row
+  then counts as billable, so the check gives the `billable` line that reads it, and `assure` warns of the same;
 - rows without IDs, and identifiers shared by several rows;
 - quantities that aren't numbers, and timestamps without a timezone or in milliseconds;
 - rows outside the period;

@@ -12,6 +12,17 @@ describe('customer CSV files', () => {
     expect([...map.toProvider]).toEqual(rows);
   });
 
+  it('reads a customer with no provider ID as mapped to nothing, and still refuses a row with no ID of yours', () => {
+    // As a database export of the pairs writes an account that was never set up for billing.
+    const map = parseCustomerMap('account_id,stripe_customer_id,name\nacct_1,cus_1,One\nacct_2,,Two\nacct_2,,Two\n', 'map.csv');
+    expect([...map.toProvider]).toEqual([['acct_1', 'cus_1']]);
+    expect(map.withoutProvider).toEqual(['acct_2']);
+    expect(map.names?.get('acct_2')).toBe('Two');
+    expect(parseCustomerMap('account_id,stripe_customer_id\nacct_1,cus_1\n', 'm').withoutProvider).toBeUndefined();
+    expect(() => parseCustomerMap('account_id,stripe_customer_id\n,cus_1\n', 'map.csv')).toThrow('map.csv: row 1 has no account_id');
+    expect(() => parseCustomerMap('account_id,stripe_customer_id\nacct_1,cus_1\nacct_1,\n', 'map.csv')).toThrow('map.csv: acct_1 is mapped to cus_1 on one row and to nothing on another');
+  });
+
   it('refuses a comma outside quotes: it used to map "Acme" to the provider customer "Inc"', () => {
     expect(() => parseCustomerMap('customer,stripe_customer_id\nbeta,cus_2\nAcme, Inc,cus_1\n', 'map.csv')).toThrow('map.csv: row 2 has 3 cells where the header has 2: a value with a comma in it needs quotes ("Acme, Inc")');
     expect(() => parseMigrationMap('customer,from,to\nAcme, Inc,cus_1,m_1\n', 'map.csv')).toThrow(/row 1 has 4 cells where the header has 3/);

@@ -41,7 +41,7 @@ Reads your usage export and your own price book: no provider is contacted and no
 | Command | Purpose |
 |---|---|
 | `kirbege drill --period-start <iso> --period-end <iso> [--every 1h] [-c config] [--out dir] [--scenario name...] [--list] [--upload] [-f text\|markdown\|json] [-o file] [--sdk-retries] -- <command>` | Run your usage reporting through seven failures around the end of a billing period and compare what each bills with a run where nothing failed. `-f markdown -o` writes the scorecard for a pull request or a CI artifact; during outage windows Stripe's SDKs are told not to retry by themselves, so scenarios run fast (`--sdk-retries` turns that off). [drill.md](drill.md), example: [examples/drill](../examples/drill/README.md) |
-| `kirbege run [file] [-f text\|json\|junit] [-o path] [--only name...] [-v]` | Run scenarios. With `-o`, a text summary still goes to stdout. |
+| `kirbege run [file] [-f text\|json\|junit] [-o path] [--only name...] [-v]` | Run scenarios. Without a file it reads `kirbege.yml`, or `billing-tests.yml` when that is the only one of the two in the folder. With `-o`, a text summary still goes to stdout. |
 | `kirbege run ... -b baseline.json [-u] [-t percent]` | Compare against a saved baseline (see below) |
 | `kirbege run ... -f markdown` | Markdown report (the same one the GitHub Action posts) |
 | `kirbege check <recording> [-c config] [--period-end iso...] [--fail-on problem\|risk\|never] [-o file]` | Read a recording or a send log on its own, with no ledger: sends repeated with more units under an identifier already used, sends that failed and never arrived, usage that arrived after its invoice closed, events with no identifier or time. [recorder.md](recorder.md#check-a-recording-on-its-own) |
@@ -69,7 +69,7 @@ customer is reconciled in the billing period their invoice covers, of the period
 report a period. Offline, a CSV with `customer,start,end` does the same. With several periods, each file the run writes
 has its period in its name.
 
-Exit codes: `0` all passed · `1` scenario failed or errored, or a baseline change exceeded the tolerance · `2` invalid config or arguments · `3` internal error.
+Exit codes: `0` passed · `1` a scenario failed or errored, a baseline change exceeded the tolerance, `assure` found an open finding at its `--fail-on` level, `scan` found a confirmed finding, `check`, `drill`, `migrate` or `drift` found a difference, `ledger check` found the export is not ready, `customers` could not match every customer, `stripe probe` found a case where Stripe did not do what Kirbege predicts, `costs` reached its `--fail-on` level, or the command given to `record` sent requests that are not usage requests (otherwise `record` returns that command's own exit code) · `2` invalid config or arguments, or a provider, database or hub that could not be read · `3` internal error.
 
 JUnit output (`-f junit -o results.xml`) works with the GitHub Actions, GitLab, Jenkins and CircleCI test reporters.
 

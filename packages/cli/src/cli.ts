@@ -114,9 +114,13 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
       const customersLine = customers.startsWith('map:') ? `  customers: { file: ${customers.slice(4)} }\n`
         : customers.startsWith('stripe-metadata:') ? `  customers: { stripeMetadata: ${customers.slice('stripe-metadata:'.length)} }\n` : '';
       const label = generic?.label ?? (provider === 'stripe' ? 'Stripe' : 'Metronome');
+      // Consent to read live data is the user's to give: it is written commented out, and they uncomment it.
+      const liveLine = provider === 'stripe'
+        ? '  # allowLiveRead: true               # uncomment to consent to reading live data, read-only; test mode needs none\n'
+        : `  # allowLiveRead: true               # uncomment to consent to reading ${generic?.label ?? 'Metronome'}, read-only: every token needs it\n`;
       // Where the plan's usage is counted, e.g. "lago: { billableMetric: <code> }" → "lago: { billableMetric: your_code }".
       const planLink = generic ? `    ${generic.linkName.replace(/<([a-z]+)>/g, 'your_$1')}   # PLACEHOLDER: where ${label} counts this plan's usage\n` : '';
-      writeFileSync(file, `# Kirbege: revenue assurance. Docs: README, "Revenue assurance".
+      writeFileSync(file, `# Kirbege: reconcile your usage with the bill. Docs: https://kirbege.com/docs/reconcile/
 version: 1
 meter:
   eventName: your_event_name          # PLACEHOLDER: the meter event name (Stripe event_name, Metronome event_type)
@@ -135,8 +139,7 @@ assure:
   period: last-month
   usage: ${provider.padEnd(28)} # what ${label} counted (read-only)
   invoices: ${provider}
-  allowLiveRead: true                 # consent to read live data, read-only; remove for test mode
-${customersLine}  failOn: ${readerTried(provider as ProviderId) === true ? 'confirmed' : `potential                   # nothing read from ${label} is confirmed yet: docs/providers.md`}
+${liveLine}${customersLine}${readerTried(provider as ProviderId) === true ? `  # confirmed fails on usage your data proves was not billed. Over-billing read from ${label} is at most potential:\n  # set failOn: potential to fail on that too.\n` : ''}  failOn: ${readerTried(provider as ProviderId) === true ? 'confirmed' : `potential                   # nothing read from ${label} is confirmed yet: docs/providers.md`}
 `);
       io.stdout([
         `Created ${file}. Next:`,
@@ -144,7 +147,11 @@ ${customersLine}  failOn: ${readerTried(provider as ProviderId) === true ? 'conf
         ...(generic ? [`     and where ${label} counts its usage: ${generic.linkName}`] : []),
         `  2. npx kirbege ledger check     # is ${ledger} ready?`,
         `     No export yet? Fill in ledgerColumns in ${file}, then: npx kirbege ledger export --table <table> --totals`,
-        `  3. ${provider === 'stripe' ? 'STRIPE_SECRET_KEY=rk_live_... npx kirbege assure' : provider === 'metronome' ? 'METRONOME_API_TOKEN=... npx kirbege assure' : `set ${generic!.env}, then: npx kirbege assure`}`,
+        `  3. ${provider === 'stripe' ? 'STRIPE_SECRET_KEY=rk_test_... npx kirbege assure     # test mode first' : provider === 'metronome' ? 'METRONOME_API_TOKEN=... npx kirbege assure' : `set ${generic!.env}, then: npx kirbege assure`}`,
+        provider === 'stripe'
+          ? `     Live data: a restricted read-only key (rk_live_), and uncomment allowLiveRead in ${file}`
+          : `     Uncomment allowLiveRead in ${file} first: it is your consent to read ${label}, read-only`,
+        '     No key? assure also reads what the provider counted and invoiced from files: https://kirbege.com/docs/reconcile/#files',
         '',
       ].join('\n'));
     });
@@ -190,7 +197,7 @@ ${customersLine}  failOn: ${readerTried(provider as ProviderId) === true ? 'conf
 Less common options. Most runs need none of them on the command line: all but --start/--end can live in
 kirbege.yml's assure: section, where \`kirbege init\` writes them.
   --provider-usage <file>  what the provider counted, from a file     --invoices <file>  the invoices, from a file
-  --customer-map <file>  your customer IDs and the provider's (kirbege customers writes it)
+  --customer-map <file>  CSV with a header: your ID (account_id, customer, ...) and the provider's (stripe_customer_id, provider_customer_id, ...); kirbege customers writes it
   --stripe-customer-metadata <key>  the Stripe customer metadata key that holds your customer ID
   --recording-session <name>  the session to read, when the --recording file holds several
   --corrections <dir>  write what to send or credit, as files     --evidence <dir>  write an evidence pack per finding

@@ -39,6 +39,35 @@ assure:
 
 Plans come from the provider's prices with `kirbege import --from stripe`.
 
+No key yet, or a provider with no reader? Give the provider's side as files: `usage: { file: provider-usage.csv }`
+(a CSV with `customer,quantity`, one line per customer) and `invoices: { file: invoices.json }` (a JSON array of
+invoices, amounts in whole minor units). The fields are listed under
+[The provider's side from files](https://kirbege.com/docs/reconcile/#files), and
+[examples/over-billing](../examples/over-billing/) holds a complete pair. A whole config for a first run from files,
+with a usage export under your own column names and a map from your customer IDs to the provider's:
+
+```yaml
+version: 1
+meter: { eventName: tokens, profile: stripe, unit: tokens }
+plans:
+  payg:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.00001" }   # per unit: 10 USD per million tokens
+# Your export's own column names. Leave out a line whose column is already called customer, quantity, timestamp or id.
+ledgerColumns:
+  customer: account_id
+  quantity: tokens
+  timestamp: created_at
+  id: event_id
+  billable: not(is_internal)             # true in is_internal marks usage you do not bill
+assure:
+  ledger: usage.csv                       # your usage export
+  period: 2026-03
+  usage: { file: provider-usage.csv }     # what the provider counted
+  invoices: { file: invoices.json }       # its invoices
+  customers: { file: customers.csv }      # your IDs → the provider's; leave out when your export has the provider's IDs
+```
+
 ## 2. Export the usage
 
 Start with totals. Name your usage table's columns in `kirbege.yml`:
@@ -77,7 +106,8 @@ npx kirbege ledger check
 ```
 
 It reads the export the way `assure` will and lists what would weaken a run: columns it cannot find (with a mapping
-to paste), rows without IDs, timestamps without a time zone, customers missing from the map. It also names every
+to paste), a true/false column nothing reads that is named like a mark for usage you do not bill (`is_internal`,
+`test`: without `billable: not(is_internal)` that usage is priced as owed), rows without IDs, timestamps without a time zone, customers missing from the map. It also names every
 row with fewer or more cells than the header (a comma with no quotes around the value, an export cut off part-way),
 which `assure` refuses, and an export with a header and no rows. `kirbege customers`
 suggests the map between your customer IDs and the provider's.
@@ -117,7 +147,8 @@ says much less than one with four.
 npx kirbege explain <id> -r report.json   # one finding in full
 ```
 
-The exit code is 1 when a finding of at least `potential` confidence is open. `--fail-on`, or `failOn` in
+The exit code is 1 when a finding of at least `potential` confidence is open: the run completed, and its last line
+on standard error says which findings ended it with 1. `--fail-on`, or `failOn` in
 `kirbege.yml`, changes that; `kirbege init` writes `failOn: confirmed` for Stripe, Metronome and Lago (below).
 
 ## 4. Run it every day

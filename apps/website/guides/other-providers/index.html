@@ -44,7 +44,7 @@
       <p class="note-box"><strong>How far each reader is checked.</strong> Lago was run against a real, self-hosted Lago. The Orb, OpenMeter, Polar, Chargebee and 3scale readers are built from each provider’s published API or source code and have not been run against a real account yet. Try one against your own sandbox before relying on it; <a href="#know">Worth knowing</a> says what each was checked against.</p>
 
       <h2 id="link">1. Link your plan to the provider</h2>
-      <p>Start from <code>npx kirbege init --provider lago</code> (or <code>orb</code>, <code>openmeter</code>, <code>polar</code>, <code>chargebee</code>, <code>threescale</code>): it writes all of this for you, with placeholders. Then fill in where the plan’s usage is counted:</p>
+      <p>Start from <code>npx kirbege init --provider lago</code> (or <code>orb</code>, <code>openmeter</code>, <code>polar</code>, <code>chargebee</code>, <code>threescale</code>): it writes all of this for you, with placeholders. Then fill in where the plan’s usage is counted. Write the plan’s price by hand for Orb, OpenMeter, Polar, Chargebee and 3scale: <code>kirbege import</code> and <code>kirbege drift</code> read prices from Stripe, Metronome and Lago only, so with Lago <code>import --from lago</code> can write the plan and <code>drift --from lago</code> can check it later.</p>
 <pre class="code">plans:
   pro:
     currency: usd
@@ -75,6 +75,8 @@ assure:
         </tbody>
       </table></div>
       <p>Kirbege only sends GET requests to these providers. Use a read-only key where the provider offers one.</p>
+      <p><strong>Why <code>allowLiveRead</code>:</strong> it is your consent to read production data. Kirbege cannot tell from a Lago, Orb or OpenMeter key whether it opens a test account or a production one, so it asks for the consent on every read, as it does with Metronome. Polar’s sandbox and a Chargebee <code>-test</code> site have their own address, so they are known to be test data.</p>
+      <p>The self-hosted address variables are named as the code reads them: <code>LAGO_API_URL</code> and <code>POLAR_API_URL</code>, but <code>OPENMETER_URL</code>, with no <code>_API</code>.</p>
 
       <h2 id="run">3. Run it</h2>
 <pre class="code"><span class="c">$ npx kirbege ledger check

@@ -14,6 +14,8 @@ const FULL = ['assure', '--ledger', join(EX, 'ledger.csv'), '-c', join(EX, 'bill
   '--recording', join(EX, 'recording.jsonl'), '--provider-usage', join(EX, 'provider-usage.csv'), '--invoices', join(EX, 'invoices.json')];
 const NOW = () => new Date('2026-02-02T09:00:00Z');
 
+/** Standard error without the line that says why a run ended with 1 (it has a test of its own, in assure.test.ts). */
+const said = (err: string) => err.replace(/^Exit code 1: .*\n/gm, '');
 async function cli(args: string[], extra: Record<string, unknown> = {}) {
   let out = '';
   let err = '';
@@ -139,7 +141,7 @@ describe('kirbege assure --invoices-from stripe and --customer-plans', () => {
 
   it('reads invoices from Stripe and finds the same faults as the JSON invoices', async () => {
     const { code, out, err } = await cli(args, { env: { STRIPE_SECRET_KEY: KEY }, fetch });
-    expect(err).toBe('');
+    expect(said(err)).toBe('');
     expect(code).toBe(1);
     const r = JSON.parse(out) as AssuranceReport;
     expect(r.sources.invoices).toBe('Stripe invoices (test mode)');
@@ -184,7 +186,7 @@ describe('kirbege assure --invoices-from stripe and --customer-plans', () => {
     writeFileSync(plansFile, 'customer,plan\ncus_bolt,legacy\n');
     const twoArgs = [...args.map((a) => (a === config ? two : a)), '--plan', 'growth'];
     const { out, err } = await cli([...twoArgs, '--customer-plans', plansFile], { env: { STRIPE_SECRET_KEY: KEY }, fetch });
-    expect(err).toBe('');
+    expect(said(err)).toBe('');
     const r = JSON.parse(out) as AssuranceReport;
     // On its legacy 30¢ plan, cus_bolt's invoice is priced correctly: only the duplicate remains.
     expect(r.discrepancies.filter((d) => d.customer === 'cus_bolt').map((d) => [d.category, d.impact.amount])).toEqual([['duplicate_usage', '-270.00']]);
@@ -226,7 +228,7 @@ describe('kirbege assure with usage and invoices from Stripe, and plans no Strip
     // with `plan "enterprise" has no stripe link` and no report (2026-12-16 code review).
     const alone = await run('one-plan.yml', '');
     const beside = await run('three-plans.yml', other('enterprise') + other('flat', '    stripe: { price: price_flat }\n'));
-    expect([alone.err, beside.err]).toEqual(['', '']);
+    expect([alone.err, beside.err].map(said)).toEqual(['', '']);
     const found = (out: string) => (JSON.parse(out) as AssuranceReport).discrepancies.map((d) => [d.customer, d.category, d.confidence, d.impact.amount]);
     expect(found(beside.out)).toEqual(found(alone.out));
     expect(found(beside.out).length).toBeGreaterThan(0);
@@ -264,7 +266,7 @@ describe('kirbege assure on live data (read-only)', () => {
       return catalog(url, init);
     };
     const r = await cli([...base, '--allow-live-read'], { env: { STRIPE_SECRET_KEY: LIVE_RK }, fetch });
-    expect(r.err).toBe('Reading LIVE Stripe data, read-only: only GET requests are sent.\n');
+    expect(said(r.err)).toBe('Reading LIVE Stripe data, read-only: only GET requests are sent.\n');
     const report = JSON.parse(r.out) as AssuranceReport;
     expect(report.sources.billed).toMatch(/\(LIVE, read-only\)$/);
     expect(report.sources.invoices).toBe('Stripe invoices (LIVE, read-only)');

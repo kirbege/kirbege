@@ -96,6 +96,24 @@ describe('checkLedger', () => {
     expect(m).toContain('error: 1 values of model have no plan in dimension.plans');
   });
 
+  it('names a true/false column nothing reads when its name says it marks usage that is not billed, or usage that is', () => {
+    const rows = 'cus_1,5,2026-01-10T00:00:00Z,e1,false,eu\ncus_1,7,2026-01-11T00:00:00Z,e2,true,eu\ncus_2,3,2026-01-12T00:00:00Z,e3,false,us\n';
+    const internal = checkLedger(`customer,quantity,timestamp,id,is_internal,region\n${rows}`, 'usage.csv');
+    expect(internal.unreadBillableFlag).toEqual({ column: 'is_internal', mapping: 'billable: not(is_internal)', marked: 1 });
+    expect(internal.billableRows).toBe(3);
+    expect(internal.problems).toContainEqual({ level: 'warning', message: 'is_internal is not read, so every row counts as billable: it is true on 1 of 3 rows. If it marks usage you do not bill, add under ledgerColumns in the config: billable: not(is_internal). Without it that usage reads as owed, and a customer billed for it is not found.' });
+    expect(internal.ok).toBe(true);
+    // The other way round: true marks what is billed, so the rows that are not true are the ones it would take out.
+    const chargeable = checkLedger(`customer,quantity,timestamp,id,chargeable,region\n${rows}`, 'usage.csv');
+    expect(chargeable.unreadBillableFlag).toEqual({ column: 'chargeable', mapping: 'billable: chargeable', marked: 2 });
+    expect(chargeable.problems.map((p) => p.message).join('\n')).toContain('it is not true on 2 of 3 rows. If it marks usage you bill, add under ledgerColumns in the config: billable: chargeable.');
+    // Read by name or by the mapping, nothing is said; nor for a column of another kind, whatever it is called.
+    expect(checkLedger(`customer,quantity,timestamp,id,billable,region\n${rows}`, 'usage.csv')).toMatchObject({ billableRows: 1, columns: { billable: 'billable' } });
+    expect(checkLedger(`customer,quantity,timestamp,id,billable,region\n${rows}`, 'usage.csv').unreadBillableFlag).toBeUndefined();
+    expect(checkLedger(`customer,quantity,timestamp,id,is_internal,region\n${rows}`, 'usage.csv', { columns: { billable: 'not(is_internal)' } }).unreadBillableFlag).toBeUndefined();
+    expect(checkLedger('customer,quantity,timestamp,id,test_suite\ncus_1,5,2026-01-10T00:00:00Z,e1,checkout\n', 'usage.csv').unreadBillableFlag).toBeUndefined();
+  });
+
   it('a clean export is ready', () => {
     const r = checkLedger('id,customer,quantity,timestamp\ne1,cus_A,1,2026-01-02T00:00:00Z', 'l', { period });
     expect(r.ok).toBe(true);

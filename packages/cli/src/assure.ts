@@ -3,10 +3,10 @@
  * invoices) from files or provider APIs, reconciles them, and reports. Kept apart from the command wiring in
  * cli.ts: this is the product's main path.
  */
-import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { apiBase, pricedByVolume, type SourceSays, FILES_SAY, METER_PROFILE_NAMES, type MeterProfile, PROVIDER_IDS, isProviderId, type ProviderId, ConfigError, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerCsv, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, usageOfReport, submittedFromRecording, invoicesOnce, parseInvoices, type AfterBillingEnded, type Period, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions } from '@kirbege/core';
+import { apiBase, pricedByVolume, type SourceSays, FILES_SAY, METER_PROFILE_NAMES, type MeterProfile, PROVIDER_IDS, isProviderId, type ProviderId, ConfigError, checkLedger, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerCsv, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, usageOfReport, submittedFromRecording, invoicesOnce, parseInvoices, type AfterBillingEnded, type Period, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions } from '@kirbege/core';
 import { contractTerms, fetchMetronomeContracts, fetchMetronomeProductTags, type MetronomeContract } from '@kirbege/metronome';
 import { fetchMetronomeMetric, fetchMetronomeQuantityProperty, MetronomeClient, resolveMetronomeCustomers } from '@kirbege/metronome';
 import { customerMapFromStripeMetadata, fetchStripeMeterErrors, resolvePlanLinks, meterForPlan, StripeClient } from '@kirbege/stripe';
@@ -20,16 +20,45 @@ import { HubUploadError, hubRequest, hubTarget, redactSecrets } from './hub-clie
 /**
  * `kirbege init` marks the values a person must fill in with `# PLACEHOLDER`. A run on them would price every
  * customer with a made-up price and report a wall of confirmed wrong-price findings, so it is refused until they go.
+ *
+ * A marked line counts only while it still holds what `init` wrote (a `your_...` name, the 0.01 price): once the
+ * value is set, a comment left behind is only a comment.
  */
-export function refusePlaceholders(path: string, file: TestFile): void {
+export function placeholdersLeft(path: string, file: TestFile): Array<{ l: string; n: number }> {
   const lines = readFileSync(path, 'utf8').split(/\r?\n/);
-  const marked = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => /#\s*PLACEHOLDER\b/.test(l));
+  const asWritten = (l: string) => { const value = l.slice(0, l.search(/#\s*PLACEHOLDER\b/)); return /\byour_[a-z_]+\b/.test(value) || /unitPrice:\s*["']?0\.01["']?\s*[,}]?/.test(value); };
+  const marked = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => /#\s*PLACEHOLDER\b/.test(l) && asWritten(l));
   if (file.meter.eventName === 'your_event_name' && !marked.some(({ l }) => /eventName/.test(l))) {
     const n = lines.findIndex((l) => /eventName/.test(l)) + 1;
     marked.unshift({ l: lines[n - 1] ?? 'eventName: your_event_name', n });
   }
+  return marked;
+}
+
+export function refusePlaceholders(path: string, file: TestFile): void {
+  const marked = placeholdersLeft(path, file);
   if (marked.length === 0) return;
-  throw new ConfigError(`${path} still has the values \`kirbege init\` left for you to fill in:\n${marked.map(({ l, n }) => `  line ${n}: ${l.trim()}`).join('\n')}\nSet each one (your meter's event name, your price, where the provider counts the usage) and delete its "# PLACEHOLDER" comment.`);
+  throw new ConfigError(`${path} still has the values \`kirbege init\` left for you to fill in:\n${marked.map(({ l, n }) => `  line ${n}: ${l.trim()}`).join('\n')}\nSet each one (your meter's event name, your price, where the provider counts the usage). If your price really is 0.01, delete its "# PLACEHOLDER" comment.`);
+}
+
+/**
+ * An export with a true/false column nothing reads, named like a mark for usage that is not billed (is_internal,
+ * test): the run would price that usage as owed and say nothing. Read from the start of the file only, so a large
+ * export is not read twice; `kirbege ledger check` reads all of it and counts the rows.
+ */
+export function unreadBillableFlagWarning(path: string, columns: TestFile['ledgerColumns'], config: string): string | undefined {
+  try {
+    const buf = Buffer.alloc(1 << 20);
+    const fd = openSync(path, 'r');
+    let n: number;
+    try { n = readSync(fd, buf, 0, buf.length, 0); } finally { closeSync(fd); }
+    const text = buf.subarray(0, n).toString('utf8');
+    const head = n < buf.length ? text : text.slice(0, text.lastIndexOf('\n') + 1);
+    const flag = checkLedger(head, basename(path), columns ? { columns } : {}).unreadBillableFlag;
+    if (!flag) return undefined;
+    const notBilled = flag.mapping.includes('not(');
+    return `${basename(path)} has a column "${flag.column}" that nothing reads, so every row counts as billable. If it marks usage you ${notBilled ? 'do not bill' : 'bill'}, add ${flag.mapping} under ledgerColumns in ${basename(config)}: without it that usage reads as owed, and a customer billed for it is not found (kirbege ledger check counts the rows)`;
+  } catch { return undefined; } // a hint only: the run itself reports a file it cannot read
 }
 
 /** Runs `kirbege assure` with the command line's options and resolves to the exit code. */
@@ -905,6 +934,10 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       ...(Object.keys(customerPlans).length > 0 ? { customerPlans } : {}),
     });
     report.warnings.push(...new Set(adapterWarnings), ...(opts.failOn === 'confirmed' ? neverFails([usageSays, invoicesSay], splitBy?.key, [...(defaultPlanName ? [{ name: defaultPlanName, model: resolvePlan(file, defaultPlanName) }] : []), ...Object.values(customerPlans)].filter((p) => pricedByVolume(p.model)).map((p) => p.name)) : []));
+    if (customerMap?.withoutProvider?.length) {
+      const w = customerMap.withoutProvider;
+      report.warnings.push(`${w.length} ${w.length === 1 ? 'customer' : 'customers'} in ${customerMap.source} ${w.length === 1 ? 'has' : 'have'} no provider ID (${w.slice(0, 3).join(', ')}${w.length > 3 ? ', …' : ''}): any usage of theirs is reported as having no billing customer, to investigate`);
+    }
     // Each Stripe invoice in the evidence links to the Stripe Dashboard, in the mode it was read in.
     if (opts.invoicesFrom === 'stripe') report = withStripeLinks(report, client?.mode === 'live-read' ? 'live' : 'test');
     if (segments && (opts.usageFrom === 'stripe' || opts.invoicesFrom === 'stripe')) {
@@ -912,6 +945,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       report = stripePriceChangeRecovery(report, segments, nowOf(io));
       report.compared.push('each part before a price change against what Stripe billed when the change was made (with prorations on, a line at the old price; with proration_behavior "none", nothing; usage for that part sent after the change is not billed; checked in test mode, 2026-12-05)');
     }
+    if (!totals.found) report.warnings.push(...new Set(opts.ledgers.map((path) => unreadBillableFlagWarning(path, file.ledgerColumns, cliOpts.config)).filter((w): w is string => w !== undefined)));
     if (meterErrorNotes) { report.compared.push(meterErrorNotes.compared); report.warnings.push(...meterErrorNotes.warnings); }
     report.notChecked.push(...currencyNotes, ...contractNotes, ...(providerCredits?.notChecked ?? []));
     if (providerCredits && Object.keys(providerCredits.balances).length) {
@@ -960,7 +994,9 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     }));
     const rank: Record<Confidence, number> = { confirmed: 0, potential: 1, investigate: 2 };
     const failOn = opts.failOn;
-    const failing = failOn !== 'never' && report.discrepancies.some((d) => (d.status === 'open' || d.status === 'investigating') && rank[d.confidence] <= rank[failOn]);
+    const failing = failOn === 'never' ? 0 : report.discrepancies.filter((d) => (d.status === 'open' || d.status === 'investigating') && rank[d.confidence] <= rank[failOn]).length;
+    // Said in words, on standard error: a first run that ends with 1 otherwise reads as a crash, and it is the result.
+    if (failing) io.stderr(`Exit code 1: ${failing} open ${failing === 1 ? 'finding' : 'findings'} of ${failOn === 'confirmed' ? 'confirmed' : `at least ${failOn}`} confidence (failOn: ${failOn}). The run itself completed. failOn in ${basename(cliOpts.config)}, or --fail-on, sets what ends a run with 1.\n`);
     return failing ? EXIT.failed : EXIT.ok;
   } catch (err) {
     if (hub && !(err instanceof HubUploadError)) {

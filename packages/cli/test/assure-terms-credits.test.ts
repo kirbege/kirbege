@@ -15,6 +15,8 @@ const dir = mkdtempSync(join(tmpdir(), 'kirbege-terms-'));
 const BASE = ['assure', '--ledger', join(EX, 'ledger.csv'), '-c', join(EX, 'billing.yml'), '--start', '2026-01-01T00:00:00Z', '--end', '2026-02-01T00:00:00Z',
   '--recording', join(EX, 'recording.jsonl'), '--provider-usage', join(EX, 'provider-usage.csv'), '--invoices', join(EX, 'invoices.json')];
 
+/** Standard error without the line that says why a run ended with 1 (it has a test of its own, in assure.test.ts). */
+const said = (err: string) => err.replace(/^Exit code 1: .*\n/gm, '');
 async function cli(args: string[]) {
   let out = '';
   let err = '';
@@ -29,7 +31,7 @@ const file = (text: string) => {
 };
 const report = async (args: string[]) => {
   const r = await cli([...BASE, ...args, '--json']);
-  expect(r.err).toBe('');
+  expect(said(r.err)).toBe('');
   return JSON.parse(r.out) as AssuranceReport;
 };
 const causes = (r: AssuranceReport) => r.discrepancies.filter((d) => d.cause === 'wrong_discount' || d.cause?.startsWith('credit_')).map((d) => [d.customer, d.cause]);

@@ -12,6 +12,8 @@ const CONFIG = join(EX, 'kirbege.yml');
 const dir = mkdtempSync(join(tmpdir(), 'kirbege-onboarding-'));
 const NOW = () => new Date('2026-02-03T09:00:00Z');
 
+/** Standard error without the line that says why a run ended with 1 (it has a test of its own, in assure.test.ts). */
+const said = (err: string) => err.replace(/^Exit code 1: .*\n/gm, '');
 async function cli(args: string[], extra: Record<string, unknown> = {}) {
   let out = '';
   let err = '';
@@ -27,8 +29,13 @@ writeFileSync(appLedger, `${readFileSync(join(EX, 'ledger.csv'), 'utf8').replace
 describe('assure from the config file', () => {
   it('runs with no flags at all', async () => {
     const r = await cli(['assure', '-c', CONFIG, '--json']);
-    expect(r.err).toBe('');
+    expect(said(r.err)).toBe('');
     expect(r.code).toBe(1); // failOn: confirmed, and three findings are confirmed
+    // Why it ends with 1 is said in words, apart from the report: a first run otherwise reads as a crash.
+    expect(r.err).toBe('Exit code 1: 3 open findings of confirmed confidence (failOn: confirmed). The run itself completed. failOn in kirbege.yml, or --fail-on, sets what ends a run with 1.\n');
+    const potential = await cli(['assure', '-c', CONFIG, '--json', '--fail-on', 'potential']);
+    expect(potential.err).toMatch(/^Exit code 1: \d+ open findings of at least potential confidence \(failOn: potential\)\./);
+    expect(await cli(['assure', '-c', CONFIG, '--json', '--fail-on', 'never'])).toMatchObject({ code: 0, err: '' });
     const report = JSON.parse(r.out) as AssuranceReport;
     expect(report.period).toEqual({ start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' });
     expect(report.summary).toMatchObject({ discrepancies: 4, confirmedUnderBilledMinor: 30000, confirmedOverBilledMinor: 12000 });
@@ -73,6 +80,14 @@ describe('customer mapping', () => {
     ]);
     // The same money as with Stripe's IDs: the mapping changes the names, not the numbers.
     expect(report.summary).toMatchObject({ confirmedUnderBilledMinor: 30000, confirmedOverBilledMinor: 12000 });
+    // An account listed with no provider ID, as an export of the pairs from a database writes one that is not billed,
+    // does not stop the run: it reads as a customer missing from the map, and the report says the map held it so.
+    writeFileSync(map, 'account_id,stripe_customer_id\nacct_acme,cus_acme\nacct_bolt,cus_bolt\nacct_cove,cus_cove\nacct_dune,\n');
+    const blank = await cli(['assure', '-c', CONFIG, '--ledger', appLedger, '--customer-map', map, '--json']);
+    const withBlank = JSON.parse(blank.out) as AssuranceReport;
+    expect(withBlank.discrepancies.map((d) => [d.customer, d.category, d.confidence])).toEqual(report.discrepancies.map((d) => [d.customer, d.category, d.confidence]));
+    expect(withBlank.summary).toEqual(report.summary);
+    expect(withBlank.warnings.join('\n')).toContain('1 customer in customers.csv has no provider ID (acct_dune): any usage of theirs is reported as having no billing customer, to investigate');
   });
 
   it('without a map, says your IDs do not look like Stripe\'s', async () => {
@@ -107,7 +122,7 @@ describe('customer mapping', () => {
     };
     const r = await cli(['assure', '-c', config, '--ledger', appLedger, '--period', '2026-01', '--recording', join(EX, 'recording.jsonl'),
       '--usage-from', 'stripe', '--stripe-customer-metadata', 'app_account', '--json'], { env: { STRIPE_SECRET_KEY: KEY }, fetch });
-    expect(r.err).toBe('');
+    expect(said(r.err)).toBe('');
     const report = JSON.parse(r.out) as AssuranceReport;
     expect(report.discrepancies.map((d) => [d.customer, d.category, d.confidence])).toEqual([
       ['acct_acme', 'missing_usage', 'potential'], // no invoices were read
@@ -142,7 +157,7 @@ describe('kirbege ledger check', () => {
 
 describe('kirbege init', () => {
   it('asks a few questions and writes a kirbege.yml that assure reads', async () => {
-    const { mkdtempSync, readFileSync, existsSync } = await import('node:fs');
+    const { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync } = await import('node:fs');
     const work = mkdtempSync(join(tmpdir(), 'init-'));
     const cwd = process.cwd();
     process.chdir(work);
@@ -159,6 +174,13 @@ describe('kirbege init', () => {
       expect(text).toContain('customers: { file: customers.csv }');
       expect(text).toContain('usage: metronome');
       expect(text).toMatch(/^ {2}failOn: confirmed$/m);
+      // Why a run with over-billing in it can still end with 0 is said where the setting is written.
+      expect(text).toContain('Over-billing read from Metronome is at most potential');
+      // Consent to read live data is not written for the user: the line is there, commented out.
+      expect(text).toMatch(/^ {2}# allowLiveRead: true/m);
+      expect(text).not.toMatch(/^ {2}allowLiveRead/m);
+      expect(r.out).toContain('Uncomment allowLiveRead in kirbege.yml first');
+      expect(r.out).toContain('https://kirbege.com/docs/reconcile/#files');
       expect(r.out).toContain('npx kirbege ledger check');
       // With no export yet, the shortest way to one: totals summed in the database, once the columns are named.
       expect(r.out).toContain('No export yet? Fill in ledgerColumns in kirbege.yml, then: npx kirbege ledger export --table <table> --totals');
@@ -168,7 +190,26 @@ describe('kirbege init', () => {
       expect(refused.code).toBe(2);
       expect(refused.err).toMatch(/line 4: eventName: your_event_name/);
       expect(refused.err).toMatch(/line \d+: usage: \{ type: per_unit, unitPrice: "0\.01" \}/);
-      // Filled in, it parses: assure gets as far as the missing export.
+      // The check of the export says so too, so the run is not where a new user finds out.
+      mkdirSync('exports');
+      writeFileSync('exports/usage.csv', 'customer,quantity,timestamp,id\ncus_1,5,2026-01-10T00:00:00Z,e1\n');
+      writeFileSync('customers.csv', 'customer,provider_customer_id\ncus_1,m_1\n');
+      const checked = await cli(['ledger', 'check']);
+      expect(checked.err).toBe('! kirbege.yml still has 2 values `kirbege init` left for you to fill in (line 4, 12): `kirbege assure` does not run until they are set.\n');
+      rmSync('exports', { recursive: true });
+      rmSync('customers.csv');
+      // One value set and its comment left behind: only the other is still refused.
+      writeFileSync('kirbege.yml', text.replace('your_event_name', 'tokens_used'));
+      const half = await cli(['assure']);
+      expect(half.code).toBe(2);
+      expect(half.err).not.toMatch(/eventName/);
+      expect(half.err).toMatch(/line 12: usage: \{ type: per_unit, unitPrice: "0\.01" \}/);
+      expect(half.err).toContain('If your price really is 0.01, delete its "# PLACEHOLDER" comment.');
+      // Both set, both comments left: a comment is only a comment, and assure gets as far as the missing export.
+      writeFileSync('kirbege.yml', text.replace('your_event_name', 'tokens_used').replace('unitPrice: "0.01"', 'unitPrice: "0.00001"'));
+      expect(readFileSync('kirbege.yml', 'utf8').match(/# PLACEHOLDER/g)).toHaveLength(2);
+      expect((await cli(['assure'])).err).toMatch(/exports\/usage\.csv/);
+      // A price that really is 0.01 runs once its comment is deleted.
       writeFileSync('kirbege.yml', text.replace('your_event_name', 'tokens_used').replace(/\s*# PLACEHOLDER[^\n]*/g, ''));
       const run = await cli(['assure']);
       expect(run.err).toMatch(/exports\/usage\.csv/);

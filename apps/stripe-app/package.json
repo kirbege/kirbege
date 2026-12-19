@@ -11,7 +11,7 @@
     "upload": "stripe apps upload"
   },
   "dependencies": {
-    "@kirbege/stripe": "0.2.0",
+    "@kirbege/stripe": "0.2.1",
     "@stripe/ui-extension-sdk": "9.4.0",
     "stripe": "^17.7.0"
   }

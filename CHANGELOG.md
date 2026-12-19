@@ -3,6 +3,35 @@
 Changes that matter to someone using Kirbege: the CLI, the packages, the report format and the hub. Versions
 follow [semantic versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
+## 0.2.1
+
+### Changed
+
+- **A customer map row with no provider ID no longer stops `assure`.** An account listed with your ID and an empty
+  provider ID is read as a customer with no mapping: its usage is reported as having no billing customer, to
+  investigate, and the report warns how many such rows the map held. A row with no ID of yours is still refused.
+- **`kirbege init` no longer writes your consent to read live data.** `allowLiveRead: true` is written commented
+  out, and the next steps start with a Stripe test-mode key. Uncomment the line to read a live account (every
+  Metronome, Lago, Orb, OpenMeter, Polar, Chargebee and 3scale token needs it). Existing config files are unchanged.
+- `init` says beside `failOn: confirmed` that over-billing read from a provider is at most potential, and that
+  `failOn: potential` fails on it too. The help for `--customer-map` names the headers it reads.
+- **`ledger check` and `assure` warn about a column that looks like it marks usage you do not bill and that nothing
+  reads.** A true/false column named like `is_internal`, `test`, `free`, `sandbox` or `demo` (or `chargeable`,
+  `paid`) with no `billable` mapping used to be listed as ignored and nothing more: every row then counted as
+  billable, internal usage read as owed, and a customer billed for it was not found. The warning gives the line to
+  add (`billable: not(is_internal)`); `ledger check --json` has it as `unreadBillableFlag`. Findings do not change.
+- **A `# PLACEHOLDER` comment left behind no longer stops `assure`.** A line `kirbege init` marked is refused only
+  while it still holds what `init` wrote (`your_event_name`, the 0.01 price). `ledger check` now says when such
+  values are left, so `assure` is not where you find out.
+- **`assure` says why it ends with 1.** When open findings reach the `failOn` level, the last line on standard error
+  gives their number and the level. The exit codes are unchanged.
+
+### Documentation
+
+- The format of the files `assure` reads in place of a provider (`--provider-usage`, `--invoices`) is documented:
+  https://kirbege.com/docs/reconcile/#files. The section now has a whole `kirbege.yml` for a first run from files.
+- The AI token billing guide says at the top where to start with one price for every token and a table of your own.
+
 ## 0.2.0
 
 ### Renamed
