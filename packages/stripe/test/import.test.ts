@@ -163,6 +163,22 @@ describe('kirbege import --from stripe (CLI)', () => {
     expect(drift).toBe(0);
   });
 
+  it('names the next step for the file it changed: the scenarios to re-run when it has some, the check against Stripe when it has none', async () => {
+    const tested = await run(['--plan', 'api=price_usage'], EXISTING);
+    expect(tested.code).toBe(0);
+    expect(tested.out).toContain(`run kirbege run ${tested.path}: scenarios that expected the old prices will now fail`);
+    expect(tested.out).not.toContain('kirbege drift');
+    // A config that only reconciles: the same file with its scenarios taken out.
+    const reconciles = await run(['--plan', 'api=price_usage'], EXISTING.slice(0, EXISTING.indexOf('scenarios:')));
+    expect(reconciles.code).toBe(0);
+    expect(reconciles.out).toContain(`Review the change, then check it with kirbege drift ${reconciles.path} --from stripe.`);
+    expect(reconciles.out).not.toContain('scenarios');
+    // The count comes from the file as written, so the merge reports it.
+    const imported = await importStripePlans(client(), [{ plan: 'api', price: 'price_usage' }]);
+    expect(mergeImport(EXISTING, imported, 'f.yml').scenarios).toBe(1);
+    expect(mergeImport(undefined, imported, 'f.yml').scenarios).toBe(0);
+  });
+
   it('is the same command as `kirbege import --from stripe` and `kirbege drift --from stripe`', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kirbege-import-'));
     const path = join(dir, 'kirbege.yml');

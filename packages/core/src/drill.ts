@@ -210,8 +210,11 @@ export interface DrillRun {
   requests?: number;
   units?: DrillUnits[];
   differences?: DrillDifference[];
-  /** Problems `check` found in this run's recording, by name: what in the sending explains the difference. */
-  problems?: { check: string; title: string }[];
+  /**
+   * Problems `check` found in this run's recording, by name: what in the sending explains the difference.
+   * `titleInTotal`: the title with no meter named ("units of 2 meters"), where the title splits the units by meter.
+   */
+  problems?: { check: string; title: string; titleInTotal?: string }[];
   recording?: string;
 }
 
@@ -325,6 +328,9 @@ const totalsOf = (ds: DrillDifference[]): DrillDifferenceTotals => ({
 /** A note without the paths of the machine it was written on: file names only. */
 const withoutPaths = (text: string) => text.replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/:'"]+)+[\\/]([^\s\\/:'"]+)/g, '$1').slice(0, 500);
 
+/** The longest title a scorecard holds. */
+const SCORECARD_TITLE = 300;
+
 export function drillScorecard(r: DrillResult, source: { generatedAt: string; commit?: string; ref?: string }): DrillScorecard {
   return {
     schema: 1, generatedAt: source.generatedAt, periodStart: r.periodStart, periodEnd: r.periodEnd,
@@ -337,7 +343,9 @@ export function drillScorecard(r: DrillResult, source: { generatedAt: string; co
         customers: new Set((run.units ?? []).map((u) => u.customer)).size,
       } : {}),
       ...(run.status === 'differs' ? { differences: totalsOf(run.differences ?? []) } : {}),
-      ...(run.problems?.length ? { problems: run.problems.map((p) => ({ check: p.check, title: p.title })) } : {}),
+      // A scorecard keeps verdicts and totals: the title with no meter's name in it, and never longer
+      // than what is accepted when it is sent (parseDrillScorecard).
+      ...(run.problems?.length ? { problems: run.problems.map((p) => ({ check: p.check, title: (p.titleInTotal ?? p.title).slice(0, SCORECARD_TITLE) })) } : {}),
       // A note can quote an error of the command: only for a run that could not be scored, and without paths.
       ...(run.status === 'not_run' && run.note ? { note: withoutPaths(run.note) } : {}),
     })),
@@ -388,7 +396,7 @@ export function parseDrillScorecard(body: unknown): DrillScorecard {
         const q = obj(raw2, `runs[${i}].problems[${j}]`);
         const check = text(q.check, 40, `runs[${i}].problems[${j}].check`);
         if (!/^[a-z_]+$/.test(check)) fail(`runs[${i}].problems[${j}].check`);
-        return { check, title: text(q.title, 300, `runs[${i}].problems[${j}].title`) };
+        return { check, title: text(q.title, SCORECARD_TITLE, `runs[${i}].problems[${j}].title`) };
       }) } : {}),
       ...(status === 'not_run' && r.note !== undefined ? { note: text(r.note, 500, `runs[${i}].note`) } : {}),
     };

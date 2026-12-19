@@ -127,5 +127,8 @@ export async function importFromStripe(file: string, opts: { plan: string[]; bas
   io.stdout(`${merged.changes.join('\n')}\n`);
   io.stdout(existing === undefined
     ? `\nNext: run your app's tests under kirbege record --config ${file} and assert what each customer should owe (POST /__kirbege/expect), or add scenarios to the file.\n`
-    : `\nReview the change, then run kirbege run ${file}: scenarios that expected the old prices will now fail.\n`);
+    // A config that only reconciles has no scenario for a new price to fail: its next step is the check against Stripe.
+    : merged.scenarios > 0
+      ? `\nReview the change, then run kirbege run ${file}: scenarios that expected the old prices will now fail.\n`
+      : `\nReview the change, then check it with kirbege drift ${file} --from stripe.\n`);
 }

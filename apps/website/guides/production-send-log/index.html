@@ -41,6 +41,7 @@
       <div class="article-meta"><span>Updated December 2026</span><span>5 minute read</span></div>
 
       <p class="lede">Without a send log, Kirbege compares totals: “Acme was billed 1,300 tokens fewer than your records show.” With one, it names the event: “evt_3 was never sent”, or “the retry of evt_7 went out under a new identifier.” That’s the difference between knowing and fixing.</p>
+      <!-- ai-prompt: send-log -->
 
       <h2 id="what">What it records</h2>
       <p>One line per usage request: the identifier, customer, quantity and timestamp, plus whether the provider took it (accepted, rejected, failed, or no response). Never keys, headers or any other field. Writing it never slows or breaks a request: if the file can’t be written, it warns once and carries on.</p>

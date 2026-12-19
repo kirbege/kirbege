@@ -14,7 +14,7 @@ import type { BilledSource, InvoiceLayer } from './invoices.js';
 import type { GrownResend, TotalReset, UnitsDiffer } from './events.js';
 import type { Settlement } from './settle.js';
 import type { RepeatedRows } from './ledger.js';
-import { traceTotals } from './trace.js';
+import { sentAhead, traceTotals } from './trace.js';
 import type { Decimal } from '../decimal.js';
 
 /**
@@ -129,6 +129,8 @@ function unitsNotKnown(d: Draft, ref: string, why: string): void {
 const MAX_LINES_CITED = 25;
 
 /** What a count above the ledger rests on, said on every finding that claims it. */
+/** What a finding rests on where the count is the recorder's, in a test (submittedByRecorder). */
+const recorderCounted = (input: EngineContext['input']): Evidence => ({ kind: 'model', ref: input.submittedSource ?? 'recording', detail: 'a test: Kirbege\'s recorder answered every request as the provider, so what it counted, by its model of the provider\'s rules, stands for the provider\'s count. Against the real provider the same sends may be counted differently' });
 const assumesComplete = (customer: string): Evidence => ({ kind: 'model', ref: 'assumption', detail: `potential, not confirmed: it is an over-charge only if your records hold all of ${customer}'s billable usage for the period (no second sender, no rows filtered out, nothing cut at the period's edges)` });
 
 /** "2", "1000", "0.001", "1.25": a ratio for a sentence. */
@@ -288,13 +290,15 @@ export function compareTotals(
 
   /**
    * How much of a surplus is a count above the ledger itself, and so a potential over-charge. Only against the
-   * provider's count, or invoices that state the period's usage. Never more than the count stands above the recorded
+   * provider's count, invoices that state the period's usage, or the count of Kirbege's recorder where it answered
+   * every request as the provider in a test (submittedByRecorder). Never more than the count stands above the recorded
    * total once the events already reported as counted beyond the ledger are taken off: a surplus that exists only
    * because the send log predicts a shortfall the count does not show is the model and the count disagreeing. And
    * nothing for a customer the ledger has no row for at all: the export may not cover them.
    */
   const firmExcess = (c: string, l: Decimal, b: Decimal, residual: Decimal): Decimal => {
-    const comparable = billedSource === 'provider' || (billedSource === 'invoice' && Boolean(layers.invoicedUsageExact?.has(c)));
+    const comparable = billedSource === 'provider' || (billedSource === 'invoice' && Boolean(layers.invoicedUsageExact?.has(c)))
+      || (billedSource === 'model' && input.submittedByRecorder === true);
     if (!comparable || !(l.greaterThan(0) || knownToLedger.has(c))) return new D(0);
     const reported = (countedBeyond.get(c) ?? []).reduce((t, d) => (withdrawn.has(d) ? t : t.minus(d.units!)), new D(0));
     return D.max(D.min(residual.neg(), b.minus(l).minus(reported)), 0);
@@ -584,6 +588,37 @@ export function compareTotals(
           explained.set(c, others.minus(surplus));
         }
       }
+      // A test recording, with no count read from a provider or an invoice: Kirbege's recorder answered every request as
+      // the provider, so what it counted is the count (submittedByRecorder). An event it counted that the ledger lacks
+      // is then the same finding as a count above the ledger (firmExcess): potential, for a customer the ledger knows.
+      // A production send log never sets it, and the same event read from one stays to investigate.
+      // Negative sends the ledger lacks are read first, as they are against a provider's count: what they took back is
+      // no excess any more. All of it: the recorder counted neither, and neither is reported. A part: the count is
+      // above the ledger by less than these sends carry, and which of them is still counted is not known, so none is
+      // claimed.
+      if (billedSource === 'model' && input.submittedByRecorder === true && !undated.has(c)) {
+        const beyondLedger = over.filter((d) => !withdrawn.has(d));
+        const takenBack = corrections.filter((d) => !withdrawn.has(d));
+        const gross = sum(beyondLedger).neg();
+        const credit = sum(takenBack);
+        if (takenBack.length > 0 && beyondLedger.length > 0 && gross.minus(credit).abs().lessThanOrEqualTo(tol)) {
+          withdraw([...beyondLedger, ...takenBack]);
+          explained.set(c, (explained.get(c) ?? new D(0)).plus(gross).minus(credit));
+          over = [];
+          const n = beyondLedger.length;
+          warnings.push(`${takenBack.length} negative ${takenBack.length === 1 ? 'send' : 'sends'} for ${c} (${fmt(credit)} units) ${takenBack.length === 1 ? 'is' : 'are'} not in the ledger, and ${takenBack.length === 1 ? 'takes' : 'take'} back what ${n === 1 ? 'the send' : `the ${n} sends`} counted beyond the ledger added (${fmt(gross)} units): the recorder, as the provider in this test, counted ${countedFor} with both in, so neither is reported.`);
+        } else if (takenBack.length > 0) {
+          for (const d of beyondLedger) {
+            d.evidence.push({ kind: 'model', ref: input.submittedSource ?? 'recording', detail: `negative sends the ledger lacks took back ${fmt(credit)} of the ${fmt(gross)} units these sends added for ${c}: which of them is still counted is not known, so none is rated above "to investigate"` });
+          }
+        } else if (l.greaterThan(0) || knownToLedger.has(c)) {
+          for (const d of beyondLedger) {
+            if (d.cause !== 'not_in_ledger') continue;
+            claimable(d);
+            d.evidence.push(recorderCounted(input), assumesComplete(c));
+          }
+        }
+      }
       // Findings read from the send log and the ledger side by side: another quantity, another customer, refused in the
       // provider's report. The log says what was sent; only the count says what stands now, and a difference put right
       // since (by hand, from another sender) is in it and not in the log. A count that holds these findings' units, on
@@ -646,13 +681,17 @@ export function compareTotals(
         if (unshown.greaterThan(tol)) warnings.push(`The send log reads ${fmt(unshown)} units of ${c}'s as counted beyond the records or not yet taken back, and ${src === 'invoice' ? 'the invoice' : 'the provider'}'s total does not show them: nothing is reported as missing for them.`);
         residual = below;
       }
-      if (residual.abs().lessThanOrEqualTo(tol) || residual.isZero()) continue;
+      // Read from the send log's dates, with nothing to match event by event: usage sent beyond what the ledger holds up to
+      // the time it was sent, and still beyond it at the period's last send. Looked for even where the totals agree: units
+      // sent twice and units never sent can cancel out exactly.
+      const ahead = src === 'model' && !eventLevel && !undated.has(c) ? sentAhead(ctx, c) : undefined;
+      if (!ahead && (residual.abs().lessThanOrEqualTo(tol) || residual.isZero())) continue;
       leftOver.add(c);
       const fromProvider = src === 'provider';
       // The provider counted more than the send log's requests predict: units that reached it another way, or a send the
       // log lacks. Not where the requests themselves carry the excess (the same send twice, with no identifier).
       const aboveSent = fromProvider && Boolean(input.submitted) && (layers.predicted === undefined || b.greaterThan((layers.predicted.get(c) ?? new D(0)).plus(tol)));
-      const shortfall = residual.isPositive();
+      let shortfall = residual.isPositive();
       if (shortfall && src === 'invoice' && (at ? partlyInvoiced(c, b) : partial)) {
         layers.awaited?.add(c);
         continue;
@@ -704,6 +743,27 @@ export function compareTotals(
         });
         if (residual.minus(u).abs().lessThanOrEqualTo(tol)) continue;
         residual = residual.minus(u);
+      }
+      // Sent ahead of the records (above): reported on its own and taken out of the difference, so that units sent twice
+      // and units never sent are not netted into one smaller total.
+      if (ahead) {
+        const firm = input.submittedByRecorder === true && (l.greaterThan(0) || knownToLedger.has(c));
+        drafts.push({
+          category: firm ? 'not_in_ledger' : 'unexplained_difference', confidence: firm ? 'potential' : 'investigate', customer: c, key: 'sent_ahead',
+          cause: 'sent_ahead_of_usage',
+          title: `From ${ahead.at}, ${fmt(ahead.units)} more units had been sent for ${c} than your records hold up to then, to the period's last send: most often usage sent twice, which ${firm ? 'the recorder, as the provider in this test, counted' : 'the provider counts'} twice`,
+          expected: fmt(l), actual: fmt(b), measure: 'units', units: ahead.units.neg(),
+          evidence: [
+            ...evidence, ...ahead.evidence,
+            { kind: 'model', ref: 'by time', detail: 'a sender that dates usage before it happens (a total dated at the start of the time it covers) reads the same way: check how the sends are dated' },
+            ...(firm
+              ? [recorderCounted(input), assumesComplete(c)]
+              : [{ kind: 'model', ref: input.submittedSource ?? 'send log', detail: 'read from the send log alone, with no count from the provider: to investigate' } satisfies Evidence]),
+          ],
+        });
+        residual = residual.plus(ahead.units);
+        shortfall = residual.isPositive();
+        if (residual.abs().lessThanOrEqualTo(tol) || residual.isZero()) continue;
       }
       // A running total that fell inside the period explains a shortfall on a meter that keeps the last value: the
       // provider bills the value after the fall. It is said on either finding below; it names the cause only where
@@ -803,7 +863,7 @@ export function compareTotals(
       } else if (!shortfall && !undated.has(c) && firmExcess(c, l, b, residual).greaterThan(tol)) {
         // The mirror of provider_shortfall, one class lower: the count is the provider's own, and it is an
         // over-charge only if the ledger is complete, which nothing in the inputs can show.
-        const side = src === 'invoice' ? 'invoice' : 'provider';
+        const side = src === 'invoice' ? 'invoice' : src === 'model' ? 'recorder' : 'provider';
         const excess = firmExcess(c, l, b, residual);
         const hints: Evidence[] = [];
         const free = nonBillable.get(c);
@@ -815,11 +875,12 @@ export function compareTotals(
           hints.push({ kind: 'model', ref: 'multiple', detail: `${c}: the ${side} ${side === 'invoice' ? 'bills' : 'counted'} exactly ${times.toString()} times the recorded total: every event may have been counted ${times.toString()} times (a batch sent again), or the two sides do not count the same thing` });
         }
         if (!l.greaterThan(0)) hints.push({ kind: 'ledger', ref: input.usageSource ?? 'ledger', detail: `${c}: your records have rows for this customer, and no billable usage in the period` });
+        if (side === 'recorder') hints.push(recorderCounted(input));
         if (aboveSent) hints.push({ kind: 'model', ref: 'send log', detail: 'the provider counted more than the requests in the send log predict: usage that reached it another way (a second sender, a manual entry), or a send the log does not hold' });
         drafts.push({
           category: 'not_in_ledger', confidence: 'potential', customer: c, key: 'total',
           cause: 'provider_excess',
-          title: `The ${side === 'invoice' ? 'invoice bills' : 'provider counted'} ${fmt(excess)} units more than the ledger for ${c}${eventLevel && !at ? ', beyond what the event-by-event findings explain' : ''}`,
+          title: `The ${side === 'invoice' ? 'invoice bills' : side === 'recorder' ? 'recorder, as the provider in this test, counted' : 'provider counted'} ${fmt(excess)} units more than the ledger for ${c}${eventLevel && !at ? ', beyond what the event-by-event findings explain' : ''}`,
           expected: fmt(l), actual: fmt(b), measure: 'units', units: excess.neg(),
           evidence: [...evidence, ...hints, assumesComplete(c)],
         });

@@ -1,5 +1,5 @@
 /** Scheduled jobs claimed in Postgres: once per period across processes, kept across restarts, taken over when a lease expires. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../src/db.js';
 import { testDb } from './helpers.js';
 import { silentLogger } from '../src/log.js';
@@ -9,8 +9,13 @@ import type { Logger } from '../src/log.js';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 1, 0, min));
 
+// Each test's database is closed when the test ends: an in-memory Postgres holds over 200 MB, and the eight of this
+// file left open came to 2.3 GB in one worker, most of a CI runner's 3 GB for the whole job.
+const open: Db[] = [];
+afterEach(async () => { await Promise.all(open.splice(0).map((d) => d.close().catch(() => undefined))); });
 async function freshDb() {
   const db = await testDb(); // PGlite, or a real Postgres with HUB_TEST_DATABASE_URL (CI's hub-postgres job)
+  open.push(db);
   await migrate(db);
   return db;
 }

@@ -155,6 +155,22 @@ describe('the scorecard: what a drill found, with nothing that names a customer'
     expect(describeDifferenceTotals(card.ledger!)).toBe('5 units billed in the next period instead');
   });
 
+  it('takes a problem\'s title with no meter named, and never longer than a scorecard accepts', () => {
+    const meters = ['anthropic_sonnet_input_tokens', 'anthropic_sonnet_output_tokens', 'anthropic_haiku_input_tokens', 'anthropic_haiku_output_tokens', 'anthropic_opus_input_tokens'];
+    const split = `5 events dated in a billing period reached Stripe more than 1 h after it ended: ${meters.map((m, i) => `${(i + 1) * 1000} units of ${m}`).join(' and ')} are not on that period's invoice`;
+    expect(split.length).toBeGreaterThan(300);
+    const inTotal = '5 events dated in a billing period reached Stripe more than 1 h after it ended: units of 5 meters are not on that period\'s invoice';
+    const withProblems = (problems: NonNullable<DrillResult['runs'][number]['problems']>): DrillResult => ({ ...result, runs: result.runs.map((run, i) => (i === 2 ? { ...run, problems } : run)) });
+    const card = drillScorecard(withProblems([{ check: 'after_invoice_closed', title: split, titleInTotal: inTotal }]), { generatedAt: '2026-02-03T10:00:00Z' });
+    expect(card.runs[2]!.problems).toEqual([{ check: 'after_invoice_closed', title: inTotal }]);
+    expect(JSON.stringify(card)).not.toContain('anthropic');
+    expect(parseDrillScorecard(JSON.parse(JSON.stringify(card)))).toEqual(card);
+    // A long title with no shorter form is cut, so that the scorecard is still accepted.
+    const cut = drillScorecard(withProblems([{ check: 'after_invoice_closed', title: split }]), { generatedAt: '2026-02-03T10:00:00Z' });
+    expect(cut.runs[2]!.problems![0]!.title).toHaveLength(300);
+    expect(parseDrillScorecard(JSON.parse(JSON.stringify(cut)))).toEqual(cut);
+  });
+
   it('reads one back, keeping only its own fields', () => {
     const card = drillScorecard(result, { generatedAt: '2026-02-03T10:00:00Z' });
     const sent = JSON.parse(JSON.stringify(card)) as Record<string, unknown> & { runs: Record<string, unknown>[] };

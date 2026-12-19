@@ -6,7 +6,7 @@
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { apiBase, pricedByVolume, type SourceSays, FILES_SAY, METER_PROFILE_NAMES, type MeterProfile, PROVIDER_IDS, isProviderId, type ProviderId, ConfigError, checkLedger, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerCsv, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, usageOfReport, submittedFromRecording, invoicesOnce, parseInvoices, type AfterBillingEnded, type Period, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions } from '@kirbege/core';
+import { apiBase, pricedByVolume, type SourceSays, FILES_SAY, METER_PROFILE_NAMES, type MeterProfile, PROVIDER_IDS, isProviderId, type ProviderId, ConfigError, checkLedger, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerCsv, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, usageOfReport, submittedFromRecording, invoicesOnce, parseInvoices, type AfterBillingEnded, type Period, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions, writtenByRecorder } from '@kirbege/core';
 import { contractTerms, fetchMetronomeContracts, fetchMetronomeProductTags, type MetronomeContract } from '@kirbege/metronome';
 import { fetchMetronomeMetric, fetchMetronomeQuantityProperty, MetronomeClient, resolveMetronomeCustomers } from '@kirbege/metronome';
 import { customerMapFromStripeMetadata, fetchStripeMeterErrors, resolvePlanLinks, meterForPlan, StripeClient } from '@kirbege/stripe';
@@ -264,7 +264,12 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     const dim = file.dimension;
     if (dim && opts.customerPlans) throw new ConfigError('--customer-plans cannot be combined with dimension pricing yet');
     const planName = opts.plan ?? (plans.length === 1 ? plans[0]! : undefined);
-    if (planName === undefined && !dim) throw new ConfigError(`Several plans are defined (${plans.join(', ')}); choose one with --plan`);
+    if (planName === undefined && !dim) {
+      // With a file of customer plans the run still needs this one: it prices the customers the file leaves out.
+      throw new ConfigError(`Several plans are defined (${plans.join(', ')}): set assure.plan in the config, or pass --plan. ${opts.customerPlans
+        ? `It prices any customer that ${opts.customerPlans} does not list`
+        : 'If customers are on different plans, also give assure.customerPlans a CSV of customer,plan'}`);
+    }
     const period = { start: opts.start, end: opts.end };
     // A price change inside the period: usage is split by event time and each part priced with its own plan.
     let segments = file.priceChanges ? priceSegments(period, planName!, file.priceChanges) : null;
@@ -326,6 +331,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       else earlyWarnings.push('Metronome events in the recording are counted as 1 each: set --quantity-property to the property your billable metric sums (its aggregation key), or read usage from Metronome so Kirbege can take it from the metric.');
     }
     let submitted: SubmittedEvent[] | undefined;
+    let byRecorder = false;
     if (opts.recording) {
       const recordingOpts = {
         ...(opts.customerKey ? { customerKey: opts.customerKey } : {}),
@@ -347,6 +353,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
         earlyWarnings.push(`${fileNames(opts.recordings)} holds requests for ${providers.join(' and ')}: this run reads the ${mine} requests and leaves the others out (meter.profile chooses the provider; without one, --usage-from or --invoices-from).`);
       }
       submitted = submittedFromRecording(file, recorded, period, fileNames(opts.recordings), dim ? { dimensionKey: dim.key, dimensionValues: Object.keys(dim.plans) } : {});
+      byRecorder = opts.recordings.length > 0 && opts.recordings.every((f) => writtenByRecorder(readText(f)));
     }
     let client: StripeClient | undefined;
     const stripeClient = () => (client ??= makeStripeClient(io, Boolean(opts.allowLiveRead)));
@@ -883,7 +890,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       ...(Object.keys(providerSubscribedFor).length > 0 ? { providerSubscribedFor } : {}),
       ...(Object.keys(countedBy).length > 0 ? { countedBy } : {}),
       ...(Object.keys(unitUnknown).length > 0 ? { unitUnknown } : {}),
-      ...(submitted ? { submitted, submittedSource: fileNames(opts.recordings) } : {}),
+      ...(submitted ? { submitted, submittedSource: fileNames(opts.recordings), ...(byRecorder ? { submittedByRecorder: true } : {}) } : {}),
       ...(invoices ? { invoices, invoicesSource: invoicesSource! } : {}),
       ...(Object.keys(invoicesHeldBack).length > 0 ? { invoicesHeldBack } : {}),
       ...(previousReport ? { previousUsage: { period: previousReport.period, source: basename(opts.previous!), usage: usageOfReport(previousReport) } } : {}),

@@ -137,7 +137,9 @@ describe('CI uploads without a stored token', () => {
   }, 60_000);
 
   it('refuses a token not valid yet, one too long to be a token, and one signed with a key the provider publishes for something else', async () => {
-    const { exchange, trust } = await setUp();
+    // Six hubs in one test: each is closed when its part is done. An in-memory Postgres holds over 200 MB, and all six
+    // open at once (1.7 GB) got this file's worker killed at a CI runner's 3 GB limit when the other worker was busy too.
+    const { hub: first, exchange, trust } = await setUp();
     await trust({});
     expect((await exchange(github({ nbf: now() + 600 }))).body.error).toContain('not valid yet');
     expect((await exchange(github({ nbf: now() - 5 }))).status).toBe(200);
@@ -147,6 +149,7 @@ describe('CI uploads without a stored token', () => {
     expect(long.body.error).toContain('too long');
     expect((await exchange(github({ padding: 'x'.repeat(20_000) }))).status).toBe(413);
     expect((await exchange(`${'A'.repeat(4000)}.${'A'.repeat(4000)}`)).status).toBe(401);
+    await first.db.close();
     // The provider's keys document lists the token's key id as an encryption key, or for another algorithm: it signs
     // nothing here. Its keys served from another host are not read at all.
     for (const published of [{ ...jwk, use: 'enc' }, { ...jwk, alg: 'RSA-OAEP-256' }, { ...jwk, kty: 'EC' }, { ...jwk, n: 'AQAB' }]) {
@@ -156,6 +159,7 @@ describe('CI uploads without a stored token', () => {
         : { status: 200, json: async () => ({ keys: [published] }) }) });
       await hub.trust({});
       expect((await hub.exchange(github())).status, JSON.stringify(published).slice(0, 60)).toBe(401);
+      await hub.hub.db.close();
     }
     clearCiKeyCache();
     const asked: string[] = [];

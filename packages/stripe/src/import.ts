@@ -159,6 +159,8 @@ export interface MergeResult {
   text: string;
   /** Human-readable list of what changed. */
   changes: string[];
+  /** How many test scenarios the file holds: a changed price fails those that expected the old one. */
+  scenarios: number;
 }
 
 /** Writes imported plans (and the meter's event name and aggregation) into a scenario file's text. */
@@ -226,10 +228,11 @@ export function mergeImport(existing: string | undefined, result: ImportResult, 
   }
 
   const text = doc.toString({ lineWidth: 0 });
+  let scenarios: number;
   try {
-    parseTestFileText(text, sourceName, 'yaml', { resolveEventsFile: () => [] });
+    scenarios = parseTestFileText(text, sourceName, 'yaml', { resolveEventsFile: () => [] }).scenarios.length;
   } catch (err) {
     throw new StripeImportError(`The imported file would not be valid, so nothing was written:\n${(err as Error).message}`);
   }
-  return { text, changes };
+  return { text, changes, scenarios };
 }

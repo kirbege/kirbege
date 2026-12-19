@@ -81,7 +81,9 @@ describe('in-process faults', () => {
     expect((await post(r.fetch, 'a')).status).toBe(200);
     t = Date.parse('2026-01-15T13:30:00Z');
     expect((await post(r.fetch, 'b')).status).toBe(503);
-    const written = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { outcome?: string; fault?: string; status?: number; sentAt: string; body: { identifier: string } });
+    const written = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { by?: string; outcome?: string; fault?: string; status?: number; sentAt: string; body: { identifier: string } });
+    // Every line, failed or not, says the recorder wrote it: in a test its count is the provider's.
+    expect(written.every((l) => l.by === 'kirbege record')).toBe(true);
     expect(written.map((l) => [l.body.identifier, l.outcome ?? 'recorded', l.fault ?? '', l.status])).toEqual([
       ['a', 'failed', 'failed', 503], ['a', 'failed', 'rate_limited', 429], ['a', 'recorded', '', 200], ['b', 'failed', 'outage', 503],
     ]);
@@ -244,7 +246,7 @@ describe('Stripe\'s v2 meter event requests', () => {
     const res = await r.fetch('https://meter-events.stripe.com/v2/billing/meter_event_stream', json({ events }));
     expect([res.status, await res.json()]).toEqual([200, {}]);
     const line = JSON.parse(readFileSync(file, 'utf8').trim()) as { provider: string; api: string; status: number; body: { events: unknown[] } };
-    expect(line).toMatchObject({ provider: 'stripe', api: 'v2', status: 200 });
+    expect(line).toMatchObject({ provider: 'stripe', api: 'v2', status: 200, by: 'kirbege record' });
     expect(line.body.events).toHaveLength(2);
     expect(r.journal()[0]).toMatchObject({ provider: 'stripe', outcome: 'recorded', events: 2, customers: ['cus_1', 'cus_unknown'] });
   });

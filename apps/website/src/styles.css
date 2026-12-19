@@ -221,6 +221,15 @@ select { appearance: none; padding-right: 36px; background-image: linear-gradien
 .install button:hover { background: var(--sunken); color: var(--ink); }
 .install button:active { transform: none; box-shadow: none; }
 
+/* A prompt for an AI coding agent: its name and a copy button, one line on what it does and, on the prompts page, the text. */
+.ai-prompt { border: 1px solid var(--rule-strong); border-left: 3px solid var(--carbon); border-radius: 10px; background: var(--surface); padding: 14px 18px 12px; }
+.ai-prompt > * + * { margin-top: 8px; }
+.ai-prompt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.ai-prompt-title { font-weight: 600; margin: 0; }
+.ai-prompt-kind { display: inline-block; font-size: var(--step--2); font-weight: 600; line-height: 1.5; padding: 1px 8px; border-radius: 5px; background: var(--carbon-soft); color: var(--carbon); margin-right: 6px; vertical-align: 0.1em; }
+.ai-prompt-about { color: var(--ink-2); font-size: var(--step--1); }
+.ai-prompt-text { margin: 10px 0 4px; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; font-size: var(--step--1); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 26rem; overflow-y: auto; color: var(--ink); }
+
 /* ---------- Shared pieces ---------- */
 .table-scroll { overflow-x: auto; }
 .chip { display: inline-block; font-size: var(--step--2); font-weight: 600; line-height: 1.5; padding: 1px 9px; border-radius: 999px; white-space: nowrap; }

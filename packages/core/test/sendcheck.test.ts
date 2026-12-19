@@ -78,6 +78,77 @@ describe('checkRecording: a send log read on its own', () => {
     expect(r.findings).toEqual([]);
   });
 
+  it('the same usage sent again after Stripe forgot its identifier is counted twice: a problem', () => {
+    const r = check([
+      { at: '2026-01-10T12:00:00Z', id: 'x', value: 5 }, { at: '2026-01-10T13:00:00Z', id: 'y', customer: 'cus_b', value: 2 },
+      { at: '2026-01-11T18:00:00Z', id: 'x', value: 5, ts: '2026-01-10T12:00:00Z' }, { at: '2026-01-11T19:00:00Z', id: 'y', customer: 'cus_b', value: 2, ts: '2026-01-10T13:00:00Z' },
+    ]);
+    const f = found(r).counted_again!;
+    expect(f).toMatchObject({ level: 'problem', events: 2, units: '7' });
+    expect(f.title).toBe('2 events were sent again with the same usage under an identifier Stripe had already forgotten (more than 24 h after the first): 7 units are counted twice');
+    expect(f.examples[0]).toContain('first sent 30 h earlier (line 1)');
+    // Inside the window it is a repeat the provider drops; for another customer it is not the same usage.
+    expect(found(check([{ at: '2026-01-10T12:00:00Z', id: 'x', value: 5 }, { at: '2026-01-11T11:00:00Z', id: 'x', value: 5 }])).counted_again).toBeUndefined();
+    expect(found(check([{ at: '2026-01-10T12:00:00Z', id: 'x', value: 5 }, { at: '2026-01-11T18:00:00Z', id: 'x', value: 5, customer: 'cus_b' }])).counted_again).toBeUndefined();
+    expect(formatSendCheck(r)).toContain('or counted twice');
+    // Two meters: their units are given apart, never added together.
+    const two = found(check([
+      { at: '2026-01-10T12:00:00Z', id: 'r', value: 1, name: 'requests' }, { at: '2026-01-10T12:00:00Z', id: 'b', value: 900, name: 'bytes' },
+      { at: '2026-01-11T18:00:00Z', id: 'r', value: 1, name: 'requests' }, { at: '2026-01-11T18:00:00Z', id: 'b', value: 900, name: 'bytes' },
+    ])).counted_again!;
+    expect(two.title).toContain(': 900 units of bytes and 1 unit of requests are counted twice');
+    expect(two).toMatchObject({ units: '901', unitsByEventName: { requests: '1', bytes: '900' } });
+    // The same title with no meter named, for where names are not kept (a drill's scorecard): it says how many
+    // meters, and gives no number made of bytes and requests added together.
+    expect(two.titleInTotal).toBe('2 events were sent again with the same usage under an identifier Stripe had already forgotten (more than 24 h after the first): units of 2 meters are counted twice');
+    expect(two.titleInTotal).not.toContain('901');
+    // More than five meters: too many to name each, and the title gives no sum either.
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const six = found(check(names.flatMap((name, i) => [{ at: '2026-01-10T12:00:00Z', id: name, value: 10 ** i, name }, { at: '2026-01-11T18:00:00Z', id: name, value: 10 ** i, name }]))).counted_again!;
+    expect(six.title).toContain(': units of 6 meters are counted twice');
+    expect(six.title).not.toContain('111111');
+    expect(six.titleInTotal).toBeUndefined();
+    expect(f.titleInTotal).toBeUndefined();
+  });
+
+  it('a replay after the identifier was forgotten is not counted twice where the meter keeps one value', () => {
+    const replay = [{ at: '2026-01-10T12:00:00Z', id: 'x', value: 5 }, { at: '2026-01-11T18:00:00Z', id: 'x', value: 5, ts: '2026-01-10T12:00:00Z' }];
+    expect(found(check(replay)).counted_again).toMatchObject({ level: 'problem', units: '5' });
+    // One event per hour: the replay is the hour's value again, and the meter keeps one. A note, and the run has no problem.
+    const hourly = check(replay, { meter: { eventTimeWindow: 'hour' } });
+    expect(found(hourly).counted_again).toBeUndefined();
+    expect(found(hourly).window_repeated).toMatchObject({ level: 'note', events: 1 });
+    expect(hourly.findings.some((x) => x.level === 'problem')).toBe(false);
+    // The last value of the period: the same total again changes nothing.
+    expect(check(replay, { meter: { aggregation: 'last' } }).findings.some((x) => x.level === 'problem')).toBe(false);
+    // Dated in another hour, the replay is a second event of the meter: counted twice.
+    const moved = check([replay[0]!, { ...replay[1]!, ts: '2026-01-10T14:00:00Z' }], { meter: { eventTimeWindow: 'hour' } });
+    expect(found(moved).counted_again).toMatchObject({ level: 'problem', units: '5' });
+  });
+
+  it('an event refused for want of the identifier its provider requires never arrived: a problem, with its units', () => {
+    const orb = (status: number, key?: string) => JSON.stringify({
+      provider: 'orb', sentAt: '2026-01-10T12:00:00Z', status,
+      body: { events: [{ ...(key ? { idempotency_key: key } : {}), external_customer_id: 'cus_a', event_name: 'api', timestamp: '2026-01-10T12:00:00Z', properties: { amount: 40 } }] },
+    });
+    const opts = { recording: { quantityProperty: 'amount' } };
+    const refused = checkRecording(orb(400), 'send.jsonl', opts);
+    expect(found(refused).never_resent).toMatchObject({ level: 'problem', events: 1, units: '40', title: '1 event failed or was refused and never reached Orb afterwards: 40 units' });
+    expect(found(refused).never_resent!.examples[0]).toContain('(no identifier) · cus_a · 40 units');
+    expect(formatSendCheck(refused)).not.toContain('Nothing found');
+    // Accepted all the same (a log that says so): an event with no identifier, a risk.
+    const taken = checkRecording(orb(200), 'send.jsonl', opts);
+    expect(taken.findings.map((x) => [x.check, x.level])).toEqual([['no_identifier', 'risk']]);
+    // Sent again with its identifier and taken: the same usage arrived, and nothing is left to report. One resend
+    // makes good one refused event, and usage of another quantity makes good none.
+    expect(checkRecording([orb(400), orb(200, 'k1')].join('\n'), 'send.jsonl', opts).findings).toEqual([]);
+    expect(found(checkRecording([orb(400), orb(400), orb(200, 'k1')].join('\n'), 'send.jsonl', opts)).never_resent).toMatchObject({ events: 1, units: '40' });
+    expect(found(checkRecording([orb(200, 'k1'), orb(400)].join('\n'), 'send.jsonl', opts)).never_resent).toMatchObject({ events: 1, units: '40' });
+    expect(found(checkRecording([orb(400), orb(200, 'k1').replace('"amount":40', '"amount":41')].join('\n'), 'send.jsonl', opts)).never_resent).toMatchObject({ events: 1, units: '40' });
+    // With its identifier and refused, it is the same problem as before.
+    expect(found(checkRecording(orb(400, 'k1'), 'send.jsonl', opts)).never_resent).toMatchObject({ events: 1, units: '40' });
+  });
+
   it('a send that failed and whose identifier never arrives afterwards; one that is sent again is fine', () => {
     const r = check([
       { at: '2026-01-10T12:00:00Z', id: 'kept', value: 3, outcome: 'failed', status: 503 },
@@ -133,6 +204,21 @@ describe('checkRecording: a send log read on its own', () => {
     const r = check(totals, { meter: { aggregation: 'last' } });
     expect(found(r).total_fell).toMatchObject({ level: 'problem', events: 1 });
     expect(found(r).total_fell!.examples[0]).toContain('fell from 900 at 2026-01-12T12:00:00Z');
+  });
+
+  it('a running total that falls is found for events with no time of their own: the provider dates them when they arrive', () => {
+    const lago = (sentAt: string, total: number) => JSON.stringify({
+      provider: 'lago', sentAt, status: 200,
+      body: { event: { transaction_id: `t-${sentAt}`, external_subscription_id: 'cus_a', code: 'api', properties: { total } } },
+    });
+    const text = [lago('2026-01-10T12:00:00Z', 100), lago('2026-01-11T12:00:00Z', 140), lago('2026-01-12T12:00:00Z', 20)].join('\n');
+    const r = checkRecording(text, 'send.jsonl', { recording: { quantityProperty: 'total' }, meter: { aggregation: 'last' } });
+    expect(found(r).total_fell).toMatchObject({ level: 'problem', events: 1 });
+    expect(found(r).total_fell!.examples[0]).toContain('fell from 140 at 2026-01-12T12:00:00Z');
+    expect(found(r).no_timestamp).toMatchObject({ level: 'risk', events: 3 });
+    // The same for Stripe events sent with no timestamp.
+    const stripe = check([{ at: '2026-01-10T12:00:00Z', id: 't1', value: 100, ts: null }, { at: '2026-01-11T12:00:00Z', id: 't2', value: 140, ts: null }, { at: '2026-01-12T12:00:00Z', id: 't3', value: 20, ts: null }], { meter: { aggregation: 'last' } });
+    expect(found(stripe).total_fell).toMatchObject({ level: 'problem', events: 1 });
   });
 
   it('a running total that starts again where a period starts is not a fall, and each meter has its own total', () => {
@@ -240,7 +326,7 @@ describe('checkRecording: a send log read on its own', () => {
 
   it('prints problems first, each with what to do and its examples, and says what it could not check', () => {
     const text = formatSendCheck(check([{ at: '2026-01-10T12:00:00Z', ts: null }, { at: '2026-01-10T14:15:00Z', id: 'o', value: 1 }, { at: '2026-01-10T14:45:00Z', id: 'o', value: 3, status: 400 }]));
-    expect(text).toContain('1 problem, 2 risks, 0 notes. Problems are usage the provider did not count, by its answer in the log or by its rules as Kirbege models them; nothing here is a measured loss.');
+    expect(text).toContain('1 problem, 2 risks, 0 notes. Problems are usage the provider did not count, or counted twice, by its answer in the log or by its rules as Kirbege models them; nothing here is a measured loss.');
     expect(text.indexOf('✗ 1 send repeated')).toBeLessThan(text.indexOf('! 1 of 2 events were sent with no identifier'));
     expect(text).toContain('    line 3: o · cus_a · 3 units · sent 2026-01-10T14:45:00Z · 1 were counted under it (line 2)');
     expect(text).toContain('Not checked:\n  - Whether all usage was sent');

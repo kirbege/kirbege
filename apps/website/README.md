@@ -21,6 +21,14 @@ list (add a new docs page to `DOCS_PAGES` there and to `src/pages.ts`), and `<!-
 next page. The documentation was one page until December 2026; `src/docs-moved.ts` sends links to its old
 `/docs/#section` anchors to the page each section moved to.
 
+**AI prompts** are written once in `src/ai-prompts.ts` and filled into the pages at build time, like the navigation:
+`<!-- ai-prompt: scan -->` becomes that prompt's name and Copy button, and `/guides/ai-prompts/` shows them all with
+their text and the rules they carry. A guide never shows a prompt's text: an agent sent to the guide by one prompt
+would read another's instructions there. A prompt names a task and sends the agent to the page that describes it; it does not repeat
+the page. `test/ai-prompts.test.ts` checks that every address in a prompt is a page and section of the site, that
+every command and flag is one the CLI has, and that each prompt is on a page. With `SITE_URL`, the build also writes
+`/llms.txt`: every page with its description, for an agent.
+
 **Early-access requests:** the pricing page's form posts to `/api/early-access`, the site's own Worker (`worker/index.ts`, run only for `/api/*`). The Worker sends each request to support@kirbege.com as an email through Resend, with the visitor as the reply address, and stores nothing. It needs one secret, set once: `npx wrangler secret put RESEND_API_KEY` (a Resend key with sending access only), and the sender in `wrangler.jsonc` (`EARLY_ACCESS_FROM`) must be at a domain verified in Resend. Until the secret is set, and in local development where the Worker does not run, the form stays hidden and the page asks for an email to support@kirbege.com instead (the `data-signup-fallback` block beside the form). `test/early-access.test.ts` covers the route. Another form can post elsewhere with a `data-endpoint` attribute or `VITE_SIGNUP_ENDPOINT` at build time, to a service that accepts `{"email","source"}` JSON POSTs.
 
 **Search and social metadata:** `src/seo.ts` adds a canonical URL, Open Graph and Twitter cards, structured data

@@ -16,7 +16,7 @@ import { parseRecording, type RecordedEvent, type RecordingOptions } from './rec
 export type SendCheckName =
   | 'resend_grew' | 'never_resent' | 'after_invoice_closed' | 'total_fell'
   | 'window_replaced' | 'no_identifier' | 'no_timestamp' | 'identifier_reused' | 'refused_repeatedly'
-  | 'arrived_in_grace' | 'failed_without_identifier' | 'window_repeated';
+  | 'arrived_in_grace' | 'failed_without_identifier' | 'window_repeated' | 'counted_again';
 
 /** problem: usage the provider did not count, by its answer or its rules. risk: a way of sending that loses or doubles usage when something fails. */
 export type SendCheckLevel = 'problem' | 'risk' | 'note';
@@ -32,6 +32,10 @@ export interface SendFinding {
   units?: string;
   /** Units given back (a refund, a correction: sent as a negative quantity), never taken off `units`. */
   unitsGivenBack?: string;
+  /** When the events are of more than one meter: `units` split by event name, since a request and a byte do not add up. */
+  unitsByEventName?: Record<string, string>;
+  /** With `unitsByEventName`: the title with no meter named and no units ("units of 2 meters"), for where names are not kept (a drill's scorecard). */
+  titleInTotal?: string;
   /** Up to five, as "line 12: <identifier> · <customer> · 40 units · 2026-01-31T23:10:00Z". */
   examples: string[];
 }
@@ -76,6 +80,8 @@ interface Sent {
   /** The provider answered it with a refusal. */
   refused: boolean;
   hasId: boolean;
+  /** The provider requires an identifier and the event has none (Lago, Orb, Metronome, OpenMeter). */
+  lacksRequiredId: boolean;
 }
 
 const HOUR = 3_600_000;
@@ -117,14 +123,37 @@ function read(text: string, source: string, opts: RecordingOptions): { sessions:
     const session = rec.session === undefined || rec.session === null ? '' : String(rec.session);
     const list = sessions.get(session) ?? [];
     for (const e of events) {
-      list.push({ e, line: idx + 1, at, ts: e.timeAssumed ? null : parseTimestamp(e.timestamp), q: quantityOf(e.quantity), failed, refused, hasId: !e.id.startsWith('auto:') && !e.id.startsWith('unreadable:') });
+      list.push({ e, line: idx + 1, at, ts: e.timeAssumed ? null : parseTimestamp(e.timestamp), q: quantityOf(e.quantity), failed, refused, hasId: !/^(auto|unreadable|missing-[a-z-]+):/.test(e.id), lacksRequiredId: /^missing-[a-z-]+:/.test(e.id) });
     }
     sessions.set(session, list);
   });
   return { sessions, requests, failedLines, ...(provider !== undefined ? { provider } : {}) };
 }
 
-interface Tally { events: number; units: Decimal; back: Decimal; examples: string[]; extra: number; latest: number }
+/**
+ * The events refused for want of an identifier that no later send in the log makes good. A later event with an
+ * identifier, taken by the provider, for the same customer, event name, quantity and time is the same usage sent
+ * again; each stands for one refused event. An event with no time of its own is matched to nothing.
+ */
+function notSentAgain(refused: Sent[], items: Sent[]): Sent[] {
+  if (refused.length === 0) return refused;
+  const sameUsage = (s: Sent) => [s.e.eventName, s.e.customer, s.e.quantity, s.e.timestamp].join('\u0000');
+  const place = new Map(items.map((s, i) => [s, i]));
+  const taken = new Map<string, number[]>();
+  items.forEach((s, i) => {
+    if (!s.hasId || s.failed || s.refused || s.e.timeAssumed) return;
+    taken.set(sameUsage(s), [...(taken.get(sameUsage(s)) ?? []), i]);
+  });
+  return refused.filter((s) => {
+    const later = s.e.timeAssumed ? undefined : taken.get(sameUsage(s));
+    const at = later?.findIndex((i) => i > place.get(s)!) ?? -1;
+    if (at < 0) return true;
+    later!.splice(at, 1);
+    return false;
+  });
+}
+
+interface Tally { events: number; units: Decimal; back: Decimal; examples: string[]; extra: number; latest: number; byName: Map<string, Decimal>; /** Word the title with no meter named. */ unnamed?: boolean }
 const example = (s: Sent, note = '') => `line ${s.line}: ${s.hasId ? s.e.id : '(no identifier)'} · ${s.e.customer} · ${s.e.quantity} ${s.e.quantity === '1' ? 'unit' : 'units'}${Number.isNaN(s.at) ? '' : ` · sent ${iso(s.at)}`}${note ? ` · ${note}` : ''}`;
 
 /** Calendar month starts (UTC) from `from` to `to`, both included. */
@@ -179,9 +208,10 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
 
   const tallies = new Map<SendCheckName, Tally>();
   const tally = (check: SendCheckName, s: Sent | null, units?: Decimal | null, note?: string) => {
-    const t = tallies.get(check) ?? { events: 0, units: new Decimal(0), back: new Decimal(0), examples: [], extra: 0, latest: 0 };
+    const t = tallies.get(check) ?? { events: 0, units: new Decimal(0), back: new Decimal(0), examples: [], extra: 0, latest: 0, byName: new Map<string, Decimal>() };
     t.events++;
     if (units?.isNegative()) t.back = t.back.plus(units.neg()); else if (units) t.units = t.units.plus(units);
+    if (units?.isPositive() && s) t.byName.set(s.e.eventName, (t.byName.get(s.e.eventName) ?? new Decimal(0)).plus(units));
     if (s && t.examples.length < 5) t.examples.push(example(s, note));
     tallies.set(check, t);
     return t;
@@ -194,21 +224,48 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
     const reached = items.filter((s) => !s.failed);
     const delivered = reached.filter((s) => !s.refused);
 
+    // When the provider dates an event: by its own time, or, when it has none, by when it arrived.
+    const when = (s: Sent): number | null => s.ts ?? (Number.isNaN(s.at) ? null : s.at);
+    // A meter that keeps one event per hour or day: the window an event falls in.
+    const size = meter.eventTimeWindow === 'hour' ? HOUR : 24 * HOUR;
+    const windowOf = (s: Sent): string | null => {
+      const t = when(s);
+      return t === null ? null : `${s.e.eventName}\u0000${s.e.customer}\u0000${Math.floor(t / size)}`;
+    };
+
     // Identifiers: what the provider holds first, and what was sent under the same one afterwards.
     const held = new Map<string, Sent>();
     const grown = new Map<string, Sent>();
     const repeats = new Map<string, { n: number; s: Sent }>();
     const unsettled = new Map<string, Sent>();
+    // Refused for want of the identifier the provider requires: the same event sent again is refused again, and no
+    // identifier ties a later send to it. It never arrived, unless the same usage (customer, event name, quantity
+    // and time) is sent later with its identifier and taken: the application put the request right.
+    const refusedWithoutId: Sent[] = [];
     for (const s of items) {
       if (!s.hasId) {
         if (s.failed) tally('failed_without_identifier', s);
+        else if (s.refused && s.lacksRequiredId) refusedWithoutId.push(s);
         continue;
       }
       const id = s.e.idempotencyKey ?? s.e.id;
       const prior = held.get(id);
       if (s.failed || (s.refused && !prior)) { unsettled.set(id, s); continue; }
       const forgotten = prior && dedupe !== null && !Number.isNaN(s.at) && !Number.isNaN(prior.at) && s.at - prior.at > dedupe * HOUR;
-      if (!prior || forgotten) { if (!s.refused) { held.set(id, s); unsettled.delete(id); } continue; }
+      if (!prior || forgotten) {
+        if (!s.refused) {
+          // The same usage under an identifier the provider no longer remembers: a replay it counts a second time.
+          // Another amount is left as a new event: nothing in the log says it is the same usage.
+          // Not on a meter that keeps one value: the last value of a period stays what it was, and so does the one
+          // event of an hour or day when the replay falls in the same one (window_repeated says so).
+          const absorbed = prior !== undefined && (meter.aggregation === 'last' || (Boolean(meter.eventTimeWindow) && windowOf(s) !== null && windowOf(s) === windowOf(prior)));
+          if (forgotten && !absorbed && s.e.customer === prior.e.customer && s.q !== null && prior.q !== null && s.q.equals(prior.q)) {
+            tally('counted_again', s, s.q, `first sent ${span(s.at - prior.at)} earlier (line ${prior.line})`);
+          }
+          held.set(id, s); unsettled.delete(id);
+        }
+        continue;
+      }
       const sameUsage = s.e.customer === prior.e.customer && s.q !== null && prior.q !== null && s.q.equals(prior.q);
       if (sameUsage) { repeats.set(id, { n: (repeats.get(id)?.n ?? 0) + 1, s }); continue; }
       if (s.e.customer === prior.e.customer && s.q !== null && prior.q !== null && s.q.greaterThan(prior.q)) {
@@ -229,12 +286,7 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
     }
 
     // A meter that keeps one event per hour or day: the events of each customer's window, in arrival order.
-    const size = meter.eventTimeWindow === 'hour' ? HOUR : 24 * HOUR;
     const windows = new Map<string, Sent[]>();
-    const windowOf = (s: Sent): string | null => {
-      const t = s.ts ?? (Number.isNaN(s.at) ? null : s.at);
-      return t === null ? null : `${s.e.eventName}\u0000${s.e.customer}\u0000${Math.floor(t / size)}`;
-    };
     if (meter.eventTimeWindow) {
       for (const s of delivered) {
         const k = windowOf(s);
@@ -250,9 +302,10 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
     // Events of which the meter keeps one, in the order that decides which: by their own time, or by arrival in a window.
     const slotOf = (s: Sent): string | null => {
       if (meter.eventTimeWindow) return windowOf(s);
-      return s.ts === null ? null : `${s.e.eventName}\u0000${s.e.customer}\u0000${periodOf(s.ts)}`;
+      const t = when(s);
+      return t === null ? null : `${s.e.eventName}\u0000${s.e.customer}\u0000${periodOf(t)}`;
     };
-    const rank = (s: Sent): number => (meter.eventTimeWindow ? (Number.isNaN(s.at) ? s.line : s.at) : s.ts!);
+    const rank = (s: Sent): number => (meter.eventTimeWindow ? (Number.isNaN(s.at) ? s.line : s.at) : when(s)!);
     const after = (a: Sent, b: Sent) => rank(a) > rank(b) || (rank(a) === rank(b) && a.line > b.line);
     const lastOf = (list: Sent[]) => list.reduce<Sent | undefined>((m, s) => (m === undefined || after(s, m) ? s : m), undefined);
     const slots = new Map<string, Sent[]>();
@@ -287,7 +340,7 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
       const units = replaces ? leftOut([s], holds) : new Map([[s, s.q!.minus(before.q!)]]);
       if (units.has(s)) tally('resend_grew', s, units.get(s) ?? null, `${before.e.quantity} were counted under it (line ${before.line})`);
     }
-    const never = [...unsettled].filter(([id]) => !held.has(id)).map(([, s]) => s);
+    const never = [...[...unsettled].filter(([id]) => !held.has(id)).map(([, s]) => s), ...notSentAgain(refusedWithoutId, items)];
     for (const [s, units] of leftOut(never, holds)) tally('never_resent', s, units, s.failed ? 'failed' : 'refused');
 
     // Usage dated in a period that arrived after the period ended.
@@ -309,16 +362,17 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
     if (meter.aggregation === 'last') {
       const byCustomer = new Map<string, Sent[]>();
       for (const s of delivered) {
-        if (s.ts === null || s.q === null) continue;
+        // An event with no time of its own is dated when it arrives: it has its place in the order all the same.
+        if (when(s) === null || s.q === null) continue;
         const k = `${s.e.eventName}\u0000${s.e.customer}`;
         byCustomer.set(k, [...(byCustomer.get(k) ?? []), s]);
       }
       for (const list of byCustomer.values()) {
-        list.sort((a, b) => a.ts! - b.ts! || a.line - b.line);
+        list.sort((a, b) => when(a)! - when(b)! || a.line - b.line);
         for (let i = 1; i < list.length; i++) {
           // A total that starts again where a billing period starts is the count beginning anew, as it should.
-          const newPeriod = ends.some((e) => list[i - 1]!.ts! < e && list[i]!.ts! >= e);
-          if (!newPeriod && list[i]!.q!.lessThan(list[i - 1]!.q!)) tally('total_fell', list[i]!, null, `fell from ${list[i - 1]!.e.quantity} at ${list[i]!.e.timestamp}`);
+          const newPeriod = ends.some((e) => when(list[i - 1]!)! < e && when(list[i]!)! >= e);
+          if (!newPeriod && list[i]!.q!.lessThan(list[i - 1]!.q!)) tally('total_fell', list[i]!, null, `fell from ${list[i - 1]!.e.quantity} at ${list[i]!.ts === null ? iso(list[i]!.at) : list[i]!.e.timestamp}`);
         }
       }
     }
@@ -338,11 +392,19 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
   const delivered = all.filter((s) => !s.failed && !s.refused).length;
   const window = meter.eventTimeWindow ?? 'window';
   /** "40 units", "40 units, and 10 given back": what was used and what was taken back are never netted. */
+  const perMeter = (t: Tally) => t.byName.size > 1 && t.byName.size <= 5 && [...t.byName.values()].reduce((a, b) => a.plus(b), new Decimal(0)).equals(t.units);
   const units = (t: Tally, is?: string, are?: string) => {
     const verb = (n: Decimal) => (is ? ` ${n.equals(1) ? is : are}` : '');
-    const used = `${fmt(t.units)} ${t.units.equals(1) ? 'unit' : 'units'}`;
+    // Units of different meters (requests and bytes) are not added together: each meter's are given apart. Where
+    // they cannot be (more than five meters, or a title that names none), the title gives no number at all, since
+    // one made of bytes and requests means nothing.
+    const several = t.byName.size > 1;
+    const used = several && perMeter(t) && !t.unnamed
+      ? [...t.byName].sort(([a], [b]) => a.localeCompare(b)).map(([name, n]) => `${fmt(n)} ${n.equals(1) ? 'unit' : 'units'} of ${name}`).join(' and ')
+      : several ? `units of ${t.byName.size} meters`
+        : `${fmt(t.units)} ${t.units.equals(1) ? 'unit' : 'units'}`;
     const back = `${fmt(t.back)} ${t.back.equals(1) ? 'unit' : 'units'} given back`;
-    if (t.back.isZero()) return `${used}${verb(t.units)}`;
+    if (t.back.isZero()) return `${used}${verb(several ? new Decimal(2) : t.units)}`;
     if (t.units.isZero()) return `${back}${verb(t.back)}`;
     return `${used}, and ${back}${are ? `, ${are}` : ''}`;
   };
@@ -351,6 +413,11 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
       level: 'problem',
       title: (t) => `${plural(t.events, 'send')} repeated an identifier ${providerWord} already held, carrying more units than the first: ${units(t, 'was', 'were')} not counted`,
       advice: 'The provider keeps the first event under an identifier and refuses the rest, whatever they carry. An application that sends a difference again after it has grown, under the same identifier, loses the growth when it takes "already exists" as delivered. Record what is being sent before sending it; on a retry send that same amount, and send the rest under a new identifier.',
+    },
+    counted_again: {
+      level: 'problem',
+      title: (t) => `${plural(t.events, 'event')} ${t.events === 1 ? 'was' : 'were'} sent again with the same usage under an identifier ${providerWord} had already forgotten (more than ${span((dedupe ?? 0) * HOUR)} after the first): ${units(t, 'is', 'are')} counted twice`,
+      advice: 'The provider only remembers identifiers for a while, so a replay or backfill after that is counted again. Before sending again, skip events already delivered: keep a record of what was sent, longer than any replay can be late.',
     },
     never_resent: {
       level: 'problem',
@@ -410,7 +477,7 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
   };
   const order: SendCheckLevel[] = ['problem', 'risk', 'note'];
   const findings: SendFinding[] = [...tallies.entries()]
-    .map(([check, t]) => ({ check, level: TEXT[check].level, title: TEXT[check].title(t), advice: TEXT[check].advice, events: t.events, ...(t.units.isZero() ? {} : { units: fmt(t.units) }), ...(t.back.isZero() ? {} : { unitsGivenBack: fmt(t.back) }), examples: t.examples }))
+    .map(([check, t]) => ({ check, level: TEXT[check].level, title: TEXT[check].title(t), advice: TEXT[check].advice, events: t.events, ...(t.units.isZero() ? {} : { units: fmt(t.units) }), ...(t.byName.size > 1 ? { unitsByEventName: Object.fromEntries([...t.byName].map(([k, v]) => [k, fmt(v)])) } : {}), ...(perMeter(t) ? { titleInTotal: TEXT[check].title({ ...t, unnamed: true }) } : {}), ...(t.back.isZero() ? {} : { unitsGivenBack: fmt(t.back) }), examples: t.examples }))
     .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
 
   const notChecked: string[] = ['Whether all usage was sent: that needs your own record of what was used (kirbege assure --ledger).'];
@@ -437,7 +504,7 @@ export function formatSendCheck(r: SendCheckResult): string {
   out.push('');
   const count = (l: SendCheckLevel) => r.findings.filter((f) => f.level === l).length;
   if (r.findings.length === 0) out.push('Nothing found in how the usage was sent.');
-  else out.push(`${plural(count('problem'), 'problem')}, ${plural(count('risk'), 'risk')}, ${plural(count('note'), 'note')}. Problems are usage the provider did not count, by its answer in the log or by its rules as Kirbege models them; nothing here is a measured loss.`);
+  else out.push(`${plural(count('problem'), 'problem')}, ${plural(count('risk'), 'risk')}, ${plural(count('note'), 'note')}. Problems are usage the provider did not count, or counted twice, by its answer in the log or by its rules as Kirbege models them; nothing here is a measured loss.`);
   for (const f of r.findings) {
     out.push('');
     out.push(`${MARK[f.level]} ${f.title}`);

@@ -67,3 +67,42 @@ describe('a config with several plans', () => {
     expect(report.customers.every((c) => c.priceUnknown === undefined)).toBe(true);
   });
 });
+
+describe('several plans and none chosen for the run', () => {
+  /** Files only: two plans, a usage export and what the provider counted, and no assure.plan. */
+  async function stopped(assure: string, files: Record<string, string> = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'kirbege-plan-'));
+    writeFileSync(join(dir, 'kirbege.yml'), `version: 1
+meter: { eventName: tokens }
+plans:
+  pro: { currency: usd, usage: { type: per_unit, unitPrice: "0.02" } }
+  basic: { currency: usd, usage: { type: per_unit, unitPrice: "0.01" } }
+assure: { ledger: ledger.csv, period: 2026-01, usage: { file: counted.csv }, failOn: never${assure} }
+`);
+    writeFileSync(join(dir, 'ledger.csv'), 'id,customer,quantity,timestamp\ne1,acme,1000,2026-01-10T00:00:00Z\ne2,bolt,500,2026-01-10T00:00:00Z\n');
+    writeFileSync(join(dir, 'counted.csv'), 'customer,quantity\nacme,1000\nbolt,500\n');
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    let err = '';
+    const io = { stdout: () => {}, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-02-20T09:00:00Z'), env: {} };
+    const code = await main(['assure', '-c', join(dir, 'kirbege.yml')], io as never);
+    return { code, err };
+  }
+
+  it('names the setting as well as the flag, and the file for customers on different plans', async () => {
+    const { code, err } = await stopped('');
+    expect(code).not.toBe(0);
+    expect(err).toMatch(/Several plans are defined \(pro, basic\): set assure\.plan in the config, or pass --plan\. If customers are on different plans, also give assure\.customerPlans a CSV of customer,plan/);
+  });
+
+  it('beside a customer-plans file that lists everyone, says what the run\'s plan is for', async () => {
+    const { code, err } = await stopped(', customerPlans: plans.csv', { 'plans.csv': 'customer,plan\nacme,basic\nbolt,pro\n' });
+    expect(code).not.toBe(0);
+    expect(err).toMatch(/set assure\.plan in the config, or pass --plan\. It prices any customer that \S*plans\.csv does not list/);
+  });
+
+  it('with the run\'s plan set, the file decides for those it lists', async () => {
+    const { code, err } = await stopped(', plan: pro, customerPlans: plans.csv', { 'plans.csv': 'customer,plan\nacme,basic\n' });
+    expect(err).not.toMatch(/Several plans/);
+    expect(code).toBe(0);
+  });
+});

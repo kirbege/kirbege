@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLedger, customerMapFrom, formatLedgerCheck, parseCustomerMap, parseLedger, resolvePeriod } from '../src/index.js';
+import { checkLedger, customerMapFrom, formatAssurance, formatLedgerCheck, parseCustomerMap, parseLedger, resolvePeriod } from '../src/index.js';
 import { reconcileRevenue } from './known.js';
 
 describe('resolvePeriod', () => {
@@ -50,6 +50,18 @@ describe('customer maps', () => {
     expect(r.summary.confirmedUnderBilledMinor).toBe(0);
     expect(r.summary.investigateMinor).toBe(500);
     expect(r.discrepancies[0]!.title).toMatch(/acct_2 has 5 units of usage but no Stripe customer in map.csv/);
+    // The totals leave that customer out, and say so: a check of the same export counts two customers and 15 units.
+    expect(formatAssurance(r)).toContain('1 customer · 1 record · 10 units recorded · 10 billed\n  Not in these totals: 1 customer with no billing customer (to investigate, below).');
+  });
+
+  it('says nothing is left out of the totals when every customer is mapped', () => {
+    const r = reconcileRevenue({
+      period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, aggregation: 'sum', detectedAt: '2026-02-02T00:00:00Z',
+      plan: { name: 'p', model: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '1' } } },
+      usage: parseLedger('customer,quantity\nacct_1,10\nacct_2,5', 'l'),
+      providerTotals: { acct_1: '10', acct_2: '5' },
+    });
+    expect(formatAssurance(r)).not.toContain('Not in these totals');
   });
 });
 

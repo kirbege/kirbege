@@ -138,6 +138,12 @@ A session is one test against a fresh account: its own identifiers, fault number
 clock. `reset` starts a new one. Every line in the file carries its session's label (`"session": "1"`, `"2"`, … in
 order, or the name you gave).
 
+Every line also says the recorder wrote it: `"by": "kirbege record"`. The recorder answered each request as the
+provider, so when every line of a `--recording` carries it, `kirbege assure` takes what the recorder counted as the
+provider's count, and units billed beyond your records are potential over-billing (never confirmed). A production send
+log has no such mark, and an excess read from it alone stays to investigate. A file with one line without the mark
+(joined with a send log, or edited by hand) is read as a send log.
+
 Tests that run at the same time must not share a session, or they would share fault numbers and identifiers. Each
 names its own, either in the base URL or in a header, and uses the same name on control requests:
 

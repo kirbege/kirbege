@@ -59,13 +59,30 @@ function initSignupForms(): void {
   });
 }
 
-/** Buttons with data-copy="<element id>" copy that element's text. */
+/**
+ * Buttons with data-copy="<element id>" copy that element's text. A button with data-copy-text copies the text it
+ * carries, which the page does not show: where that cannot be done, it goes to where the text can be read
+ * (data-copy-from).
+ */
 function initCopyButtons(): void {
-  document.querySelectorAll<HTMLButtonElement>('button[data-copy]').forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>('button[data-copy], button[data-copy-text]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const label = btn.textContent;
+      const carried = btn.dataset.copyText;
+      if (carried !== undefined) {
+        const elsewhere = () => { if (btn.dataset.copyFrom) location.assign(btn.dataset.copyFrom); };
+        try {
+          navigator.clipboard.writeText(carried).then(() => {
+            btn.textContent = 'Copied';
+            setTimeout(() => (btn.textContent = label), 1500);
+          }, elsewhere);
+        } catch {
+          elsewhere();
+        }
+        return;
+      }
       const target = document.getElementById(btn.dataset.copy!);
       if (!target) return;
-      const label = btn.textContent;
       const select = () => {
         const range = document.createRange();
         range.selectNodeContents(target);

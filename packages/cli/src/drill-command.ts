@@ -144,7 +144,7 @@ export async function drill(command: string[], opts: DrillOptions, io: Io): Prom
     try {
       run.units = drillTotals(text, `${s.name}.jsonl`, { periodStart: opts.periodStart, periodEnd: opts.periodEnd, ...(meter ? { meter } : {}), recording });
       run.problems = checkRecording(text, `${s.name}.jsonl`, { recording, ...(meter ? { meter } : {}), periodEnds: [opts.periodEnd] })
-        .findings.filter((f) => f.level === 'problem').map((f) => ({ check: f.check, title: f.title }));
+        .findings.filter((f) => f.level === 'problem').map((f) => ({ check: f.check, title: f.title, ...(f.titleInTotal !== undefined ? { titleInTotal: f.titleInTotal } : {}) }));
     } catch (err) {
       run.note = /session/.test((err as Error).message)
         ? `${(err as Error).message}. The command started more than one recorder session; under the drill, use one session for the whole run.`

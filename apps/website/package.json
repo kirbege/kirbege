@@ -1,6 +1,6 @@
 {
   "name": "@kirbege/website",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -11,8 +11,8 @@
     "og": "${CHROME:-chromium} --headless --hide-scrollbars --virtual-time-budget=5000 --window-size=1200,630 --screenshot=public/og.png file://$PWD/og/card.html"
   },
   "dependencies": {
-    "@kirbege/core": "0.2.1",
-    "@kirbege/pricing-engine": "0.2.1"
+    "@kirbege/core": "0.2.2",
+    "@kirbege/pricing-engine": "0.2.2"
   },
   "devDependencies": {
     "vite": "^8.4.0"

@@ -75,6 +75,11 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'event was counted again after the deduplication window',
     advice: 'The provider only remembers identifiers for a while (Stripe about 24 hours). Replays and backfills must skip events already delivered: keep a record of what was sent. Read from a provider it is potential, even when the provider\'s own count is above your records by these units: over-billing read from a provider is never confirmed.',
   },
+  sent_ahead_of_usage: {
+    label: 'customers had more usage sent than your records hold up to the time it was sent: usage sent twice',
+    one: 'customer had more usage sent than your records hold up to the time it was sent: usage sent twice',
+    advice: 'With no identifier on the events, a send repeated after a lost answer or a failed save is counted twice. The finding names the send from which more had been sent than recorded: look at the run just before it. Send an identifier made from the usage itself, the same on every retry, and save what was sent before sending it. Read from a send log alone it is to investigate; from a test recording, potential: never confirmed.',
+  },
   wrong_quantity: {
     label: 'events were sent with a different quantity from your records',
     one: 'event was sent with a different quantity from your records',

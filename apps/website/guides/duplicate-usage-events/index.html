@@ -41,6 +41,7 @@
       <h1>How to stop retried requests from being billed twice</h1>
       <div class="article-meta"><span>Updated November 2026</span><span>7 minute read</span></div>
       <p class="lede">Most double-billing in usage-based pricing comes from a single choice: which identifier a retry carries. Get it right and both your own pipeline and Stripe will drop the duplicate. Get it wrong and nothing will, and no error is logged.</p>
+      <!-- ai-prompt: duplicates -->
 
       <h2 id="what-happens">What actually happens</h2>
       <p>A client sends a request, your API does the work, and you record a usage event. The response is slow or the connection drops, so the client retries. Your API does the work again, or recognizes it already did, and records another usage event.</p>

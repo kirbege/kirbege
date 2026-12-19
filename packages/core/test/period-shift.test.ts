@@ -86,20 +86,144 @@ describe('a reporter that sends increases with no identifier and no time of its 
   it('a send repeated mid-period: the day and the hour in which the two differ most', () => {
     const twice = [...sends.slice(0, 30), rec('auto:again', 'cus_a', '10', '2026-01-31T06:06:00Z'), ...sends.slice(30)];
     const d = run(jan, ledgerRows, twice).discrepancies;
-    // The tail (10 short) and the repeat (10 over) cancel in the total; with the tail sent in time, only the repeat shows.
-    expect(d).toEqual([]);
+    // The tail (10 short) and the repeat (10 over) cancel in the total, and are reported apart: the repeat from the
+    // send after which more had been sent than recorded, the tail after the period's last send.
+    expect(d.map((x) => [x.cause, x.confidence, x.impact.amountMinor])).toEqual([['period_tail', 'investigate', 100], ['sent_ahead_of_usage', 'investigate', -100]]);
+    expect(d[1]!.title).toBe('From 2026-01-31T06:06:00Z, 10 more units had been sent for cus_a than your records hold up to then, to the period\'s last send: most often usage sent twice, which the provider counts twice');
+    // Read from the times alone, so the next step is to look at the sender: nothing is credited on it.
+    expect(d[1]!.recovery).toMatchObject({ action: 'investigate' });
+    expect(d[1]!.recovery!.text).toMatch(/^Look at the sender before crediting anyone: the run just before the send this finding names, and how the sends are dated\. If a send was repeated, cus_a is over-charged by \$?1\.00/);
+    expect(d[1]!.recovery!.text).toContain('If the sender dates usage before it happens, or your records miss usage, nothing is owed.');
+    expect(formatAssurance(run(jan, ledgerRows, twice))).not.toMatch(/Credit [^\n]*cus_a/);
     const tailSent = [...twice, rec('auto:tail', 'cus_a', '10', '2026-01-31T23:59:00Z')].filter((e) => e.id !== 'auto:48');
     const r = run(jan, ledgerRows, [...tailSent, rec('auto:48', 'cus_a', '10', '2026-02-01T00:05:00Z')]);
-    expect(r.discrepancies.map((x) => [x.cause, x.confidence, x.impact.amountMinor])).toEqual([['unexplained', 'investigate', -100]]);
+    expect(r.discrepancies.map((x) => [x.cause, x.confidence, x.impact.amountMinor])).toEqual([['sent_ahead_of_usage', 'investigate', -100]]);
     expect(r.discrepancies[0]!.evidence.map((e) => e.detail)).toEqual(expect.arrayContaining([
-      'cus_a: the two differ most on 2026-01-31 (UTC): 240 recorded, 260 sent (20 more sent than recorded); in that day, most in the hour from 06:00: 10 recorded, 20 sent (10 more sent than recorded)',
-      'more was sent than recorded: for events sent with no identifier, that is most often one send repeated, which the provider counts twice',
+      expect.stringMatching(/^cus_a: by 2026-01-31T06:06:00Z, \d+ units had been sent, dated up to then, and your records hold \d+ up to then; at every later send of the period at least 10 more had been sent than recorded\. Before that, the two agreed at \d+ of \d+ sends$/),
+      'read from the send log alone, with no count from the provider: to investigate',
     ]));
+  });
+
+  it('February: a send repeated mid-period is found, though the ledger holds January too', () => {
+    // Usage up to the last send before the period was sent in January: only what came after it counts as this period's.
+    const twice = [...sends.slice(0, 54), rec('auto:again', 'cus_a', '10', '2026-02-01T06:06:00Z'), ...sends.slice(54)];
+    const r = run(feb, ledgerRows, twice);
+    expect(r.discrepancies.map((x) => [x.cause, x.confidence, x.impact.amountMinor]).sort()).toEqual([['period_head', 'investigate', -100], ['sent_ahead_of_usage', 'investigate', -100]]);
+    const ahead = r.discrepancies.find((x) => x.cause === 'sent_ahead_of_usage')!;
+    expect(ahead.title).toContain('From 2026-02-01T06:06:00Z, 10 more units had been sent for cus_a than your records hold up to then');
+  });
+
+  it('sends that landed after the usage export was taken are not read as sent twice', () => {
+    // The export was taken at 22:00 on 31 January and the send log an hour and a half later: the 23:05 send carries usage
+    // the export does not hold yet. One send above the records, with none after it, shows nothing that lasts.
+    const exportedAt = (iso: string) => ledgerRows.filter((row, i) => i === 0 || row.split(',')[2]! < iso);
+    const one = run(jan, exportedAt('2026-01-31T22:00:00Z'), sends.slice(0, 47));
+    expect(one.discrepancies.map((x) => [x.cause, x.confidence])).toEqual([['unexplained', 'investigate']]);
+    // An export two hours older still: two sends are above the records, the first of them dated after the ledger's last row.
+    const two = run(jan, exportedAt('2026-01-31T21:00:00Z'), sends.slice(0, 47));
+    expect(two.discrepancies.map((x) => [x.cause, x.confidence])).toEqual([['unexplained', 'investigate']]);
+    // A send repeated mid-period, and that older export: the repeat has lasted since 06:06 and is still reported
+    // apart, with its own 10 units; the last send's 10 are left in the difference, and are not called sent twice.
+    const both = run(jan, exportedAt('2026-01-31T22:00:00Z'), [...sends.slice(0, 30), rec('auto:again', 'cus_a', '10', '2026-01-31T06:06:00Z'), ...sends.slice(30, 47)]);
+    expect(both.discrepancies.map((x) => [x.cause, x.confidence, x.impact.amountMinor]).sort()).toEqual([['sent_ahead_of_usage', 'investigate', -100], ['unexplained', 'investigate', -100]]);
+    expect(both.discrepancies.find((x) => x.cause === 'sent_ahead_of_usage')!.title).toContain('From 2026-01-31T06:06:00Z, 10 more units had been sent for cus_a');
+    // In a test recording the same excess is still potential, as a count above the records, and not called sent twice.
+    const tested = run(jan, exportedAt('2026-01-31T22:00:00Z'), sends.slice(0, 47), { submittedByRecorder: true });
+    expect(tested.discrepancies.map((x) => [x.cause, x.confidence, x.impact.amountMinor])).toEqual([['provider_excess', 'potential', -100]]);
+  });
+
+  it('reads the ledger and the send log once for the run, not once for each customer', () => {
+    // 60 customers whose totals agree: the times are still read for each, from lists made in one pass.
+    const counting = <T,>(list: T[]) => {
+      let passes = 0;
+      const out = Object.assign([...list], { passes: () => passes });
+      const iterate = out[Symbol.iterator].bind(out);
+      Object.defineProperty(out, Symbol.iterator, { value: () => { passes++; return iterate(); } });
+      return out;
+    };
+    const passesFor = (customers: number) => {
+      const names = Array.from({ length: customers }, (_, i) => `cus_${i}`);
+      const usage = counting(parseLedger(['customer,quantity,timestamp', ...names.flatMap((c) => hours('2026-01-10T00:30:00Z', 6).map((t) => `${c},10,${t.toISOString()}`))].join('\n'), 'ledger.csv'));
+      const recorded = names.flatMap((c) => hours('2026-01-10T01:05:00Z', 6).map((t, i) => rec(`auto:${c}:${i}`, c, '10', t.toISOString())));
+      const submitted = counting(submittedFromRecording(file, recorded, jan, 'send.jsonl'));
+      const r = reconcileRevenue({ period: jan, plan, aggregation: 'sum', usage, usageSource: 'ledger.csv', detectedAt: '2026-03-02T00:00:00Z', submitted, submittedSource: 'send.jsonl', rules: { ...resolveMeter(file), provider: 'stripe' } } as AssuranceInput);
+      expect(r.discrepancies).toEqual([]);
+      expect(r.summary.customers).toBe(customers);
+      return [usage.passes(), submitted.passes()];
+    };
+    expect(passesFor(60)).toEqual(passesFor(2));
+  });
+
+  it('a sender that dates each hour\'s total at the hour\'s start is ahead of the records at every send: not read as sent twice', () => {
+    // Usage at half past; each send carries the hour's 10 units dated at the hour's start, so it is 10 ahead when sent.
+    const ahead = hours('2026-01-30T00:00:00Z', 48).map((t, i) => rec(`auto:${i + 1}`, 'cus_a', '10', t.toISOString()));
+    const r = run(jan, ledgerRows, ahead);
+    expect(r.discrepancies).toEqual([]);
+    // The same sender with one hour sent twice: nothing can be read from the times, and the total says so as before.
+    const twice = run(jan, ledgerRows, [...ahead, rec('auto:again', 'cus_a', '10', '2026-01-31T06:00:00Z')]);
+    expect(twice.discrepancies.map((d) => [d.cause, d.confidence, d.impact.amountMinor])).toEqual([['unexplained', 'investigate', -100]]);
+  });
+
+  it('a test recording: what the recorder counted twice is potential over-billing, and the tail is still to investigate', () => {
+    const twice = [...sends.slice(0, 30), rec('auto:again', 'cus_a', '10', '2026-01-31T06:06:00Z'), ...sends.slice(30)];
+    const r = run(jan, ledgerRows, twice, { submittedByRecorder: true });
+    expect(r.discrepancies.map((x) => [x.cause, x.category, x.confidence, x.impact.amountMinor])).toEqual([['period_tail', 'delayed_usage', 'investigate', 100], ['sent_ahead_of_usage', 'not_in_ledger', 'potential', -100]]);
+    expect(r.discrepancies[1]!.title).toContain('which the recorder, as the provider in this test, counted twice');
+    expect(r.discrepancies[1]!.recovery).toMatchObject({ action: 'investigate' });
+    expect(r.summary.byConfidence.confirmed).toBe(0);
   });
 
   it('says nothing about place when a ledger row has no time', () => {
     const r = run(jan, [...ledgerRows, 'cus_a,5,'], sends);
     expect(r.discrepancies.every((x) => x.cause === 'unexplained')).toBe(true);
+  });
+});
+
+describe('a test recording whose events carry identifiers: an event the records lack', () => {
+  // The application sends e2 again under a new identifier and a new time: nothing in the ledger matches it.
+  const ledger = ['id,customer,quantity,timestamp', 'e1,cus_a,100,2026-01-10T10:00:00Z', 'e2,cus_a,40,2026-01-10T11:00:00Z'];
+  const sent = [rec('e1', 'cus_a', '100', '2026-01-10T10:00:00Z'), rec('e2', 'cus_a', '40', '2026-01-10T11:00:00Z'), rec('e2-again', 'cus_a', '40', '2026-01-10T11:07:00Z')];
+
+  it('is potential over-billing where the recorder answered as the provider, and fails a default run', () => {
+    const r = run(jan, ledger, sent, { submittedByRecorder: true });
+    expect(r.discrepancies.map((d) => [d.cause, d.category, d.confidence, d.impact.amountMinor])).toEqual([['not_in_ledger', 'not_in_ledger', 'potential', -400]]);
+    const details = r.discrepancies[0]!.evidence.map((e) => e.detail);
+    expect(details).toEqual(expect.arrayContaining([expect.stringMatching(/^a test: Kirbege's recorder answered every request as the provider/), expect.stringMatching(/^potential, not confirmed: it is an over-charge only if your records hold all of cus_a's billable usage/)]));
+    expect(r.summary.byConfidence.confirmed).toBe(0);
+    expect(r.discrepancies[0]!.recovery).toMatchObject({ action: 'investigate' });
+  });
+
+  it('stays to investigate from a production send log, which nothing answered as the provider', () => {
+    const r = run(jan, ledger, sent);
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.impact.amountMinor])).toEqual([['not_in_ledger', 'investigate', -400]]);
+  });
+
+  it('is no over-billing once a negative send took the repeat back: the recorder counted what the records hold', () => {
+    const fixed = [...sent, rec('e2-fix', 'cus_a', '-40', '2026-01-10T12:00:00Z')];
+    const r = run(jan, ledger, fixed, { submittedByRecorder: true });
+    expect(r.discrepancies).toEqual([]);
+    expect(r.warnings).toContain('1 negative send for cus_a (40 units) is not in the ledger, and takes back what the send counted beyond the ledger added (40 units): the recorder, as the provider in this test, counted 140 for cus_a with both in, so neither is reported.');
+    // The same from a production send log: nothing is withdrawn, since nothing answered as the provider.
+    expect(run(jan, ledger, fixed).discrepancies.map((d) => [d.cause, d.confidence, d.impact.amountMinor])).toEqual([['not_in_ledger', 'investigate', -400], ['not_in_ledger', 'investigate', 400]]);
+  });
+
+  it('is not claimed where negative sends took back only a part: which send is still counted is not known', () => {
+    const r = run(jan, ledger, [...sent, rec('e2-third', 'cus_a', '40', '2026-01-10T11:09:00Z'), rec('e2-fix', 'cus_a', '-40', '2026-01-10T12:00:00Z')], { submittedByRecorder: true });
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.impact.amountMinor]).sort()).toEqual([['not_in_ledger', 'investigate', -400], ['not_in_ledger', 'investigate', -400], ['not_in_ledger', 'investigate', 400]]);
+    expect(r.summary.byConfidence.potential).toBe(0);
+  });
+
+  it('stays potential beside an event that was never sent: the two are different events, and are not netted', () => {
+    // The recorder counted e2-again and never received e3. Its count equals the ledger, and both findings stand: in a
+    // test nothing reaches the recorder another way, so "never sent" is what happened and not a reading of a log.
+    const r = run(jan, [...ledger, 'e3,cus_a,40,2026-01-10T13:00:00Z'], sent, { submittedByRecorder: true });
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.impact.amountMinor]).sort()).toEqual([['never_sent', expect.any(String), 400], ['not_in_ledger', 'potential', -400]]);
+    expect(r.summary.byConfidence.confirmed).toBe(0);
+  });
+
+  it('is not raised for a customer the records have no row for: the export may leave them out', () => {
+    const r = run(jan, ledger, [...sent.slice(0, 2), rec('x1', 'cus_new', '5', '2026-01-10T12:00:00Z')], { submittedByRecorder: true });
+    expect(r.discrepancies.map((d) => [d.customer, d.cause, d.confidence])).toEqual([['cus_new', 'not_in_ledger', 'investigate']]);
   });
 });
 

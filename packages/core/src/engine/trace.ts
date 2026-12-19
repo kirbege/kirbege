@@ -25,6 +25,28 @@ export interface TotalsTrace {
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
+type UsageRow = EngineContext['input']['usage'][number];
+/** Each customer's ledger rows and sends, and how far the ledger reaches: read once for a run, not once for a customer. */
+interface Grouped { rows: Map<string, UsageRow[]>; sends: Map<string, SubmittedEvent[]>; ledgerEnd: number }
+const groupedBy = new WeakMap<object, Grouped>();
+function grouped(input: EngineContext['input']): Grouped {
+  let g = groupedBy.get(input);
+  if (g) return g;
+  g = { rows: new Map(), sends: new Map(), ledgerEnd: -Infinity };
+  for (const r of input.usage) {
+    const list = g.rows.get(r.customer);
+    if (list) list.push(r); else g.rows.set(r.customer, [r]);
+    const t = r.timestamp === undefined ? null : ledgerTime(r.timestamp);
+    if (t !== null && t > g.ledgerEnd) g.ledgerEnd = t;
+  }
+  for (const e of input.submitted ?? []) {
+    const list = g.sends.get(e.customer);
+    if (list) list.push(e); else g.sends.set(e.customer, [e]);
+  }
+  groupedBy.set(input, g);
+  return g;
+}
+
 /** `residual`: ledger minus billed, after everything the events explain (positive: not billed). */
 export function traceTotals(ctx: EngineContext, customer: string, residual: Decimal): TotalsTrace {
   const { input, start, end, aggregation, tol, rowUnits, fmt } = ctx;
@@ -32,17 +54,17 @@ export function traceTotals(ctx: EngineContext, customer: string, residual: Deci
   if (!input.submitted || aggregation !== 'sum') return out;
   const sentRef = input.submittedSource ?? 'send log';
   const ledgerRef = input.usageSource ?? 'ledger';
+  const mine = grouped(input);
   const rows: { t: number; u: Decimal }[] = [];
-  for (const r of input.usage) {
-    if (r.customer !== customer || r.billable === false || r.count === 0) continue;
+  for (const r of mine.rows.get(customer) ?? []) {
+    if (r.billable === false || r.count === 0) continue;
     // One undated row and nothing here can be placed in time.
     const t = r.timestamp === undefined ? null : ledgerTime(r.timestamp);
     if (t === null) return out;
     rows.push({ t, u: rowUnits(r) });
   }
   const sends: { t: number; u: Decimal; e: SubmittedEvent }[] = [];
-  for (const e of input.submitted) {
-    if (e.customer !== customer) continue;
+  for (const e of mine.sends.get(customer) ?? []) {
     const t = parseTimestamp(e.timestamp);
     if (t !== null && (e.status === 'counted' || e.status === 'late' || e.status === 'outside_period')) sends.push({ t, u: new D(e.quantity), e });
   }
@@ -103,4 +125,92 @@ export function traceTotals(ctx: EngineContext, customer: string, residual: Deci
     }
   }
   return out;
+}
+
+/** Usage sent beyond what the ledger records up to the time it was sent, that stays to the period's last send. */
+export interface SentAhead {
+  units: Decimal;
+  /** The first send from which the excess holds. */
+  at: string;
+  evidence: Evidence[];
+}
+
+/**
+ * Sent twice, read from the times alone, for events with no identifier to match. At each send of the period, what
+ * had been sent so far (each send at its own date) is set against what the ledger records up to then. A sender that
+ * reports behind is at or below the ledger there; usage sent twice puts it above, and it stays above at every later
+ * send, since nothing takes it back. The excess is the most it stays above from some send to the last. So the
+ * difference in totals is not netted: units sent twice and units never sent are reported apart.
+ *
+ * Only where the two agreed at most sends before it: a sender that dates a total before the usage in it (an hour's
+ * total at the hour's start) is above the ledger at nearly every send, and nothing can be read from that.
+ *
+ * And only where the excess is seen at more than one send, the first of them dated no later than the ledger's last
+ * row: a send that landed after the usage export was taken is above the records too, and is not usage sent twice.
+ */
+export function sentAhead(ctx: EngineContext, customer: string): SentAhead | undefined {
+  const { input, start, end, aggregation, tol, rowUnits, fmt } = ctx;
+  if (!input.submitted || aggregation !== 'sum') return undefined;
+  const mine = grouped(input);
+  const sends: { t: number; u: Decimal; ref?: string }[] = [];
+  // The last send dated before the period: usage up to it was sent then, and is no part of this period's sends. Such
+  // a send is outside the period, not counted in it, so it is looked for among all of the customer's sends.
+  let before = -Infinity;
+  for (const e of mine.sends.get(customer) ?? []) {
+    if (e.status !== 'counted' && e.status !== 'late' && e.status !== 'outside_period') continue;
+    const t = parseTimestamp(e.timestamp);
+    if (t === null) { if (e.status === 'counted') return undefined; continue; }
+    if (t < start) before = Math.max(before, t);
+    else if (t < end && e.status === 'counted') sends.push({ t, u: new D(e.quantity), ...(e.ref !== undefined ? { ref: e.ref } : {}) });
+  }
+  const rows: { t: number; u: Decimal }[] = [];
+  for (const r of mine.rows.get(customer) ?? []) {
+    if (r.billable === false || r.count === 0) continue;
+    const t = r.timestamp === undefined ? null : ledgerTime(r.timestamp);
+    if (t === null) return undefined;
+    // Usage of the period, and usage from before it that no send before the period carried.
+    if (t < end && (t >= start || t > before)) rows.push({ t, u: rowUnits(r) });
+  }
+  if (sends.length < 2) return undefined;
+  sends.sort((a, b) => a.t - b.t);
+  rows.sort((a, b) => a.t - b.t);
+  // At each send time: sent so far minus recorded so far.
+  const at: { t: number; sent: Decimal; recorded: Decimal; diff: Decimal; ref?: string }[] = [];
+  let sent = new D(0);
+  let recorded = new D(0);
+  let r = 0;
+  for (let i = 0; i < sends.length; i++) {
+    sent = sent.plus(sends[i]!.u);
+    if (i + 1 < sends.length && sends[i + 1]!.t === sends[i]!.t) continue;
+    while (r < rows.length && rows[r]!.t <= sends[i]!.t) recorded = recorded.plus(rows[r++]!.u);
+    at.push({ t: sends[i]!.t, sent, recorded, diff: sent.minus(recorded), ...(sends[i]!.ref !== undefined ? { ref: sends[i]!.ref } : {}) });
+  }
+  // From the last send back: the least the difference is from each send on; the largest of those, and where it starts.
+  // Not starting at the last send: one send above the records, with none after it, shows nothing that lasts. What it
+  // alone adds (a send that landed after the usage export was taken) is left in the difference, and an excess that
+  // has held since an earlier send is still found under it.
+  let least: Decimal | undefined;
+  let best = new D(0);
+  let from = -1;
+  for (let i = at.length - 1; i >= 0; i--) {
+    least = least === undefined || at[i]!.diff.lessThan(least) ? at[i]!.diff : least;
+    if (i < at.length - 1 && least.greaterThanOrEqualTo(best) && least.greaterThan(tol)) { best = least; from = i; }
+  }
+  if (from <= 0) return undefined;
+  // Where the ledger ends before the first send above it, the export may simply be older than the send log.
+  if (at[from]!.t > mine.ledgerEnd) return undefined;
+  const agreed = at.slice(0, from).filter((x) => x.diff.lessThanOrEqualTo(tol)).length;
+  if (agreed * 2 <= from) return undefined;
+  const first = at[from]!;
+  // Where it went above the records and did not come back: the send after the last at which the two agreed.
+  let began = from;
+  while (began > 0 && at[began - 1]!.diff.greaterThan(tol)) began--;
+  const rose = began < from ? ` It went above them at ${isoSeconds(at[began]!.t)} and has not come back.` : '';
+  return {
+    units: best, at: isoSeconds(first.t),
+    evidence: [{
+      kind: 'submitted', ref: first.ref ?? input.submittedSource ?? 'send log',
+      detail: `${customer}: by ${isoSeconds(first.t)}, ${fmt(first.sent)} units had been sent, dated up to then, and your records hold ${fmt(first.recorded)} up to then; at every later send of the period at least ${fmt(best)} more had been sent than recorded.${rose} Before that, the two agreed at ${agreed} of ${from} ${from === 1 ? 'send' : 'sends'}`,
+    }],
+  };
 }

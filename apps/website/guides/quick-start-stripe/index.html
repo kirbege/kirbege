@@ -41,8 +41,10 @@
       <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
 
       <p class="lede">At the end you will have a report of what your Stripe billing missed or charged twice last month, priced, with what to do about each finding. Nothing is sent to Kirbege: it runs on your machine.</p>
+      <!-- ai-prompt: stripe -->
 
       <h2 id="need">What you need</h2>
+      <p>For <a href="#scan">the five-minute scan</a>, Node.js and the restricted key are enough. The usage records are for the full check in the steps after it.</p>
       <ul>
         <li><strong>Node.js 22 or later.</strong></li>
         <li><strong>Your usage records</strong> for last month: one row per usage event with the customer, the quantity and when it happened. Ideally also the identifier your app sends to Stripe with each meter event. <a href="/guides/export-your-usage/">How to export it</a>.</li>
@@ -50,6 +52,7 @@
       </ul>
 
       <h2 id="scan">Before you start: a five-minute scan</h2>
+      <!-- ai-prompt: scan -->
       <p>With only the restricted key, and no config or export, <code>kirbege scan</code> checks one link of the chain: whether each metered line on the past year's invoices billed what its meter counted (<code>--days 35</code> for just the last month).</p>
       <p>It also lists meters that counted usage before and nothing in the latest period while still invoiced, to investigate. Each finding links to the invoice in your Stripe Dashboard. Usage that reached Stripe after an invoice was finalized is counted but never billed, and the scan prices it with your own Stripe prices.</p>
 <pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...
@@ -63,6 +66,7 @@ Counted by Stripe but not billed, confirmed:
   [confirmed] cus_a · 2026-01-01 to 2026-02-01
     counted 1300, billed 1250 · 10.00 USD · in_a</pre>
       <p>A gap is <b>confirmed</b> only when the line's period starts and ends on whole minutes, because Stripe's meter totals can only be read by the minute, and nothing else on the invoice could change what it is worth. A discount or billing credit on the invoice, a line that charges nothing when the key cannot read the subscription, a volume price, or a one-off charge made since for the same amount keeps it potential. A line that bills more than its meter now counts is never confirmed. The scan can't see usage your app never sent, or that Stripe refused; the steps below check that too.</p>
+      <p>A scan that finds a confirmed gap ends with exit code 1, and with 0 otherwise. The 1 is the result, not an error: the scan ran to the end, and a scheduled job can fail on it.</p>
       <p>Trying it in test mode with a test clock? Stripe leaves test-clock invoices out of its invoice list, so pass the clock: <code>npx kirbege scan --test-clock clock_...</code> scans that clock's customers at the clock's time.</p>
 
       <h2 id="init">1. Create the config</h2>

@@ -549,6 +549,12 @@ export interface AssuranceInput {
   submitted?: SubmittedEvent[];
   submittedSource?: string;
   /**
+   * Every request in the recording was answered by Kirbege's recorder, as the provider, in a test (its lines say
+   * "by": "kirbege record"). What it predicts was counted is then the count, so an excess over the ledger is potential
+   * over-billing, as it is against the provider's own count. Never set for a production send log.
+   */
+  submittedByRecorder?: boolean;
+  /**
    * Layer 3, reported by the provider: units per customer for the period. A customer with ledger usage and no entry
    * here is unknown, not zero: their difference is reported to investigate, never as confirmed loss.
    */
@@ -1264,6 +1270,10 @@ export function formatAssurance(r: AssuranceReport, view: AssuranceView = {}): s
   if (r.coverage) out.push(...formatCoverage(r.coverage));
   out.push('');
   out.push(`${s.customers} ${s.customers === 1 ? 'customer' : 'customers'} · ${s.ledgerRecords} ${s.ledgerRecords === 1 ? 'record' : 'records'} · ${s.ledgerUnits} ${unit} recorded${s.billedUnits === null ? '' : ` · ${s.billedUnits} billed`}`);
+  // A customer with no billing customer is in none of these totals, while a check of the export counts them: said
+  // here, so that the two counts are not read as a loss of records.
+  const apart = new Set(r.discrepancies.filter((d) => d.category === 'unmapped_customer').map((d) => d.customer)).size;
+  if (apart) out.push(`  Not in these totals: ${apart} ${apart === 1 ? 'customer' : 'customers'} with no billing customer (to investigate, below).`);
   const open = r.discrepancies.filter((d) => d.status === 'open' || d.status === 'investigating');
   if (s.discrepancies === 0) {
     out.push('No discrepancies found.');

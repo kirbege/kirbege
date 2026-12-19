@@ -41,6 +41,7 @@
       <div class="article-meta"><span>Updated December 2026</span><span>5 minute read</span></div>
 
       <p class="lede">Messages are listed as Kirbege prints them. Start with <code>npx kirbege ledger check</code>: most problems show up there first, with the row.</p>
+      <!-- ai-prompt: troubleshoot -->
       <!-- on-this-page -->
       <h2 id="setup">Setting up</h2>
 <h3 id="no-config"><code>there is no kirbege.yml here</code></h3>
@@ -49,8 +50,8 @@
       <p>Set <code>assure.ledger</code> to your export’s path, relative to the config. <a href="/guides/export-your-usage/">Export your usage</a>.</p>
 <h3 id="no-period"><code>No period: pass --period last-month …</code></h3>
       <p>Set <code>assure.period</code> (for example <code>last-month</code>), or pass <code>--period</code>.</p>
-<h3 id="plans"><code>Several plans are defined (…); choose one with --plan</code></h3>
-      <p>Set <code>assure.plan</code>. If customers are on different plans, give <code>assure.customerPlans</code> a CSV of <code>customer,plan</code>.</p>
+<h3 id="plans"><code>Several plans are defined (…)</code></h3>
+      <p>Set <code>assure.plan</code>. If customers are on different plans, give <code>assure.customerPlans</code> a CSV of <code>customer,plan</code> as well. <code>assure.plan</code> is still needed then, even when the file lists every customer: it prices any customer the file leaves out.</p>
 <h2 id="keys">Keys and access</h2>
 <h3 id="live-consent"><code>That is a LIVE key. Reading live billing data needs explicit consent</code></h3>
       <p>You used a restricted live key (<code>rk_live_</code>) without consent. Add <code>allowLiveRead: true</code> to <code>assure</code>, or pass <code>--allow-live-read</code>. Kirbege still only reads.</p>

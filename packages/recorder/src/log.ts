@@ -4,7 +4,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { arrivalError, checkRecordedEvents, meterNames, METER_PROFILES, parseRecording, parseTimestamp, resolveMeter, type CheckResult, type MeterConfig, type RecordedEvent, type MeterProfile, type RecordingOptions, type TestFile } from '@kirbege/core';
+import { arrivalError, checkRecordedEvents, RECORDER_MARK, meterNames, METER_PROFILES, parseRecording, parseTimestamp, resolveMeter, type CheckResult, type MeterConfig, type RecordedEvent, type MeterProfile, type RecordingOptions, type TestFile } from '@kirbege/core';
 
 /** The providers whose ingest rules are modelled: core's meter profiles. */
 export type Provider = MeterProfile;
@@ -580,7 +580,7 @@ export function createUsageLog(opts: UsageLogOptions) {
     // the file then holds everything the application tried, so a check of the file alone can tell a send that failed
     // and was sent again from one that was dropped. It is never counted, and is not one of `recorded`.
     if (opts.keepFailed && (kind === 'failed' || kind === 'outage' || kind === 'rate_limited' || kind === 'timeout')) {
-      const line = JSON.stringify({ provider, sentAt: new Date(clock(s)).toISOString(), request: requests, session: s.label, outcome: 'failed', fault: kind, ...(status !== undefined ? { status } : {}), body });
+      const line = JSON.stringify({ provider, sentAt: new Date(clock(s)).toISOString(), request: requests, session: s.label, by: RECORDER_MARK, outcome: 'failed', fault: kind, ...(status !== undefined ? { status } : {}), body });
       appendFileSync(opts.file, `${line}\n`);
     }
     return outcome;
@@ -638,7 +638,8 @@ export function createUsageLog(opts: UsageLogOptions) {
 
     const sentAt = new Date(at);
     note({ sentAt: sentAt.toISOString() });
-    const record = { provider, sentAt: sentAt.toISOString(), request: total, session: s.label, ...(ctx.v2 ? { api: 'v2' as const } : {}) };
+    // "by" marks a line this recorder answered as the provider: in a test, what it counted is the provider's count.
+    const record = { provider, sentAt: sentAt.toISOString(), request: total, session: s.label, by: RECORDER_MARK, ...(ctx.v2 ? { api: 'v2' as const } : {}) };
     // A body that cannot be read as this provider's events holds nothing to bill. Its line says so, so that the bill,
     // and a scenario that reads the file, list the request as not counted with the reason instead of stopping on it.
     let unreadable: string | undefined;

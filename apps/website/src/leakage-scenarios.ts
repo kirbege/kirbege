@@ -13,7 +13,7 @@ export const LEAKAGE_MARKER = '<!-- leakage-scenarios -->';
 export const LEAKAGE_GROUPS: { id: string; title: string; where: string; causes: string[] }[] = [
   {
     id: 'over-billed', title: 'A customer billed for more than they used', where: 'what the provider counted, and the invoice',
-    causes: ['retry_new_identifier', 'resent_after_window', 'billed_non_billable', 'provider_excess', 'not_in_ledger', 'duplicate_invoice', 'credit_not_applied', 'credit_held_back', 'one_off_charge'],
+    causes: ['retry_new_identifier', 'resent_after_window', 'sent_ahead_of_usage', 'billed_non_billable', 'provider_excess', 'not_in_ledger', 'duplicate_invoice', 'credit_not_applied', 'credit_held_back', 'one_off_charge'],
   },
   {
     id: 'either-way', title: 'The wrong amount, customer or price, either way', where: 'what was sent, and the invoice',

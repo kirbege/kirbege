@@ -25,6 +25,7 @@ export const pages: Record<string, string> = {
   guideOverBilling: here('guides/find-over-billing/index.html'),
   guideCustomers: here('guides/map-customer-ids/index.html'),
   guideConfig: here('guides/config-reference/index.html'),
+  guidePrompts: here('guides/ai-prompts/index.html'),
   guideDaily: here('guides/run-it-every-day/index.html'),
   guideSendLog: here('guides/production-send-log/index.html'),
   guideTesting: here('guides/test-your-integration/index.html'),

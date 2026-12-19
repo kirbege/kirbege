@@ -65,6 +65,7 @@
       <p>Each plan links to the provider's price or metric, for example <code>stripe: { price }</code> or <code>metronome: { billableMetric, product }</code>; see the <a href="/guides/config-reference/">config reference</a>. What each finding means is in <a href="/docs/report/">Read the report</a>.</p>
 
       <h3 id="files">The provider’s side from files</h3>
+      <!-- ai-prompt: files -->
       <p>With no key, or a provider Kirbege has no reader for, give it two files. In the config they are <code>usage: { file: provider-usage.csv }</code> and <code>invoices: { file: invoices.json }</code> under <code>assure:</code>.</p>
       <p>A whole <code>kirbege.yml</code> for a first run from files, with a usage export under your own column names and a map from your customer IDs to the provider’s:</p>
 <pre class="code"><span class="k">version:</span> 1
@@ -122,6 +123,25 @@ cus_birch,1900000</pre>
         </table>
       </div>
       <p>A field that is not listed is refused, as is one of the wrong type, with the invoice’s number and the field. A complete pair of files is in <a href="https://github.com/Kirbege/kirbege/tree/main/examples/over-billing"><code>examples/over-billing</code></a>.</p>
+      <h3 id="files-from-stripe">The two files from Stripe’s own API answers</h3>
+      <p>When you are handed what Stripe’s API returned and not a key, write the two files from it as below. Kirbege’s own Stripe reader follows the same rules.</p>
+      <p><strong>What Stripe counted:</strong> for each customer, add up <code>aggregated_value</code> over the meter’s <code>event_summaries</code> for the period, and write one <code>customer,quantity</code> line under the customer’s <code>cus_…</code> ID.</p>
+      <p><strong>The invoices</strong> come from the invoice list (<code>GET /v1/invoices</code>). Stripe’s amounts are already in minor units, and its times are Unix seconds:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">In the file</th><th scope="col">From Stripe’s invoice</th></tr></thead>
+          <tbody>
+            <tr><td><code>id</code>, <code>currency</code>, <code>status</code></td><td>The same fields. Leave out an invoice whose status is <code>void</code>.</td></tr>
+            <tr><td><code>customer</code></td><td><code>customer</code>, the <code>cus_…</code> ID.</td></tr>
+            <tr><td><code>period</code></td><td><code>period_start</code> and <code>period_end</code>, written as ISO-8601 times in UTC.</td></tr>
+            <tr><td><code>lines</code></td><td>One for each entry of <code>lines.data</code>: its <code>id</code>, <code>description</code> and <code>quantity</code>, and <code>amountMinor</code> from <code>amount</code>. The <code>kind</code> is <code>usage</code> when the line’s price (<code>pricing.price_details.price</code>) is your metered price, <code>base_fee</code> when it is the plan’s flat price, and <code>other</code> for anything else.</td></tr>
+            <tr><td>Lines for discounts, credit and tax</td><td>Stripe states these on the invoice, not among its lines. Add a line for each that is not zero, so the lines add up to the total: a <code>discount</code> line of minus the sum of <code>total_discount_amounts</code>, a <code>credit</code> line of minus the entries of <code>total_pretax_credit_amounts</code> that are not discounts, and a <code>tax</code> line of the entries of <code>total_taxes</code> that are not inside the prices.</td></tr>
+            <tr><td><code>totalMinor</code></td><td><code>total</code>.</td></tr>
+            <tr><td><code>subscription</code></td><td>The subscription its lines name (<code>parent.subscription_item_details.subscription</code>).</td></tr>
+            <tr><td><code>creditNotesMinor</code></td><td>Leave it out. Stripe’s <code>pre_payment_credit_notes_amount</code> and <code>post_payment_credit_notes_amount</code> show credit notes only, not a refund made without one or credit put on the customer’s balance, so a <code>0</code> from them does not say that nothing was given back. Over-billing on these invoices is then potential, as it is when Kirbege reads Stripe itself. State the field only when you have checked refunds and balance credit as well.</td></tr>
+          </tbody>
+        </table>
+      </div>
 
       <h2 id="config">Run from the config</h2>
       <p>An <code>assure:</code> section in the config holds the sources, the period, the customer mapping and the options, so a scheduled run is <code>npx kirbege assure</code>. Flags override it.</p>

@@ -82,6 +82,8 @@ describe('one customer with more rows than a call takes arguments', () => {
       submitted: submittedFromRecording(file, sent, period, 'send.jsonl'), submittedSource: 'send.jsonl', rules: { ...resolveMeter(file), provider: 'stripe' },
     } as AssuranceInput);
     const details = r.discrepancies.flatMap((d) => d.evidence.map((e) => e.detail));
-    expect(details.some((d) => d.includes('the two differ most on 2026-01-21 (UTC)'))).toBe(true);
+    // The hour sent twice is read from the times, in loops that take any number of rows and sends.
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.impact.amountMinor])).toEqual([['sent_ahead_of_usage', 'investigate', -1800]]);
+    expect(details.filter((d) => d.startsWith('cus_a: by '))).toEqual(['cus_a: by 2026-01-21T00:59:40Z, 86760 units had been sent, dated up to then, and your records hold 86580 up to then; at every later send of the period at least 180 more had been sent than recorded. It went above them at 2026-01-21T00:00:00Z and has not come back. Before that, the two agreed at 86400 of 86579 sends']);
   }, 120_000);
 });

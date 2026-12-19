@@ -22,6 +22,9 @@
  *
  * A line may carry "session": the recorder's name for the test session it belongs to (each session is a fresh
  * account). A file holding several sessions is read one session at a time (`session`), never merged.
+ * A line may carry "by": "kirbege record": written by Kirbege's recorder, which answered the request as the provider. In
+ * a test the recorder's count is the provider's count, so an excess it predicts is potential, not only to investigate.
+ * A production send log never carries it.
  * A line may carry "unreadable": the recorder's reason why the request's body could not be read as events (a wrapped
  * Metronome body, text that is not JSON). The request holds nothing to bill and is reported as one event that was not
  * counted, with that reason. Without the mark, such a body is a configuration error that names the line.
@@ -34,6 +37,30 @@
  * where the provider requires one.
  */
 import { parseTimestamp } from './meter.js';
+
+/** The "by" of a line Kirbege's recorder wrote, as the provider in a test. */
+export const RECORDER_MARK = 'kirbege record';
+
+/**
+ * Every line of a recording was written by Kirbege's recorder, which answered each request as the provider: in a
+ * test, what it counted is the provider's count. One line without the mark (a production send log, a line written
+ * by hand, a file joined with another) and the whole file is read as a send log. An empty file is not a recording.
+ */
+export function writtenByRecorder(text: string): boolean {
+  let lines = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    lines++;
+    try {
+      const rec = JSON.parse(line) as { by?: unknown } | null;
+      if (rec === null || typeof rec !== 'object' || rec.by !== RECORDER_MARK) return false;
+    } catch {
+      return false;
+    }
+  }
+  return lines > 0;
+}
 
 export interface RecordingOptions {
   /** Stripe: payload key holding the customer ID (the meter's customer_mapping). Default stripe_customer_id. */
@@ -301,6 +328,7 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
           eventName: str(e?.code) || '(missing code)',
           quantity: quantityOf(props, str(e?.code)),
           timestamp: ts,
+          ...(e?.timestamp === undefined || e?.timestamp === null ? { timeAssumed: true as const } : {}),
           ...arrival,
           ...(b.events ? { batch } : {}),
           ...(opts.keepProperties ? { metadata: stringProps(props) } : {}),
@@ -308,7 +336,8 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
       }
     } else if (rec.provider === 'polar') {
       // POST /v1/events/ingest { events: [{ name, external_customer_id | customer_id, external_id?, timestamp?, metadata }] }.
-      // Polar deduplicates on external_id only; an event without one is never a duplicate, so it gets its own key.
+      // Polar deduplicates on external_id only; an event without one is never a duplicate, so it gets its own key, made
+      // like Stripe's (auto:): a key of Kirbege's, not an identifier the application sent.
       request++;
       const events = (rec.body as { events?: unknown })?.events;
       if (!Array.isArray(events)) throw new RecordingError(`${where}: Polar ingest body must be { "events": [...] }`);
@@ -317,11 +346,12 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
         const props = (e?.metadata ?? {}) as Record<string, unknown>;
         const externalId = str(e?.external_id);
         out.push({
-          id: externalId || `no-external-id:${where}#${i}`,
+          id: externalId || `auto:${where}#${i}`,
           customer: str(e?.external_customer_id ?? e?.customer_id) || '(missing customer)',
           eventName: str(e?.name) || '(missing name)',
           quantity: quantityOf(props, str(e?.name)),
           timestamp: e?.timestamp === undefined || e?.timestamp === null ? (sentAt ?? '') : unixToIso(e.timestamp),
+          ...(e?.timestamp === undefined || e?.timestamp === null ? { timeAssumed: true as const } : {}),
           ...arrival,
           batch,
           ...(opts.keepProperties ? { metadata: stringProps(props) } : {}),
@@ -347,6 +377,7 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
           eventName: str(e?.type) || '(missing type)',
           quantity: prop ? str(data[prop]) : '1',
           timestamp: e?.time === undefined || e?.time === null ? (sentAt ?? '') : str(e.time),
+          ...(e?.time === undefined || e?.time === null ? { timeAssumed: true as const } : {}),
           ...arrival,
           ...(Array.isArray(body) ? { batch } : {}),
           ...(opts.keepProperties ? { metadata: stringProps(data) } : {}),

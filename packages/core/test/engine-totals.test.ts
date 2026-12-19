@@ -220,6 +220,28 @@ describe('compareTotals: what the events do not explain', () => {
     expect(ctx3.drafts[0]!.title).toBe('4 units in the ledger for a are not billed and no event explains it');
   });
 
+  it("in a test, the recorder's count stands for the provider's: an excess is potential over-billing, a shortfall is still to investigate", () => {
+    const ctx = createContext(base({ submitted: [], submittedSource: 'run.jsonl', submittedByRecorder: true }));
+    compareTotals(ctx, layers({ billedSource: 'model', ledger: m({ a: 6 }), billed: m({ a: 10 }) }));
+    expect(ctx.drafts.map(plain)).toEqual([{
+      category: 'not_in_ledger', confidence: 'potential', customer: 'a', key: 'total', cause: 'provider_excess',
+      title: 'The recorder, as the provider in this test, counted 4 units more than the ledger for a', expected: '6', actual: '10', measure: 'units', units: '-4',
+      evidence: [
+        { kind: 'ledger', ref: 'ledger', detail: 'a: 6 billable units in the period' }, { kind: 'model', ref: 'run.jsonl', detail: 'a: 10 units billed' },
+        { kind: 'model', ref: 'run.jsonl', detail: "a test: Kirbege's recorder answered every request as the provider, so what it counted, by its model of the provider's rules, stands for the provider's count. Against the real provider the same sends may be counted differently" },
+        { kind: 'model', ref: 'assumption', detail: "potential, not confirmed: it is an over-charge only if your records hold all of a's billable usage for the period (no second sender, no rows filtered out, nothing cut at the period's edges)" },
+      ],
+    }]);
+    // Never confirmed, and a shortfall read from the recorder's count stays as it was.
+    const short = createContext(base({ submitted: [], submittedByRecorder: true }));
+    compareTotals(short, layers({ billedSource: 'model', ledger: m({ a: 10 }), billed: m({ a: 6 }) }));
+    expect(short.drafts.map((d) => [decided(d).confidence, d.cause])).toEqual([['investigate', 'unexplained']]);
+    // Exactly twice the records: the hint names the recorder.
+    const twice = createContext(base({ submitted: [], submittedByRecorder: true }));
+    compareTotals(twice, layers({ billedSource: 'model', ledger: m({ a: 5 }), billed: m({ a: 10 }) }));
+    expect(twice.drafts[0]!.evidence.map((e) => e.detail)).toContain('a: the recorder counted exactly 2 times the recorded total: every event may have been counted 2 times (a batch sent again), or the two sides do not count the same thing');
+  });
+
   it('the tolerance absorbs a small difference either way, and not one unit more', () => {
     for (const billed of [9, 11]) {
       const ctx = createContext(base({ tolerance: '1' }));

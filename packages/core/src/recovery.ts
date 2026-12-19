@@ -125,6 +125,17 @@ export function recoveryFor(cause: string, ctx: RecoveryContext): Recovery {
       : `credit it (a credit note or a balance adjustment).${ctx.invoiceClosed ? closedNote(ctx.rules?.provider, 'over') : ''}`;
     return { action: 'investigate', text: `Find the usage ${P} counted that your records lack before crediting anyone: compare the two by day, and by event where you have the identifiers. If your records are complete, ${ctx.customer} is over-charged${size}: ${fix} If your records miss usage, fix the export: nothing is owed.` };
   }
+  if (cause === 'sent_ahead_of_usage') {
+    // Read from the times of the sends, with nothing that matches event by event: a repeat is the likeliest reading and
+    // not the only one. So the first step is to look at the sender, never to credit.
+    const closes = ctx.periodEnd + (ctx.rules?.lateArrivalGraceSeconds ?? 0) * 1000;
+    const open = ctx.now < closes && !ctx.invoiceClosed;
+    const size = ctx.amount ? ` by ${ctx.amount.replace(/^[−-]/, '')}` : '';
+    const fix = open
+      ? `correct the usage before the invoice closes on ${day(closes)}${negativeNote(ctx)}, or credit it after.`
+      : `credit it (a credit note or a balance adjustment).${ctx.invoiceClosed ? closedNote(ctx.rules?.provider, 'over') : ''}`;
+    return { action: 'investigate', text: `Look at the sender before crediting anyone: the run just before the send this finding names, and how the sends are dated. If a send was repeated, ${ctx.customer} is over-charged${size}: ${fix} If the sender dates usage before it happens, or your records miss usage, nothing is owed.` };
+  }
   if (cause === 'unexplained' || cause === 'ledger_duplicate' || cause === 'provider_unread' || cause === 'rounding') return { action: 'investigate', text: 'Investigate before acting: find out whether your records or the provider are right, then credit or bill the difference.' };
   if (ctx.amountMinor === 0 && !ctx.belowMinorUnit) return { action: 'none', text: 'No money to recover: these units fall within the customer\'s allowance or minimum charge. Fix the cause so it does not happen on a paid tier.' };
 

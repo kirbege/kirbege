@@ -41,6 +41,7 @@
       <div class="article-meta"><span>Updated December 2026</span><span>9 minute read</span></div>
 
       <p class="lede">Kirbege compares <em>your</em> record of usage with what the billing provider counted and invoiced. That record is a file you export from your own database: one row per usage event.</p>
+      <!-- ai-prompt: export -->
       <p><strong>For a first run you do not need the rows.</strong> If the usage is in Postgres, BigQuery or Snowflake, <a href="#export"><code>kirbege ledger export --totals</code></a> sums it per customer in the database and saves one line per customer. That is enough to find a gap and price it; the rows are for naming the events behind one.</p>
       <p><strong>Usage kept by a tool, not a table of your own?</strong> <a href="/guides/ai-token-billing/">Reconcile AI token billing</a> walks through LiteLLM’s spend log and Langfuse’s export, and <a href="/guides/production-send-log/">the send log</a> writes the record from your app as it sends.</p>
       <!-- on-this-page -->

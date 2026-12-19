@@ -3,6 +3,74 @@
 Changes that matter to someone using Kirbege: the CLI, the packages, the report format and the hub. Versions
 follow [semantic versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
+## 0.2.2
+
+### Changed
+
+- **Usage sent twice and usage never sent are no longer netted into one smaller total.** With no identifiers to match
+  event by event, `assure` compared a customer's whole-period totals, so a repeated send and a period's unsent tail
+  cancelled out: one doubled hour and one missing hour of the same size read as "No discrepancies found". `assure`
+  now also reads the send log's dates. Where more had been sent than your records hold up to the time it was sent,
+  and that stays to the period's last send, the excess is a finding of its own (`sent_ahead_of_usage`, "most often
+  usage sent twice"), naming the send from which it holds. What is left is reported as before (for example, the
+  usage after the period's last send). It is not read where the sender is ahead of your records at most sends (a
+  total dated at the start of the time it covers), since nothing can be told from the times there. Nor from one send
+  at the end of the log, or from sends dated after your records end: a usage export a little older than the send
+  log reads the same way. What such a last send adds stays in the difference, and a repeat from before it is still
+  reported apart. Usage up to the last send before the period counts as sent then. The finding's next step is to
+  look at the sender (the run before the named send, and how sends are dated), not to credit.
+- **In a test, an excess over your records read from the recorder is potential over-billing.** `kirbege record` now
+  marks every line it writes (`"by": "kirbege record"`). When every line of a `--recording` carries the mark, the
+  recorder answered each request as the provider, so what it counted stands for the provider's count: units billed
+  beyond your records are potential (and fail a default run, `failOn: potential`), as against the provider's own
+  count. That holds for an event your records lack (a retry under a new identifier) as for a difference in totals.
+  A negative send your records lack is read first: where it took the retry back in full, the recorder counted
+  neither and nothing is reported; where it took back a part, nothing is rated above "to investigate". A production
+  send log never carries the mark and is unchanged: an excess read from it alone stays to investigate. Nothing read
+  this way is ever confirmed.
+- **`check` finds a replay sent after the provider forgot its identifiers.** The same usage sent again under an
+  identifier more than the deduplication window after the first (Stripe: 24 hours) is counted a second time. `check`
+  said "Nothing found"; it now reports it as a problem (`counted_again`), with the units counted twice. A different
+  amount under an old identifier is still read as a new event. Not on a meter that keeps one value (the last of a
+  period, or one event per hour or day when the replay falls in the same one): nothing is counted twice there.
+- **`check` gives units per meter.** A finding over events of more than one meter (requests and bytes) gives each
+  meter's units apart instead of adding them together; `--json` has them as `unitsByEventName`, and the title with
+  no meter named ("units of 2 meters") as `titleInTotal`. A drill's scorecard keeps that title: no meter's name, and
+  no number made of bytes and requests added together. Over more than five meters the title itself reads that way.
+- **`check` no longer reports false repeats for Polar events without an `external_id`.** Every such event in a file
+  was given the same made-up identifier, so a clean run read as "repeated an identifier … not counted" and a failed
+  send went unseen. They are now events with no identifier, like Stripe's, and `check` says so (a risk). The same
+  holds for an OpenMeter, Lago, Orb or Metronome event missing its required identifier; one the provider refused for
+  lacking it is still reported as never having arrived (a problem), unless the same usage (customer, event name,
+  quantity and time) is sent again later with its identifier and accepted.
+- **Events sent with no time of their own are noticed for Lago, Polar and OpenMeter**, as they were for Stripe: the
+  provider dates them when they arrive, and `check` says so (a risk), with how many arrived just after a period
+  ended. On a meter that keeps the last value they are placed by when they arrived, so a running total that falls
+  is found for them, and for Stripe events with no timestamp too.
+- **The message for several plans and none chosen says where to choose one.** It names `assure.plan` as well as
+  `--plan`, and says what the plan is for beside a customer-plans file: it prices any customer the file does not
+  list, so it is needed even when the file lists everyone. Nothing else about the run changes.
+- **`assure` says which customers its totals leave out.** A customer with no billing customer is reported as a
+  finding to investigate and is in none of the totals, so the line of customers and records read lower than
+  `ledger check` on the same export. The text output now says so under that line: "Not in these totals: 1 customer
+  with no billing customer". The report file and its numbers are unchanged.
+- **`import --from stripe` no longer points a config with no test scenarios at `kirbege run`.** After changing an
+  existing file it said that scenarios expecting the old prices would fail. It says that only when the file has
+  scenarios; otherwise it names the check against Stripe, `kirbege drift`.
+
+### Documentation
+
+- The config reference says how an allowance and tiers work together: with `includedUnits`, a tier's `upTo` counts
+  the units left after the allowance, not the period's total. It gives both ways to write such a price, and
+  `kirbege simulate` to check a plan against your price list: https://kirbege.com/guides/config-reference/#allowance-tiers.
+- The config reference says which ID a `customerPlans` file names, and that `plan` prices whoever it leaves out.
+- How to write the two provider files from what Stripe's own API returned, field by field, and why
+  `creditNotesMinor` is left out of them: https://kirbege.com/docs/reconcile/#files-from-stripe.
+- The Stripe quick start says that the scan needs only the key, and that it ends with 1 on a confirmed gap.
+- **Prompts to copy into an AI coding agent**, one per task, on the page of each task and together at
+  https://kirbege.com/guides/ai-prompts/. Each names the task, sends the agent to the page that describes it, and
+  sets rules for keys and for the billing provider. The site also has `/llms.txt`, a list of its pages for an agent.
+
 ## 0.2.1
 
 ### Changed

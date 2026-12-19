@@ -63,6 +63,7 @@
       </div>
 
       <h2 id="try">See it find an over-charge first</h2>
+      <!-- ai-prompt: sample -->
       <p><strong>In your browser.</strong> <a href="/try/?sample=1">Run the sample</a>: the same engine as the CLI reconciles a month of sample data and shows each finding with its evidence. Nothing is installed and nothing is uploaded. You can then load your own files: a usage export and what the provider counted are enough for a first answer.</p>
       <p><strong>From the command line.</strong> The repository holds one month of token usage for six customers, with six planted faults. One command reconciles it, with no key and no account:</p>
 <pre class="code"><span class="c">$ git clone https://github.com/Kirbege/kirbege &amp;&amp; cd kirbege/examples/over-billing</span>
@@ -74,6 +75,7 @@
       <p><a href="/guides/find-over-billing/">Find over-billing before the invoice closes</a> goes through each finding and what it rests on. The other examples also run with no account or network: <a href="https://github.com/Kirbege/kirbege/tree/main/examples/revenue-assurance">examples/revenue-assurance</a> for usage that was never billed, and <a href="https://github.com/Kirbege/kirbege/tree/main/examples/demo-company">examples/demo-company</a> for one month’s story from lost usage to the test that prevents it.</p>
 
       <h2 id="verify">Verify what production actually billed</h2>
+      <!-- ai-prompt: scan -->
       <p><strong>1. Without any configuration (Stripe).</strong> <code>scan</code> reads a year of meters and finalized invoices and lists usage that was counted but not billed. Use a test-mode key first; for live data, a restricted read-only key and explicit consent. A live secret key (<code>sk_live_</code>) is always refused.</p>
 <pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_test_...</span>
 <span class="c">$ npx kirbege scan</span>                    <span class="c"># live: rk_live_ key and --allow-live-read</span></pre>
@@ -118,6 +120,7 @@ Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
       <h2 id="next">Where to go next</h2>
       <ul>
         <li><a href="/docs/">Documentation</a>: every command, setting and report field.</li>
+        <li><a href="/guides/ai-prompts/">AI prompts</a>: each of these tasks as a prompt to copy into a coding agent, with rules for your keys and your data.</li>
         <li><a href="/guides/how-discrepancies-work/">How discrepancies work</a>: what confirmed, potential and investigate mean, and how amounts are worked out.</li>
         <li><a href="/architecture/">Architecture</a>: the components and where each runs.</li>
         <li><a href="/trust/">Security and privacy</a>: what Kirbege reads, and how to check it yourself.</li>

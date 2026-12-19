@@ -2,9 +2,24 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadTestFile, parseRecording, parseTestFileText, recordingProvider, RecordingError, runTestFile } from '../src/index.js';
+import { ConfigError, loadTestFile, parseRecording, parseTestFileText, recordingProvider, RecordingError, runTestFile, writtenByRecorder } from '../src/index.js';
 
 const jsonl = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join('\n');
+
+describe('writtenByRecorder', () => {
+  it('only when every line carries the recorder\'s mark: one line without it makes the file a send log', () => {
+    const by = { by: 'kirbege record', provider: 'stripe', sentAt: '2026-01-15T12:00:05Z', body: {} };
+    const log = { provider: 'stripe', sentAt: '2026-01-15T12:00:05Z', outcome: 'accepted', body: {} };
+    expect(writtenByRecorder(`${jsonl(by, by)}\n\n`)).toBe(true);
+    expect(writtenByRecorder(jsonl(by, log))).toBe(false);
+    expect(writtenByRecorder(jsonl(by, { ...by, by: 'someone else' }))).toBe(false);
+    expect(writtenByRecorder(`${jsonl(by)}\nnot json`)).toBe(false);
+    expect(writtenByRecorder(`${jsonl(by)}\nnull`)).toBe(false);
+    expect(writtenByRecorder('\n')).toBe(false);
+    // The mark changes nothing in what is read.
+    expect(parseRecording(jsonl(by), 'r')).toEqual(parseRecording(jsonl(log), 'r'));
+  });
+});
 
 describe('parseRecording', () => {
   it('maps Stripe meter events: unix seconds, customer and value keys, auto IDs when no identifier', () => {

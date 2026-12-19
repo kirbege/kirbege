@@ -40,7 +40,8 @@ export async function startHub(extra: Partial<HubConfig> = {}, opts: { db?: Db }
   // A hub started inside a test closes its own database when the test ends: each in-memory Postgres holds well over
   // 100 MB, and a file starting one per test would otherwise keep them all until the file ends (2.7 GB for
   // account-security.test.ts, past a CI runner's memory limit). Hubs started in beforeAll, and databases passed in,
-  // are left to their owner.
+  // are left to their owner. A test that starts several hubs closes each one itself when it is done with it
+  // (`hub.db.close()`): they would otherwise all be open until the test ends.
   if (!opts.db) {
     try {
       onTestFinished(async () => { await db.close().catch(() => undefined); });

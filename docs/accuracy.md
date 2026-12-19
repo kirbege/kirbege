@@ -1,6 +1,6 @@
 # Accuracy benchmark
 
-Generated 2026-12-17 by `npm run accuracy`. CI reruns a smaller version on every change and fails if the results get worse.
+Generated 2026-12-19 by `npm run accuracy`. CI reruns a smaller version on every change and fails if the results get worse.
 
 **Over-billing first: of 90,787 findings that said, as confirmed, that a customer was over-billed, 0 were not planted.** A confirmed over-billing finding that is wrong means crediting a customer money they owed, so this is the number every statement about over-billing rests on.
 

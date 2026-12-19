@@ -120,6 +120,22 @@ export function sitemap(pages: PageInfo[], site: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
 }
 
+/**
+ * /llms.txt: every page with one line on what it is, for an AI agent that is asked to work with Kirbege (the layout
+ * of llmstxt.org). The documentation and the guides come first, since they are what an agent follows.
+ */
+export function llmsTxt(pages: PageInfo[], site: string): string {
+  const name = (p: PageInfo) => p.title.replace(/ · Kirbege$/, '');
+  const line = (p: PageInfo) => `- [${name(p)}](${site}${p.path}): ${p.description}`;
+  const sorted = [...pages].sort((a, b) => a.path.localeCompare(b.path));
+  const home = sorted.find((p) => p.path === '/');
+  const part = (title: string, list: PageInfo[]) => (list.length ? `\n## ${title}\n\n${list.map(line).join('\n')}\n` : '');
+  const docs = sorted.filter((p) => p.path.startsWith('/docs/'));
+  const guides = sorted.filter((p) => p.path.startsWith('/guides/'));
+  const rest = sorted.filter((p) => p !== home && !docs.includes(p) && !guides.includes(p));
+  return `# Kirbege\n\n> ${home?.description ?? ''}\n\nKirbege is a command-line tool that reads billing data and reports discrepancies. It is read-only: it never changes anything at a billing provider. Prompts to hand a task to a coding agent are at ${site}/guides/ai-prompts/.\n${part('Documentation', docs)}${part('Guides', guides)}${part('Optional', rest)}`;
+}
+
 export function robots(site: string | undefined): string {
   return `User-agent: *\nAllow: /\n${site ? `\nSitemap: ${site}/sitemap.xml\n` : ''}`;
 }
@@ -243,6 +259,7 @@ export function seoPlugin(inputs: Record<string, string>): Plugin {
       else if (site) this.warn('SECURITY_CONTACT is not set: no /.well-known/security.txt (set it to a mailto: or https: address for security reports).');
       if (site && placeholders.length) this.warn(`Placeholders not filled in (shown as-is to visitors and search engines): ${placeholders.join(', ')}`);
       if (site) this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap(pages, site) });
+      if (site) this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt(pages, site) });
       else this.warn('SITE_URL is not set: no canonical URLs, social images, structured data or sitemap. Set it to the site\'s https address when building for production.');
     },
   };

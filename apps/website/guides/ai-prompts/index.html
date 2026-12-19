@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AI prompts for setting up Kirbege · Kirbege</title>
+  <meta name="description" content="Prompts to copy into Claude Code, Cursor or another coding agent: scan a Stripe account, reconcile a month, write the usage export, add billing tests.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Set up</span></nav>
+      <h1>AI prompts</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>Prompts to copy</span></div>
+
+      <p class="lede">Each prompt hands one task to an AI coding agent. It names the task, sends the agent to the page that describes it, and sets rules for your billing data and your keys. Copy one, paste it into the agent in your project’s folder, and read what the agent proposes before it runs.</p>
+
+      <!-- on-this-page -->
+
+      <h2 id="use">How to use one</h2>
+      <ul>
+        <li><strong>Use an agent with a terminal in your project</strong>, such as Claude Code, Cursor or Codex. A chat window with no terminal can explain a report you paste into it, and cannot run the steps.</li>
+        <li><strong>Set the keys yourself</strong>, in the shell the agent runs in, before you start: <code>export STRIPE_SECRET_KEY=rk_live_...</code>. The prompts tell the agent never to ask for one.</li>
+        <li><strong>Fill in the square brackets.</strong> Text in angle brackets, such as <code>&lt;my test command&gt;</code>, is for the agent to fill in from your project.</li>
+        <li><strong>Check the summary against the report.</strong> What the agent tells you is its reading of <code>report.json</code>, not the report: <code>npx kirbege explain</code> prints any finding in full.</li>
+      </ul>
+
+      <h2 id="rules">What the prompts tell the agent</h2>
+      <p>Every prompt ends with the rules that apply to its task, from this list:</p>
+      <!-- ai-prompt-rules -->
+      <p>These are instructions, and an agent can get an instruction wrong. Two things hold whatever it does. Kirbege sends only read requests to a billing provider, and refuses a full live secret key. And a restricted key with read permissions alone cannot change anything at the provider, whoever uses it: give the agent’s shell no other key.</p>
+
+      <h2 id="privacy">What your agent’s provider sees</h2>
+      <p>Kirbege runs on your machine and sends nothing to Kirbege. An AI agent is different: what it reads goes to the company that runs its model. That is the files it opens and the output of the commands it runs, so a report’s customer IDs and amounts, and rows of your usage export if it opens the file.</p>
+      <p>Use an agent your company allows for that data. To keep customer data away from it, have the agent write the config, the export query and the commands, and run the export and <code>npx kirbege assure</code> yourself.</p>
+
+      <h2 id="standing">Rules to keep in your project</h2>
+      <p>For an agent to follow the rules in every session, and not only after a paste, add them to the instructions file it reads: <code>AGENTS.md</code> for most agents, <code>CLAUDE.md</code> for Claude Code. The page list it names, <code>kirbege.com/llms.txt</code>, gives an agent every page of this site with one line on each.</p>
+      <!-- ai-prompt-standing -->
+
+      <!-- ai-prompts -->
+
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/troubleshooting/">Troubleshooting →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

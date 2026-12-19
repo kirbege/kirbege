@@ -29963,6 +29963,7 @@ function parseRecording(text3, source, opts = {}) {
           eventName: str(e?.code) || "(missing code)",
           quantity: quantityOf2(props, str(e?.code)),
           timestamp: ts,
+          ...e?.timestamp === void 0 || e?.timestamp === null ? { timeAssumed: true } : {},
           ...arrival,
           ...b.events ? { batch } : {},
           ...opts.keepProperties ? { metadata: stringProps(props) } : {}
@@ -29978,11 +29979,12 @@ function parseRecording(text3, source, opts = {}) {
         const props = e?.metadata ?? {};
         const externalId = str(e?.external_id);
         out.push({
-          id: externalId || `no-external-id:${where}#${i}`,
+          id: externalId || `auto:${where}#${i}`,
           customer: str(e?.external_customer_id ?? e?.customer_id) || "(missing customer)",
           eventName: str(e?.name) || "(missing name)",
           quantity: quantityOf2(props, str(e?.name)),
           timestamp: e?.timestamp === void 0 || e?.timestamp === null ? sentAt ?? "" : unixToIso(e.timestamp),
+          ...e?.timestamp === void 0 || e?.timestamp === null ? { timeAssumed: true } : {},
           ...arrival,
           batch,
           ...opts.keepProperties ? { metadata: stringProps(props) } : {}
@@ -30007,6 +30009,7 @@ function parseRecording(text3, source, opts = {}) {
           eventName: str(e?.type) || "(missing type)",
           quantity: prop ? str(data[prop]) : "1",
           timestamp: e?.time === void 0 || e?.time === null ? sentAt ?? "" : str(e.time),
+          ...e?.time === void 0 || e?.time === null ? { timeAssumed: true } : {},
           ...arrival,
           ...Array.isArray(body) ? { batch } : {},
           ...opts.keepProperties ? { metadata: stringProps(data) } : {}

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { aiPromptsPlugin } from './src/ai-prompts';
 import { changelogPlugin } from './src/changelog';
 import { pageNavPlugin } from './src/page-nav';
 import { providerMatrixPlugin } from './src/provider-matrix';
@@ -9,8 +10,8 @@ import { seoPlugin } from './src/seo';
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
-  // The changelog comes before page-nav, which lists the sections it adds.
-  plugins: [providerMatrixPlugin(), changelogPlugin(), pageNavPlugin(), seoPlugin(pages)],
+  // The changelog and the AI prompts come before page-nav, which lists the sections they add.
+  plugins: [providerMatrixPlugin(), changelogPlugin(), aiPromptsPlugin(), pageNavPlugin(), seoPlugin(pages)],
   // Use workspace sources directly so the site always runs the same engine as the CLI.
   resolve: {
     alias: {
