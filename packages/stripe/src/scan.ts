@@ -86,6 +86,11 @@ export interface ScanFinding {
   /** The invoice in the Stripe Dashboard. */
   invoiceUrl: string;
   meter: string;
+  /**
+   * The ID of the price on the lines compared (kind gap, when one price bills them all). The scan does not check the
+   * price; the ID is what reads it: `kirbege import --from stripe --plan <name>=<this> --dry-run`.
+   */
+  price?: string;
   period: { start: string; end: string };
   counted: string;
   invoiced: string;
@@ -465,6 +470,7 @@ export async function scanStripe(client: StripeClient, opts: { now: Date; days?:
       ...(creditedMinor ? { creditedMinor } : {}), ...(creditUsedMinor ? { creditUsedMinor } : {}),
       confidence, ...(missing.length ? { missing } : {}),
       customer: g.customer, invoice: g.invoice, invoiceLines: g.lines, invoiceUrl: stripeDashboardUrl(g.invoice, client.mode === 'live-read' ? 'live' : 'test') ?? '', meter: g.meter,
+      ...(g.samePrice ? { price: g.price.id } : {}),
       period: { start: iso(g.start), end: iso(g.end) },
       counted: counted.toString(), invoiced: g.invoiced.toString(),
       amountMinor, currency: g.currency,
@@ -626,10 +632,10 @@ export function formatScan(r: ScanResult): string {
   if (coverage) out.push(coverage);
   else {
     for (const a of scanAmounts(r)) out.push(`${a.label}, ${a.confidence}: ${money(a.minor, a.currency)}${a.note ? ` (${a.note})` : ''}`);
-    if (scanAmounts(r).length) out.push('Amounts are at the price on the line, before discounts, billing credit and tax.');
+    if (scanAmounts(r).length) out.push('Amounts are at the price on the line, before discounts, billing credit and tax. The price itself is not checked: a scan has no plan to compare it with.');
     out.push('');
     for (const f of gaps.slice(0, 20)) {
-      out.push(`  [${f.confidence}] ${f.customer} · ${f.period.start.slice(0, 10)} to ${f.period.end.slice(0, 10)} · counted ${f.counted}, billed ${f.invoiced}${f.amountMinor !== null ? ` · ${f.amountMinor >= 0 ? '' : '−'}${money(Math.abs(f.amountMinor), f.currency)}` : ''} · ${f.invoice}${f.invoiceUrl ? `\n      ${f.invoiceUrl}` : ''}`);
+      out.push(`  [${f.confidence}] ${f.customer} · ${f.period.start.slice(0, 10)} to ${f.period.end.slice(0, 10)} · counted ${f.counted}, billed ${f.invoiced}${f.amountMinor !== null ? ` · ${f.amountMinor >= 0 ? 'not billed' : 'over-billed'} ${money(Math.abs(f.amountMinor), f.currency)}` : ''} · ${f.invoice}${f.invoiceUrl ? `\n      ${f.invoiceUrl}` : ''}`);
       if (f.maybeBilled) out.push(`      may be billed already: a one-off charge of exactly ${money(f.maybeBilled.amountMinor, f.currency)} on ${f.maybeBilled.draft ? 'draft ' : ''}${f.maybeBilled.invoice}`);
       else if (f.creditedMinor) out.push(`      may be credited already: credit notes of ${money(f.creditedMinor, f.currency)} on ${f.invoice}`);
       else if (f.billedSince) out.push(`      one-off charges since: ${f.billedSince.slice(0, 3).map((b) => `${money(b.amountMinor, f.currency)} on ${b.draft ? 'draft ' : ''}${b.invoice}`).join(', ')}${f.billedSince.length > 3 ? ', ...' : ''}`);
@@ -649,7 +655,7 @@ export function formatScan(r: ScanResult): string {
     if (unbilled.length > 20) out.push(`  …and ${unbilled.length - 20} more (--json for all)`);
   }
   if (r.skipped.length) out.push('', 'Not compared:', ...r.skipped.slice(0, 10).map((s) => `  - ${s}`), ...(r.skipped.length > 10 ? [`  …and ${r.skipped.length - 10} more`] : []));
-  out.push('', 'This scan checks one link of the chain: what Stripe counted against what it invoiced. Usage your app never sent, or that Stripe rejected, is invisible to it; only your own records show that. To check the whole chain, run `kirbege assure` with your usage export (see /guides/).');
+  out.push('', 'This scan checks one link of the chain: what Stripe counted against what it invoiced. It does not check the price on a line, and usage your app never sent, or that Stripe rejected, is invisible to it; only your own records show that. To check the whole chain and the prices, run `kirbege assure` with your usage export and your plan (see /guides/).');
   return `${out.join('\n')}\n`;
 }
 

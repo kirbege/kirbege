@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { exposureOf } from '../src/exposure.js';
 import { compareMigration } from '../src/migration.js';
-import { addMinor, exactMinor, MinorUnitRangeError, sumMinor } from '../src/minor.js';
+import { addMinor, exactMinor, minorInDigits, MinorUnitRangeError, sumMinor } from '../src/minor.js';
 
 const MAX = Number.MAX_SAFE_INTEGER; // 9007199254740991
 const JAN = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
@@ -81,6 +81,41 @@ describe('adding', () => {
     const parsed = JSON.parse('{"amountMinor":9007199254740993}') as { amountMinor: number };
     expect(parsed.amountMinor).toBe(9007199254740992);
     expect(() => exactMinor(parsed.amountMinor)).toThrow(MinorUnitRangeError);
+  });
+});
+
+describe('what a refusal says', () => {
+  const said = (f: () => unknown) => { try { f(); } catch (e) { return `${(e as Error).name}: ${(e as Error).message}`; } return 'no error'; };
+  const outside = 'minor units is outside the range that can be held exactly (±9007199254740991)';
+
+  it('names the amount and what it was, and gives a long one\'s first sixty characters', () => {
+    expect(said(() => exactMinor(0.5))).toBe('MinorUnitRangeError: amount: 0.5 is not a whole number of minor units');
+    expect(said(() => exactMinor('12.00'))).toBe('MinorUnitRangeError: amount: "12.00" is not a whole number of minor units');
+    // What a provider's JSON may hold in place of a number.
+    expect(said(() => exactMinor(null as never))).toBe('MinorUnitRangeError: amount: null is not a whole number of minor units');
+    expect(said(() => exactMinor({} as never, 'line'))).toBe('MinorUnitRangeError: line: [object Object] is not a whole number of minor units');
+    const sixty = '9'.repeat(60);
+    expect(said(() => exactMinor(sixty))).toBe(`MinorUnitRangeError: amount: ${sixty} ${outside}`);
+    expect(said(() => exactMinor(`${sixty}1`))).toBe(`MinorUnitRangeError: amount: ${sixty}… ${outside}`);
+    expect(said(() => exactMinor(`${'x'.repeat(60)}yz`))).toBe(`MinorUnitRangeError: amount: "${'x'.repeat(60)}" is not a whole number of minor units`);
+    expect(said(() => addMinor(MAX, 1))).toBe(`MinorUnitRangeError: total: 9007199254740992 ${outside}`);
+    expect(said(() => addMinor(MAX + 1, 0))).toBe(`MinorUnitRangeError: total: 9007199254740992 ${outside}`);
+    expect(said(() => sumMinor([MAX, 1]))).toBe(`MinorUnitRangeError: total: 9007199254740992 ${outside}`);
+    expect(said(() => sumMinor(['x']))).toBe('MinorUnitRangeError: total: "x" is not a whole number of minor units');
+    expect(said(() => minorInDigits(0.5, 2, 3))).toBe('MinorUnitRangeError: amount: 0.5 is not a whole number of minor units');
+  });
+
+  it('the limit is the same on the negative side, and a term out of range is refused where the sum would fit', () => {
+    expect(sumMinor([-MAX + 1, -1])).toBe(-MAX);
+    expect(said(() => sumMinor([-MAX, -1]))).toBe(`MinorUnitRangeError: total: -9007199254740992 ${outside}`);
+    // 2^53 − 1 can be held; 2^53 as a term was already rounded from something, and half a unit is no amount.
+    expect(() => addMinor(MAX + 1, -1)).toThrow(MinorUnitRangeError);
+    expect(() => addMinor(1.5, 0.5)).toThrow(MinorUnitRangeError);
+  });
+
+  it('an amount in more decimals is the same amount; in fewer, only where nothing is cut off', () => {
+    expect([minorInDigits(1234, 2, 2), minorInDigits(1234, 2, 4), minorInDigits(123400, 4, 2), minorInDigits(123401, 4, 2), minorInDigits(-1200, 2, 0)]).toEqual([1234, 123400, 1234, null, -12]);
+    expect(said(() => minorInDigits(MAX, 2, 3, 'recovered'))).toBe(`MinorUnitRangeError: recovered: 90071992547409910 ${outside}`);
   });
 });
 

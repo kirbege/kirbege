@@ -38,7 +38,7 @@
     <article class="prose">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Test</span></nav>
       <h1>Test your integration</h1>
-      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+      <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
 
       <p class="lede">Reconciliation finds what already went wrong. These tools stop it happening: they run in your test suite and in pull requests, against a local stand-in for your billing provider (Stripe, Metronome, Lago, Orb, OpenMeter or Polar), with no account and no network.</p>
       <!-- ai-prompt: tests -->
@@ -46,10 +46,16 @@
       <h2 id="record">1. Record what your app sends</h2>
       <p><code>kirbege record</code> starts a local server that stands in for your billing provider, runs your tests, and records every usage request to <code>recordings/usage.jsonl</code>:</p>
 <pre class="code"><span class="c">$ npx kirbege record --config kirbege.yml -- npm test</span></pre>
+      <p>The config names your meter and your price, so the recorder can say what each customer would be billed. Any file name works: it can be the <code>kirbege.yml</code> that <code>assure</code> reads, or a file of its own such as <code>billing-tests.yml</code> on <a href="/docs/testing/">Testing</a>. This one is enough for a Stripe meter:</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span> { eventName: searches, profile: stripe }   <span class="c"># the meter's event name</span>
+<span class="k">plans:</span>
+  <span class="k">search:</span> { currency: usd, usage: { type: per_unit, unitPrice: "0.02" } }</pre>
       <p>Your tests get <code>KIRBEGE_RECORDER_URL</code> (<code>http://127.0.0.1:12111</code> unless you pass <code>--port</code>); <code>url</code> below is its value. Point the SDK at it, in test setup only:</p>
       <div class="table-scroll"><table>
         <thead><tr><th>SDK</th><th>Setting</th></tr></thead>
         <tbody>
+          <tr><td>Node, your own <code>fetch</code></td><td>Set the base URL your code reads, such as <code>process.env.STRIPE_API_BASE = process.env.KIRBEGE_RECORDER_URL</code>, before the code under test sends</td></tr>
           <tr><td>Node (Stripe)</td><td><code>const u = new URL(process.env.KIRBEGE_RECORDER_URL)</code><br><code>new Stripe(key, { host: u.hostname, port: u.port, protocol: 'http' })</code></td></tr>
           <tr><td>Python</td><td><code>stripe.api_base = url</code>, or with a client object <code>StripeClient(key, base_addresses={"api": url})</code> · <code>Metronome(base_url=url)</code></td></tr>
           <tr><td>Ruby</td><td><code>Stripe.api_base = url</code></td></tr>
@@ -67,6 +73,40 @@
     reporter.record_request("cus_a", "r2", units=2)
     result = post("/__kirbege/expect", {"expect": {"customers": {"cus_a": {"usage": 3, "total": "0.15"}}}})
     assert result["passed"], result["report"]</pre>
+      <p>The same test in Node, with <code>node:test</code> and nothing to install:</p>
+<pre class="code">import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createUsageReporter } from '../src/usage-reporter.mjs';   <span class="c">// your code</span>
+
+const recorder = process.env.KIRBEGE_RECORDER_URL;
+const post = async (path, body) =&gt; (await fetch(recorder + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+
+test('a retry after a lost response is billed once', async () =&gt; {
+  process.env.STRIPE_API_BASE = recorder;                          <span class="c">// where your code sends usage</span>
+  await post('/__kirbege/reset', { loseResponses: [1] });
+  await createUsageReporter({ apiKey: 'sk_test_x' }).reportSearches({ customerId: 'cus_a', requestId: 'r1', searches: 3 });
+  const result = await post('/__kirbege/expect', { expect: { customers: { cus_a: { usage: 3, total: '0.06' } } } });
+  assert.ok(result.passed, result.report);
+});</pre>
+      <p>Keep these tests apart from your unit tests, in a folder of their own such as <code>billing-tests/</code>: without the recorder there is nothing at <code>KIRBEGE_RECORDER_URL</code>, so <code>npm test</code> would fail on them. Then give them a script of their own in <code>package.json</code>:</p>
+<pre class="code">"scripts": {
+  "test": "node --test test/*.test.mjs",
+  "test:billing": "kirbege record -c kirbege.yml -- node --test billing-tests/*.test.mjs"
+}</pre>
+      <p><code>npm run test:billing</code> then exits 1 while the bill is wrong, and 0 once it is right (<code>npm install -D kirbege</code> first, or write <code>npx --yes kirbege</code> in the script).</p>
+      <p><strong>A JSON report.</strong> The test’s failure is the report: <code>/__kirbege/expect</code> knows which response was lost, and says what the customer was billed and why. For the same as a file, put the expectation in a scenario that reads the recording, and run it after the test with <code>npx kirbege run billing-recorded.yml -f json -o report.json</code>:</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span> { eventName: searches, profile: stripe }
+<span class="k">plans:</span>
+  <span class="k">search:</span> { currency: usd, usage: { type: per_unit, unitPrice: "0.02" } }
+<span class="k">scenarios:</span>
+  - <span class="k">name:</span> the recorded retry is billed once
+    <span class="k">plan:</span> search
+    <span class="k">period:</span> { start: "2026-12-01T00:00:00Z", end: "2027-01-01T00:00:00Z" }   <span class="c"># required: must hold the time the events were sent</span>
+    <span class="k">eventsFile:</span> recordings/usage.jsonl
+    <span class="k">expect:</span> { customers: { cus_a: { usage: 3, total: "0.06" } } }</pre>
+      <p>The period must hold the timestamps your code sent. Code that stamps each event with the current time sends this month’s, so a one-month period goes stale: when your code takes the time as an argument, have the test pass a fixed one, and the period can stay as it is.</p>
+      <p><code>kirbege check recordings/usage.jsonl</code> is a different check: it reads only what was sent, so a retry under a new identifier looks to it like two real requests, and it finds nothing to report.</p>
       <p><code>post</code> is your own small helper: it sends JSON to <code>KIRBEGE_RECORDER_URL</code> plus the path and returns the parsed reply. On this machine the endpoints need no sign-in; a recorder started with <code>--host</code> on another interface needs <code>--control-token</code>, and each of these requests then sends <code>Authorization: Bearer &lt;token&gt;</code> (your command gets the token as <code>KIRBEGE_RECORDER_TOKEN</code>).</p>
       <p>When it fails, the reason is in your normal test output:</p>
 <pre class="code">customers.cus_a.usage: expected 3, got 5 (+2)
@@ -176,7 +216,7 @@ billing-tests:
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

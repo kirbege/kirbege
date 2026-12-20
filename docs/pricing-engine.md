@@ -94,7 +94,7 @@ one table now shared by the engine, core's reconciliation and migration code, an
 `minorUnitDigits` set on a plan always wins, from 0 to 6. Set it for a custom unit that needs more precision.
 
 **Other providers write some currencies with other decimals**, and their invoices are converted to the plan's before
-anything is compared (`assure`, `migrate compare` and the evidence packs). Orb, OpenMeter and 3scale send decimal
+anything is compared (`assure`, `migrate compare` and the evidence packs). Orb and OpenMeter send decimal
 amounts, which are read the ISO 4217 way (no decimals for ISK and UGX, three for IQD and LYD). Lago does the same, and
 gives HUF none. Chargebee gives every currency two decimals except the ones it lists as zero-decimal, so its KWD
 amounts have two where Stripe's have three. An amount that does not fit the plan's decimals stops the run, and the

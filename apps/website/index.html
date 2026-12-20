@@ -52,6 +52,7 @@
             <li>Runs on your machine or in CI</li>
             <li>Free to run yourself</li>
           </ul>
+          <p class="sub">Kirbege is in beta: usable today, and still changing before version 1.0. <a href="/roadmap/#beta">What beta means</a></p>
           <p class="sub">The hosted hub is $399 a month, in early access. <a href="/pricing/">See pricing</a></p>
         </div>
 
@@ -86,7 +87,7 @@
     </section>
 
     <div class="strip">
-      <p class="wrap">Works alongside <b>Stripe</b>, <b>Metronome</b> and <b>Lago</b>, each checked against the provider’s own test environment, and <a href="/providers/">five more providers in experimental support</a>. Kirbege complements your billing provider; it does not replace it.</p>
+      <p class="wrap">Works alongside <b>Stripe</b>, <b>Metronome</b> and <b>Lago</b>, each checked against the provider’s own test environment, and <a href="/providers/">four more providers in experimental support</a>. Kirbege complements your billing provider; it does not replace it.</p>
     </div>
 
     <section class="section" id="problem" aria-labelledby="problem-title">
@@ -128,6 +129,7 @@
               <li><b>Tokens, priced by model.</b> Read your gateway’s request log as it is and compare each customer model by model. <a href="/guides/ai-token-billing/">Reconcile AI token billing</a></li>
             </ul>
             <div class="install install-light"><code id="cmd-verify">npx kirbege init</code><button type="button" data-copy="cmd-verify">Copy</button></div>
+            <a class="text-link" href="/start/#verify">Your own month: pick a route by what you have, a key or only exports <span class="arr" aria-hidden="true">→</span></a>
             <a class="text-link" href="/docs/reconcile/">How reconciliation works <span class="arr" aria-hidden="true">→</span></a>
             <a class="text-link" href="/guides/find-over-billing/">Find over-billing: a worked example with six customers <span class="arr" aria-hidden="true">→</span></a>
             <a class="text-link" href="/docs/reconcile/#scope">What it compares, and what it does not <span class="arr" aria-hidden="true">→</span></a>
@@ -202,7 +204,7 @@
           </div>
           <div>
             <h3>Potential</h3>
-            <p>Depends on Kirbege’s model of the provider’s rules, on a match by customer, quantity and time, or on your records holding all of a customer’s usage, or something a confirmed amount needs is not known. A count above your records is potential, never confirmed on its own. So is everything read from Orb, OpenMeter, Polar, Chargebee or 3scale, priced by volume tiers, or in a run split per model or at a price change. Shown on its own line, apart from confirmed amounts.</p>
+            <p>Depends on Kirbege’s model of the provider’s rules, on a match by customer, quantity and time, or on your records holding all of a customer’s usage, or something a confirmed amount needs is not known. A count above your records is potential, never confirmed on its own. So is everything read from Orb, OpenMeter, Polar or Chargebee, priced by volume tiers, or in a run split per model or at a price change. Shown on its own line, apart from confirmed amounts.</p>
           </div>
           <div>
             <h3>To investigate</h3>
@@ -341,7 +343,7 @@
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

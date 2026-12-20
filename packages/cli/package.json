@@ -1,6 +1,6 @@
 {
   "name": "kirbege",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Test usage billing before you ship, and check your invoices after: reconcile your usage with what Stripe, Metronome or Lago counted and invoiced, read-only, before the invoice closes.",
   "license": "MIT",
   "repository": {
@@ -26,13 +26,13 @@
     "prepack": "cp ../../README.md README.md"
   },
   "dependencies": {
-    "@kirbege/core": "0.2.2",
-    "@kirbege/pricing-engine": "0.2.2",
+    "@kirbege/core": "0.2.3",
+    "@kirbege/pricing-engine": "0.2.3",
     "commander": "^14.0.0",
-    "@kirbege/stripe": "0.2.2",
-    "@kirbege/recorder": "0.2.2",
-    "@kirbege/metronome": "0.2.2",
-    "@kirbege/providers": "0.2.2"
+    "@kirbege/stripe": "0.2.3",
+    "@kirbege/recorder": "0.2.3",
+    "@kirbege/metronome": "0.2.3",
+    "@kirbege/providers": "0.2.3"
   },
   "optionalDependencies": {
     "pg": "^8.23.1"

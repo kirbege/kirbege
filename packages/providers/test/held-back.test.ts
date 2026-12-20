@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NormalizedInvoice } from '@kirbege/core';
 import { fetchMetronomeInvoices } from '@kirbege/metronome';
-import { fetchChargebeeInvoices, fetchLagoInvoices, fetchOpenMeterInvoices, fetchOrbInvoices, fetchPolarInvoices, fetchThreescaleInvoices, type ReadOnlyClient } from '../src/index.js';
+import { fetchChargebeeInvoices, fetchLagoInvoices, fetchOpenMeterInvoices, fetchOrbInvoices, fetchPolarInvoices, type ReadOnlyClient } from '../src/index.js';
 import { reconcileRevenue } from '../../core/test/known.js';
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
@@ -44,15 +44,6 @@ const PROVIDERS: Record<string, { final: string; open: string[]; read: (state: s
   polar: { final: 'paid', open: ['draft'], read: (state) => {
     const order = (id: string, status: string, amount: number, product_price_id: string) => ({ id, invoice_number: id, currency: 'usd', status, items: [{ id: `i_${id}`, label: id, amount, proration: false, product_price_id, start_timestamp: period.start, end_timestamp: period.end }] });
     return fetchPolarInvoices(client(() => ({ items: [order('fee', 'paid', 5000, 'pr_fee'), order('use', state, 10000, 'pr_api')], pagination: { max_page: 1 } })), ['a'], period, [{ plan: 'p', meter: 'm', price: 'pr_api' }]);
-  } },
-  threescale: { final: 'paid', open: ['open', 'finalized'], read: (state) => {
-    const lines: Record<string, object> = { 1: { id: 11, name: 'fee', type: 'LineItem::PlanCost', quantity: 1, cost: 50 }, 2: { id: 22, name: 'use', type: 'LineItem::VariableCost', quantity: 1000, cost: 100, metric_id: 5 } };
-    return fetchThreescaleInvoices(client((path) => {
-      if (path.includes('/accounts/')) return { invoices: [{ invoice: { id: 1, friendly_id: 'fee', state: 'paid', currency: 'USD' } }, { invoice: { id: 2, friendly_id: 'use', state, currency: 'USD' } }] };
-      if (path.endsWith('/services.json')) return { services: [{ service: { id: 1, system_name: 'api' } }] };
-      if (path.endsWith('/metrics.json')) return { metrics: [{ metric: { id: 5, system_name: 'hits' } }] };
-      return { line_items: [{ line_item: lines[/invoices\/(\d)/.exec(path)![1]!] }] };
-    }), ['a'], period, [{ plan: 'p', metric: 'hits' }]);
   } },
   // Metronome's drafts are read, and compared as drafts; what it cannot read is left out.
   metronome: { final: 'FINALIZED', open: ['other-credit-type', 'fraction', 'prorated'], read: (state) => {
@@ -138,14 +129,6 @@ const FORMS: Record<string, { says: 'other_meter' | 'unknown' | 'same_meter'; cr
       ? { id: 'prod', prices: [{ id: 'pr_fee', amount_type: 'fixed' }, { id: 'pr_api', amount_type: 'metered_unit', meter_id: 'm' }, { id: 'pr_api_v2', amount_type: 'metered_tiers', meter_id: 'm' }] }
       : { items: [{ id: 'inv', invoice_number: 'inv', product_id: 'prod', currency: 'usd', status: 'paid', items: form === 'fee only' ? [fee] : [fee, use] }], pagination: { max_page: 1 } })), ['a'], period, [{ plan: 'p', meter: 'm', price: 'pr_api' }]);
   } },
-  // 3scale bills calendar months: a line never crosses one.
-  threescale: { says: 'other_meter', crosses: false, read: (form) => fetchThreescaleInvoices(client((path) => {
-    if (path.includes('/accounts/')) return { invoices: [{ invoice: { id: 1, friendly_id: 'inv', state: 'paid', currency: 'USD' } }] };
-    if (path.endsWith('/services.json')) return { services: [{ service: { id: 1, system_name: 'api' } }] };
-    if (path.endsWith('/metrics.json')) return { metrics: [{ metric: { id: 5, system_name: 'hits' } }, { metric: { id: 6, system_name: 'hits_v2' } }] };
-    const fee = { line_item: { id: 11, name: 'fee', type: 'LineItem::PlanCost', quantity: 1, cost: 50 } };
-    return { line_items: form === 'fee only' ? [fee] : [fee, { line_item: { id: 22, name: 'use', type: 'LineItem::VariableCost', quantity: 1000, cost: 100, metric_id: form === 'unlinked' ? 6 : 5 } }] };
-  }), ['a'], period, [{ plan: 'p', metric: 'hits' }]) },
   // Metronome's lines are all read, whatever their time: the engine says when one is not the period's.
   metronome: { says: 'unknown', crosses: false, read: (form) => {
     const fee = { name: 'fee', type: 'scheduled', product_id: 'pro', quantity: 1, total: 5000, credit_type: USD };
@@ -178,9 +161,7 @@ describe('usage on an invoice that a reader cannot place is not usage that was n
     it(`${name}: a fee and no usage line at all is usage not billed; with the line linked, all is right`, async () => {
       const bare = await p.read('fee only');
       expect(bare.heldBack).toEqual({});
-      // 3scale does not say whether credit paid for usage: its customers' lost usage is never confirmed.
-      const known = name !== 'threescale';
-      expect(found(bare).discrepancies.map((d) => [d.confidence, d.cause, d.impact.amountMinor, d.notKnown])).toEqual([[known ? 'confirmed' : 'potential', 'invoice_quantity', 10000, known ? undefined : ['credit']]]);
+      expect(found(bare).discrepancies.map((d) => [d.confidence, d.cause, d.impact.amountMinor, d.notKnown])).toEqual([['confirmed', 'invoice_quantity', 10000, undefined]]);
       const linked = await p.read('linked');
       expect(linked.heldBack).toEqual({});
       expect(linked.invoices.flatMap((i) => i.lines).some((l) => l.unmatchedUsage)).toBe(false);

@@ -6,7 +6,7 @@
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { apiBase, pricedByVolume, type SourceSays, FILES_SAY, METER_PROFILE_NAMES, type MeterProfile, PROVIDER_IDS, isProviderId, type ProviderId, ConfigError, checkLedger, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerCsv, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, usageOfReport, submittedFromRecording, invoicesOnce, parseInvoices, type AfterBillingEnded, type Period, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions, writtenByRecorder } from '@kirbege/core';
+import { apiBase, isZero, pricedByVolume, type SourceSays, FILES_SAY, METER_PROFILE_NAMES, type MeterProfile, PROVIDER_IDS, isProviderId, removedProvider, type ProviderId, ConfigError, checkLedger, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerCsv, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, usageOfReport, submittedFromRecording, invoicesOnce, parseInvoices, type AfterBillingEnded, type Period, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions, writtenByRecorder } from '@kirbege/core';
 import { contractTerms, fetchMetronomeContracts, fetchMetronomeProductTags, type MetronomeContract } from '@kirbege/metronome';
 import { fetchMetronomeMetric, fetchMetronomeQuantityProperty, MetronomeClient, resolveMetronomeCustomers } from '@kirbege/metronome';
 import { customerMapFromStripeMetadata, fetchStripeMeterErrors, resolvePlanLinks, meterForPlan, StripeClient } from '@kirbege/stripe';
@@ -264,6 +264,9 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     const dim = file.dimension;
     if (dim && opts.customerPlans) throw new ConfigError('--customer-plans cannot be combined with dimension pricing yet');
     const planName = opts.plan ?? (plans.length === 1 ? plans[0]! : undefined);
+    if (planName === undefined && !dim && plans.length === 0) {
+      throw new ConfigError(`${basename(cliOpts.config)} defines no plan, and assure prices usage with one. Add your price under plans (https://kirbege.com/guides/config-reference/)${file.assure?.usage === 'stripe' || file.assure?.invoices === 'stripe' ? ', or import it: kirbege import --from stripe --plan <name>=price_...' : ''}`);
+    }
     if (planName === undefined && !dim) {
       // With a file of customer plans the run still needs this one: it prices the customers the file leaves out.
       throw new ConfigError(`Several plans are defined (${plans.join(', ')}): set assure.plan in the config, or pass --plan. ${opts.customerPlans
@@ -279,6 +282,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       segments = null;
     }
     const effectivePlan = segments ? planName : opts.plan ?? planName;
+    for (const named of [opts.usageFrom, opts.invoicesFrom]) if (removedProvider(named)) throw new ConfigError(`${removedProvider(named)}.`);
     if (opts.usageFrom && !isProviderId(opts.usageFrom)) throw new ConfigError(`--usage-from must be one of ${PROVIDER_IDS.join(', ')}`);
     if (opts.invoicesFrom && !isProviderId(opts.invoicesFrom)) throw new ConfigError(`--invoices-from must be one of ${PROVIDER_IDS.join(', ')}`);
     if (opts.providerUsage && opts.usageFrom) throw new ConfigError('use one source of provider usage: a file (--provider-usage) or a provider (--usage-from)');
@@ -439,7 +443,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     let oneMeter = false;
     let providerSource: string | undefined;
     // One client per provider a run, made on first use: each says on stderr what it reads. Every client refuses
-    // writes itself: the shared read-only client (these six, and Metronome's) and Stripe's.
+    // writes itself: the shared read-only client (these five, and Metronome's) and Stripe's.
     const genericClients = new Map<GenericProvider, ReturnType<NonNullable<(typeof PROVIDERS)[GenericProvider]['client']>>>();
     const genericClient = (kind: GenericProvider) => {
       const known = genericClients.get(kind);
@@ -533,7 +537,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
           // A customer who was read and used nothing is under no value: said as zero, or it would read as not known.
           const under = new Set(Object.values(read.byValue).flatMap((t) => Object.keys(t)));
           const anyValue = Object.keys(dim.plans)[0];
-          if (anyValue !== undefined) for (const [c, u] of Object.entries(read.totals)) if (!under.has(c) && Number(u) === 0) dimTotals[anyValue] = { ...dimTotals[anyValue], [c]: '0' };
+          if (anyValue !== undefined) for (const [c, u] of Object.entries(read.totals)) if (!under.has(c) && isZero(u)) dimTotals[anyValue] = { ...dimTotals[anyValue], [c]: '0' };
           providerSource = `${entry.label} ${noun(1)}${link}, grouped by ${dim.key}${reader.suffix()}${note(read.note)}`;
         }
       } else {
@@ -1002,8 +1006,12 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     const rank: Record<Confidence, number> = { confirmed: 0, potential: 1, investigate: 2 };
     const failOn = opts.failOn;
     const failing = failOn === 'never' ? 0 : report.discrepancies.filter((d) => (d.status === 'open' || d.status === 'investigating') && rank[d.confidence] <= rank[failOn]).length;
+    // With findings below the bar as well, the line says how many of all it counts: "4 open findings" under a headline
+    // of 5 discrepancies read as a finding gone missing.
+    const openCount = report.discrepancies.filter((d) => d.status === 'open' || d.status === 'investigating').length;
+    const counted = openCount > failing ? `${failing} of the ${openCount} open findings ${failing === 1 ? 'is' : 'are'}` : `${failing} open ${failing === 1 ? 'finding' : 'findings'}`;
     // Said in words, on standard error: a first run that ends with 1 otherwise reads as a crash, and it is the result.
-    if (failing) io.stderr(`Exit code 1: ${failing} open ${failing === 1 ? 'finding' : 'findings'} of ${failOn === 'confirmed' ? 'confirmed' : `at least ${failOn}`} confidence (failOn: ${failOn}). The run itself completed. failOn in ${basename(cliOpts.config)}, or --fail-on, sets what ends a run with 1.\n`);
+    if (failing) io.stderr(`Exit code 1: ${counted} of ${failOn === 'confirmed' ? 'confirmed' : `at least ${failOn}`} confidence (failOn: ${failOn}). The run itself completed. failOn in ${basename(cliOpts.config)}, or --fail-on, sets what ends a run with 1.\n`);
     return failing ? EXIT.failed : EXIT.ok;
   } catch (err) {
     if (hub && !(err instanceof HubUploadError)) {
@@ -1121,7 +1129,7 @@ function writeEvidence(dir: string, report: AssuranceReport, aggregation: 'sum' 
 
 /**
  * The provider a run is about, for its rules and the shape of corrections: the meter profile, else where the run
- * reads from (Chargebee and 3scale have no profile), else Stripe.
+ * reads from (Chargebee has no profile), else Stripe.
  */
 export function runProvider(file: TestFile, opts: Pick<AssureOptions, 'usageFrom' | 'invoicesFrom'>): string {
   return file.meter.profile ?? [opts.usageFrom, opts.invoicesFrom].find((id) => id && id !== 'stripe') ?? 'stripe';

@@ -358,13 +358,18 @@ export async function startRecordingServer(opts: RecordingServerOptions): Promis
       const outcome = log.handle(provider, text, { ...(session !== undefined ? { session } : {}), ...(typeof idempotencyKey === 'string' ? { idempotencyKey } : {}), ...(v2 ? { v2 } : {}) });
       if (outcome.kind === 'lose') {
         // Accepted and recorded; the client never gets an answer.
-        if (outcome.cutOff) {
+        // Only for a Stripe SDK, which names itself in the user agent ("Stripe/v1 PythonBindings/..."). Any other client
+        // (fetch, curl, an HTTP library) retries nothing by itself, so its connection is dropped with no answer at all,
+        // as a lost answer really arrives: a status line would let a job that looks only at the status take the
+        // request for delivered, and pass the scenario without having been tested by it.
+        const agent = String(req.headers['user-agent'] ?? '');
+        if (outcome.cutOff && /Bindings\//.test(agent)) {
           // The answer begins and the connection breaks before its body is complete. The application still has no
           // answer; a Stripe SDK does not send the request again by itself, as it would after a refused connection.
           // stripe-node is the exception: before version 23 it waits for ever on a body that breaks off with the
           // connection (measured on 17.7, 18.5, 19.3 and 20.4). It gets a complete answer whose body is cut short
           // and cannot be read, which every version reports as an error at once.
-          if (/\bNodeBindings\//.test(String(req.headers['user-agent'] ?? ''))) {
+          if (/\bNodeBindings\//.test(agent)) {
             res.writeHead(200, { 'content-type': 'application/json', 'stripe-should-retry': 'false' });
             res.end('{');
             return;

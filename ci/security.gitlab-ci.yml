@@ -5,6 +5,8 @@
 # Main and tags:       hub-image → container-scan (Trivy), protected refs only (never a merge request)
 # Weekly / by hand:    the above on the whole history and a fresh image, dast (ZAP baseline against the hub),
 #                      and renovate when RENOVATE_TOKEN is set
+# Never:               in a pipeline whose SCHEDULE variable is "probe" or "nightly" (.gitlab-ci.yml): those run their
+#                      own job only
 #
 # Images are pinned to versions; Renovate (renovate.json) proposes updates and pins them to digests.
 
@@ -12,6 +14,10 @@
   before_script: []
   cache: []
   interruptible: true
+  rules:
+    - if: $SCHEDULE == "probe" || $SCHEDULE == "nightly"
+      when: never
+    - when: on_success
 
 # The image build runs on the privileged dind runner, so it, and the jobs that pull its image, run only for a protected
 # ref, and never for a merge request: here in the file, not only in the runner's settings.
@@ -20,6 +26,8 @@
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: never
     - if: $CI_COMMIT_REF_PROTECTED != "true"
+      when: never
+    - if: $SCHEDULE == "probe" || $SCHEDULE == "nightly"
       when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_TAG
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
@@ -113,7 +121,7 @@ container-scan:
 dast:
   extends: .security
   rules:
-    - if: $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")
+    - if: $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web") && ($SCHEDULE == null || $SCHEDULE == "weekly")
   needs: [hub-image]
   image: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
   services:
@@ -148,7 +156,7 @@ dast:
 renovate:
   extends: .security
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_TOKEN
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_TOKEN && ($SCHEDULE == null || $SCHEDULE == "weekly")
   image: docker.io/renovate/renovate:45@sha256:180e4b004327273361388434e62b916fc8555e8041ff5ec1a997df9b2a9cccdb
   variables:
     RENOVATE_PLATFORM: gitlab

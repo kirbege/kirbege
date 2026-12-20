@@ -1,4 +1,4 @@
-# Lago, OpenMeter, Polar, Chargebee and 3scale: documentation checks and open questions. Their modelled rules come
+# Lago, OpenMeter, Polar and Chargebee: documentation checks and open questions. Their modelled rules come
 # mostly from a local run or from source (see source.yaml); these jobs watch the documentation for disagreements.
 # Format: README.md in this folder.
 provider: others
@@ -81,15 +81,12 @@ jobs:
         look_for: A maximum length for external_id.
     last_result: { on: 2026-12-08, status: not_mentioned }
 
-  - id: chargebee-threescale-open-questions
+  - id: chargebee-open-questions
     kind: search
     schedule: quarterly
-    sites: [apidocs.chargebee.com, chargebee.com, github.com/3scale]
+    sites: [apidocs.chargebee.com, chargebee.com]
     checks:
       - rule: chargebee.duplicate_key
         model: null
         look_for: Whether Chargebee deduplicates usage records (a usage_id or idempotency key), and how.
-      - rule: threescale.duplicate_key
-        model: null
-        look_for: Whether 3scale's backend deduplicates reported usage.
     last_result: { on: 2026-12-08, status: not_mentioned }

@@ -6,6 +6,12 @@
 # Run pipeline). The full mutation run and the live provider checks run only on a schedule or by hand: add a weekly
 # schedule (Build → Pipeline schedules, e.g. "0 6 * * 1") and these masked CI/CD variables, sandbox or test-mode keys
 # only: STRIPE_TEST_RESTRICTED_KEY, METRONOME_SANDBOX_TOKEN, LAGO_API_KEY, LAGO_API_URL. A missing one is skipped.
+#
+# A schedule says which it is with a SCHEDULE variable of its own (Build → Pipeline schedules → Variables):
+#   weekly, or none   every job, the weekly ones included (a schedule made before the variable existed has none)
+#   probe             the dedupe-window job alone, daily (e.g. "30 6 * * *"): see that job
+#   nightly           the generated tests alone, on cases no pipeline has run (e.g. "0 2 * * *"): see generated-nightly
+# A pipeline run by hand takes the same variable: with none it is a weekly one.
 
 workflow:
   rules:
@@ -37,15 +43,27 @@ variables:
 include:
   - local: ci/security.gitlab-ci.yml
 
+# Every job but the weekly ones and a named schedule's own: a probe or a nightly pipeline runs its one job and nothing
+# else, so its colour is that job's.
+.every-pipeline: &every-pipeline
+  rules:
+    - if: $SCHEDULE == "probe" || $SCHEDULE == "nightly"
+      when: never
+    - when: on_success
+
 .weekly: &weekly
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+    - if: ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web") && ($SCHEDULE == null || $SCHEDULE == "weekly")
 
 test:
+  <<: *every-pipeline
   script:
     - npm run typecheck
-    # Every test, with coverage; fails if line or branch coverage drops below the thresholds in vitest.config.ts.
-    - npm run coverage
+    # Every test, with coverage; fails if line or branch coverage drops below the thresholds in vitest.config.ts:
+    # for everything together, and for each folder its own (coverage-floors.json). The table of folders is printed
+    # either way: it is where a floor is read from when it is set.
+    - npm run coverage || { node scripts/coverage-by-folder.mjs; exit 1; }
+    - node scripts/coverage-by-folder.mjs
     - |
       # The GitHub Action's bundle is up to date
       npm run build -w @kirbege/github-action
@@ -90,6 +108,7 @@ test:
 # The oldest Node the packages accept ("engines": ">=22"). Every other job runs on 24, so nothing checked that the
 # CLI and the hub still run on the version their package.json promises.
 test-node-22:
+  <<: *every-pipeline
   image: docker.io/library/node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
   script:
     - npm run typecheck
@@ -97,6 +116,7 @@ test-node-22:
 
 # The hub on a real Postgres (the test job uses the embedded PGlite): drivers differ (bigint as string, for one).
 hub-postgres:
+  <<: *every-pipeline
   services:
     - name: docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
       alias: postgres
@@ -110,6 +130,7 @@ hub-postgres:
 # into a new database, verify-restore against the manifest, the hub serving the restored data, and a changed backup,
 # a wrong passphrase and a non-empty target refused. BACKUP_DRILL=1: a missing prerequisite fails the job.
 backup-drill:
+  <<: *every-pipeline
   services:
     - name: docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
       alias: postgres
@@ -127,6 +148,7 @@ backup-drill:
 
 # The hub in a real browser: sign-in, findings, the close with a second approval, materiality, the audit log.
 hub-browser:
+  <<: *every-pipeline
   script:
     - npm exec -w @kirbege/hub -- playwright-core install --with-deps chromium
     - npm run test:e2e
@@ -141,6 +163,8 @@ integration:
   image: docker.io/library/node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
   tags: [docker-host]
   rules:
+    - if: $SCHEDULE == "probe" || $SCHEDULE == "nightly"
+      when: never
     - if: $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "push")
       when: manual
   allow_failure: true
@@ -156,9 +180,10 @@ integration:
 # seven parts that each keep their results in the cache: a run tests only the mutants whose code or tests changed since.
 # Each part holds 980 to 1,900 mutants. Testing every one took 8 to 35 minutes a part on a 12-thread machine
 # (2026-12-18), so about 12 to 55 on the NAS (an estimate, at 1.35 to 1.5 times slower); the seven, about four hours.
-# A change outside those files (proof.ts, a test helper) is not noticed: run the pipeline by hand with MUTATION_FORCE=1
+# A change outside those files (a test helper) is not noticed: run the pipeline by hand with MUTATION_FORCE=1
 # after one, and before a release, to test every mutant again.
 mutation-pricing:
+  <<: *every-pipeline
   script:
     - npm run mutation:pricing
 
@@ -194,5 +219,52 @@ live-providers:
     - npm run test:live
 
 lint:
+  <<: *every-pipeline
   script:
     - npm run lint
+
+# The tests that make up their own cases (vitest.generated.ts lists what they read), on cases no pipeline has run:
+# twenty times as many, from a seed base that is the date. Every other pipeline runs them on the same cases each time.
+# The first lines of the log give the two values; a failure names them, and running with them again makes the same
+# cases (CONTRIBUTING.md). A pipeline schedule with the variable SCHEDULE=nightly (e.g. "0 2 * * *"), or by hand with it.
+generated-nightly:
+  rules:
+    - if: ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web") && $SCHEDULE == "nightly"
+  timeout: 4h
+  script:
+    # A million further on each night (days since 1970, the last three digits): see vitest.generated.ts.
+    - export KIRBEGE_RUNS=20 KIRBEGE_SEED=$(( $(date -u +%s) / 86400 % 1000 * 1000000 ))
+    - npm run test:generated
+
+# How long Stripe and Metronome remember an event's identifier, measured (scripts/verify/dedupe-window.mjs;
+# docs/verification.md). The one job here that writes to a provider: Stripe TEST mode and the Metronome SANDBOX only,
+# to a meter, three customers and a billable metric of its own, which it makes on its first run. It keeps nothing
+# between runs and reads back the day before's sends, so it has to run every day: a pipeline schedule with the
+# variable SCHEDULE=probe (e.g. "30 6 * * *"), or by hand with the same variable. Each run's readings are in its log
+# and in the artifact; after 37 days of runs one day's output holds every age.
+# Masked and protected CI/CD variables: STRIPE_TEST_PROBE_KEY (a test-mode key that may write meters, meter events
+# and customers, and read meter event summaries; the read-only key of live-providers cannot) and
+# METRONOME_SANDBOX_TOKEN. A missing one fails the job: a probe that skips quietly measures nothing.
+# Protected, not secret: METRONOME_PROBE_CUSTOMER_ID, the ID of the sandbox's customer with the ingest alias mt-acme.
+# Metronome's tokens do not say which account they are for, and this file cannot state it for them: the probe reads
+# that customer first and sends nothing to an account where it is another one, or when the variable is missing.
+# Stripe's side needs no such variable: the key's prefix and every answer's livemode say test mode.
+dedupe-window:
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web") && $SCHEDULE == "probe"
+  interruptible: false
+  resource_group: dedupe-window
+  timeout: 15m
+  variables:
+    STRIPE_SECRET_KEY: $STRIPE_TEST_PROBE_KEY
+    METRONOME_API_TOKEN: $METRONOME_SANDBOX_TOKEN
+    REQUIRE_PROBE_KEYS: "1"
+  # The script needs Node and nothing else.
+  before_script: []
+  cache: []
+  script:
+    - node scripts/verify/dedupe-window.mjs
+  artifacts:
+    when: always
+    paths: [reports/dedupe-window/]
+    expire_in: 1 year

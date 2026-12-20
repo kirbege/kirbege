@@ -46,7 +46,7 @@ export function explain(id: string | undefined, opts: ExplainOptions, io: Io): n
   const e = explainFinding(explainInputOf(d, digits));
   if (opts.json) { io.stdout(`${JSON.stringify({ ...e, calculation: d.impact.method, expected: d.expected, actual: d.actual, measure: d.measure }, null, 2)}\n`); return EXIT.ok; }
   // Of an amount, only minor units are written as money here: a currency, or an amount in another one, says what it is.
-  const measured = (v: string) => (d.measure !== 'amount_minor' ? `${v} ${report.unit ?? 'units'}` : /^-?\d+$/.test(v) ? `${formatMinor(Number(v), digits)} ${d.impact.currency.toUpperCase()}` : v);
+  const measured = (v: string) => (d.measure !== 'amount_minor' ? `${v} ${report.unit ?? 'units'}` : /^-?\d+$/.test(v) ? `${formatMinor(v, digits)} ${d.impact.currency.toUpperCase()}` : v);
   io.stdout([
     `${d.id} · ${d.severity} · ${d.status}`,
     '',

@@ -34,8 +34,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      # Every test, with coverage; fails if line or branch coverage drops below the thresholds in vitest.config.ts.
-      - run: npm run coverage
+      # Every test, with coverage; fails if line or branch coverage drops below the thresholds in vitest.config.ts:
+      # for everything together, and for each folder its own (coverage-floors.json).
+      - run: npm run coverage || { node scripts/coverage-by-folder.mjs; exit 1; }
+      - run: node scripts/coverage-by-folder.mjs
 
       - name: Action bundle is up to date
         run: |
@@ -263,7 +265,8 @@ jobs:
   # In seven parts, each keeping its results for the next run (stryker.config.mjs), as on GitLab. Raise the v1 in the
   # cache keys when the files a part holds change.
   mutation:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # The Monday schedule by its own cron text: another schedule added above would not start this job.
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 6 * * 1') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -294,7 +297,8 @@ jobs:
   # Weekly, and by hand: read the real provider sandboxes and check the response shapes Kirbege depends on.
   # Read-only. A provider whose secret is not set is skipped. Use sandbox / test-mode keys only.
   live-providers:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # The Monday schedule by its own cron text: another schedule added above would not start this job.
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 6 * * 1') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Check out

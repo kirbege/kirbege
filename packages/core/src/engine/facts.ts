@@ -32,7 +32,7 @@ export type FactsOf = (d: Pick<Draft, 'customer' | 'times' | 'category' | 'key'>
 
 export function factsOf(ctx: EngineContext, layers: FactLayers): FactsOf {
   const { input, aggregation, tol } = ctx;
-  const money = (minor: Decimal) => ctx.toMajor(minor.abs().toNumber());
+  const money = (minor: Decimal) => ctx.toMajor(minor.abs());
   const { split, ledger, billedSource, billed, inv, unread, undated, sentAsRecorded, unclear } = layers;
   const inRecords = new Set([...(input.customersInRecords ?? []), ...input.usage.map((r) => r.customer)]);
   const elsewhere = new Set([...billed.keys(), ...inv.invoicesFor.keys(), ...(input.customersSent ?? []), ...(input.submitted ?? []).map((e) => e.customer)]);

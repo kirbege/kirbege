@@ -10,7 +10,7 @@
  *   - a redirect is never followed: the key, and a POST query's body, go to the address and route that were checked
  *     and nowhere else. A billing API does not redirect its calls; an answer that does is refused, and says so.
  */
-import { Decimal } from '@kirbege/core';
+import { Decimal, isZero } from '@kirbege/core';
 import { addMinor, apiBase, apiPath, DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, exactMinor, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, KIRBEGE_VERSION, timeLimit, withRetries, type NormalizedInvoice, type NormalizedInvoiceLine, type Period, type RetryOptions } from '@kirbege/core';
 
 export class ProviderSafetyError extends Error {
@@ -159,7 +159,7 @@ export class ReadOnlyClient {
  *   - a decimal string in major units goes through toMinor below;
  *   - lines and invoices are added up with addMinor, which refuses a total past the same limit.
  * Nothing is rounded or cut off on the way, except where a provider bills finer than the currency's minor unit and
- * the adapter says so in a warning (3scale).
+ * the adapter says so in a warning.
  */
 
 /** The subscription an invoice bills, as the `subscription` of a normalized invoice: none when the provider names none, the sorted list when several. */
@@ -432,7 +432,7 @@ export const crossesEdge = (start: number, end: number, period: { start: string;
   start < ms(period.end) && end > ms(period.start) && (start < ms(period.start) || end > ms(period.end));
 
 /** Whether a line's quantity bills anything: a usage line of 0 units holds no usage a run could be missing. */
-export const billsUnits = (quantity: string | number | null | undefined) => quantity === null || quantity === undefined || Number(quantity) !== 0;
+export const billsUnits = (quantity: string | number | null | undefined) => quantity === null || quantity === undefined || !isZero(quantity);
 
 /**
  * One customer's usage lines that a reader leaves out because they cross the period's edge, or say no time (a customer

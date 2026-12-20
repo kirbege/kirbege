@@ -97,6 +97,7 @@ in the list of issues, and counts at the close only where its line covers exactl
 
 ## What it cannot see
 
-`scan` checks one link of the chain: what Stripe counted against what it invoiced. Usage your application never
-sent, or that Stripe refused, is invisible to it. Only your own records show that. To check the whole chain, export
-your usage and run [`kirbege assure`](assure.md).
+`scan` checks one link of the chain: what Stripe counted against what it invoiced. It compares quantities and does not
+check the price on a line: it has no plan to compare it with. Usage your application never sent, or that Stripe
+refused, is invisible to it. Only your own records show that. To check the whole chain and the prices, export your
+usage and run [`kirbege assure`](assure.md) with your plan.

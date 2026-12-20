@@ -437,8 +437,8 @@ describe('formatAssuranceMarkdown and new findings', () => {
     expect(md).toContain('| **Confirmed** | **0.00 USD** | **9.00 USD** |');
     expect(md).toContain('**1 new since the last run**');
     const rows = md.split('\n').filter((l) => l.startsWith('| high'));
-    expect(rows[0]).toContain('| cus_a | +8.00 USD | 🆕 ');
-    expect(rows[1]).toContain('| cus_b | +1.00 USD | The provider');
+    expect(rows[0]).toContain('| cus_a | 8.00 USD not billed | 🆕 ');
+    expect(rows[1]).toContain('| cus_b | 1.00 USD not billed | The provider');
     expect(formatAssurance(second)).toContain('cus_a · not billed 8.00 USD · NEW');
   });
 

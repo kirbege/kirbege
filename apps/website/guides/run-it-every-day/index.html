@@ -38,7 +38,7 @@
     <article class="prose">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Run it</span></nav>
       <h1>Run it every day</h1>
-      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+      <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
 
       <p class="lede">A daily run catches a problem while it can still be fixed the cheap way: resent before the invoice closes, cancelled within Stripe’s 24 hours. Once a month, it’s an invoice item and an awkward email.</p>
       <!-- ai-prompt: schedule -->
@@ -56,7 +56,8 @@
 schedule:
   - cron: '0 6 * * *'
   - cron: '*/15 23 28-31 * *'
-  - cron: '*/15 0 1 * *'</pre>
+  - cron: '*/15 0-1 1 * *'          <span class="c"># on to 01:45, past Stripe's close at 01:00</span></pre>
+      <p>Schedules here are in UTC, as GitHub and GitLab read them; a server’s cron reads its own time zone (<a href="#cron">below</a>).</p>
       <p>Each report says when the invoice closes, what can still be fixed before then (events to send, duplicates to cancel, with deadlines), which events aren’t in the send log yet, and how long events take to reach the provider.</p>
       <p><code>--corrections out/</code> writes the events to send as files; Kirbege sends nothing itself.</p>
       <p>The jobs below need nothing deployed: a scheduled job and a read-only key. <a href="#hub">The hub</a> comes later, when several people work the findings.</p>
@@ -95,9 +96,31 @@ jobs:
     - npx --yes kirbege assure --period closing</pre>
 
       <h2 id="cron">cron on a server</h2>
-<pre class="code"><span class="c"># /etc/cron.d/kirbege: 06:00 UTC daily</span>
-0 6 * * * app cd /srv/kirbege &amp;&amp; . ./env &amp;&amp; ./export-usage.sh &gt; usage.csv &amp;&amp; npx --yes kirbege assure --period closing &gt;&gt; assure.log 2&gt;&amp;1</pre>
-      <p>Keep keys in <code>env</code>, readable only by that user (<code>chmod 600</code>).</p>
+      <p>One script does the run, beside <code>kirbege.yml</code> (with <code>assure.period: closing</code>, and the <code>ledgerColumns</code> of the <a href="/guides/quick-start-stripe/#in-order">Stripe quick start</a>), and cron runs it. <code>ledger export</code> is the export step when your usage is in Postgres, BigQuery or Snowflake; use your own export instead if you have one.</p>
+<pre class="code"><span class="c">#!/usr/bin/env bash
+# daily-check.sh: export the month's usage, then check it. Exits as assure does: 0 nothing to act on, 1 findings, 2 could not run.
+# Prints nothing unless there is something to act on, so cron mails only then; the whole output goes to assure.log.</span>
+set -uo pipefail
+cd "$(dirname "$0")"
+[ -f ./env ] &amp;&amp; . ./env                 <span class="c"># STRIPE_SECRET_KEY and DATABASE_URL, chmod 600, unless cron's environment has them</span>
+rm -f report.json                        <span class="c"># an old report is never mistaken for today's</span>
+{
+  <span class="c"># the customer map, fresh each run, so a new customer is not reported as unmapped</span>
+  psql "$DATABASE_URL" -c "copy (select id as account_id, stripe_customer_id, name from accounts where stripe_customer_id is not null) to stdout with csv header" &gt; customers.csv &amp;&amp;
+  npx --yes kirbege ledger export --table usage_events --totals --database-url-env DATABASE_URL
+} &gt;&gt; assure.log 2&gt;&amp;1 || { echo "daily-check: the export failed, see assure.log" &gt;&amp;2; exit 2; }
+npx --yes kirbege assure --fail-on potential -o report.json &gt;&gt; assure.log 2&gt;&amp;1   <span class="c"># over-billing too (below)</span>
+code=$?
+[ "$code" -ne 0 ] &amp;&amp; echo "kirbege assure exited $code: see report.json and assure.log" &gt;&amp;2
+exit "$code"</pre>
+<pre class="code"><span class="c"># /etc/cron.d/kirbege. cron reads the server's time zone: these lines assume UTC (CRON_TZ=UTC where your cron supports it).</span>
+MAILTO=billing-alerts@example.com
+PATH=/usr/local/bin:/usr/bin:/bin       <span class="c"># cron's own PATH is short: it must reach node, npx and psql</span>
+0 6 * * *            app /srv/kirbege/daily-check.sh
+*/15 23 28-31 * *    app /srv/kirbege/daily-check.sh
+*/15 0-1 1 * *       app /srv/kirbege/daily-check.sh</pre>
+      <p>The last two lines are the runs <a href="#close">around the close</a>. cron mails whatever a job prints, and the script prints one line only when the exit code is not 0, so <code>MAILTO</code> hears of findings and of runs that could not run (2), and of nothing else. Monitoring that reads exit codes works the same way. These are <code>/etc/cron.d</code> lines, with the user (<code>app</code>) after the schedule; in a user’s own crontab (<code>crontab -e</code>), leave the user out. Keep keys in <code>env</code>, readable only by that user (<code>chmod 600</code>).</p>
+      <p>Which findings fail the run is <code>--fail-on</code>, or <code>failOn</code> in <code>kirbege.yml</code>: <code>confirmed</code> as <code>init</code> writes it, which hears only of missing usage your data proves; <code>potential</code>, as the script passes, to hear of over-billing too (over-billing read from Stripe is never confirmed); <code>investigate</code> to hear also of what needs a look, such as a customer with no Stripe ID.</p>
 
       <h2 id="hub">Later: with the hub</h2>
       <p>A scheduled job is enough for one person watching one account. When several people work the findings, the hub keeps every run, tracks each finding’s status, and tells the right people:</p>
@@ -163,7 +186,7 @@ jobs:
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

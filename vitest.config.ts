@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import floors from './coverage-floors.json' with { type: 'json' };
 import { defineConfig } from 'vitest/config';
 
 const src = (pkg: string) => fileURLToPath(new URL(`./packages/${pkg}/src/index.ts`, import.meta.url));
@@ -32,7 +33,11 @@ export default defineConfig({
       reportOnFailure: true,
       // Statements have their own, lower floor: since vitest 4 the v8 provider counts each statement, not each line,
       // so the same tests score about four points lower on statements than on lines.
-      thresholds: { lines: 94, statements: 91.5, branches: 80, functions: 90 },
+      // Beside the floors for everything together, each folder has its own (coverage-floors.json): the whole
+      // repository's figure hides a folder that slips while another gains. They are set one point under what the
+      // pipeline's `test` job measures (`node scripts/coverage-by-folder.mjs` prints the table there), not a desktop's
+      // figures: the job has no Go, pytest or Postgres, and skips the tests that need them.
+      thresholds: { lines: 94, statements: 91.5, branches: 87, functions: 90, ...floors },
     },
   },
 });

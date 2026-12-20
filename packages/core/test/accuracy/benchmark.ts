@@ -122,6 +122,9 @@ export function expectedCauses(kind: FaultKind, x: Expected, ev: EvidenceSet): s
   // Without the send log, only the invoice's own quantity against the count shows it.
   if (kind === 'late_counted' && !EVIDENCE[ev].sent) return ['invoice_quantity'];
   if (EVIDENCE[ev].sent || !UPSTREAM.includes(kind)) return x.causes;
+  // Usage marked not billable that was billed leaves an excess of its own size, which the totals name as such. With
+  // another fault on the same customer the sizes no longer match, and the generic cause is the honest one.
+  if (kind === 'billed_non_billable') return ['non_billable_counted', 'provider_excess'];
   return x.direction === 'under_billed' ? ['provider_shortfall'] : ['provider_excess'];
 }
 export interface Planted { kind: FaultKind; description: string; expected: Expected[]; customer?: string }

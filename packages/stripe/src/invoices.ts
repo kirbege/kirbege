@@ -16,7 +16,7 @@ import { isoFromUnix } from '@kirbege/core';
 import { calculateInvoice } from '@kirbege/pricing-engine';
 import { refundReader, wasPaid } from './refunds.js';
 import { overlap, trialReader } from './trials.js';
-import { LONGEST_BILLING_PERIOD_DAYS, addMinor, exactMinor, plansBilled } from '@kirbege/core';
+import { LONGEST_BILLING_PERIOD_DAYS, addMinor, exactMinor, isZero, plansBilled } from '@kirbege/core';
 
 export interface StripePlanLink {
   plan: string;
@@ -166,7 +166,7 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
     else if (base) kind = 'base_fee';
     const quantity = l.quantity_decimal ?? (l.quantity == null ? undefined : String(l.quantity));
     // A line of 0 units bills none of the usage, whatever its price.
-    const usageUnder = !usage && price && !(quantity !== undefined && Number(quantity) === 0) ? unmatched.get(price) : undefined;
+    const usageUnder = !usage && price && !(quantity !== undefined && isZero(quantity)) ? unmatched.get(price) : undefined;
     // A subscription's line, or a one-off invoice item (added by hand or by API): the engine checks one-off charges.
     // A proration is the subscription's own doing, though Stripe bills it as an invoice item (a plan change mid-period
     // adds "Remaining time on ..." lines): never a one-off charge.
@@ -342,7 +342,7 @@ export async function fetchStripeInvoices(
           const subscription = subscriptionOf(l);
           if (!link || !subscription || !l.period || l.amount !== 0 || l.period.start * 1000 >= endMs || l.period.end * 1000 <= startMs) continue;
           const quantity = l.quantity_decimal ?? String(l.quantity ?? 0);
-          const none = Number(quantity) === 0;
+          const none = isZero(quantity);
           const fee = link.usagePrice !== price;
           // Units the plan gives free are looked up too: what came later may take the count past them, and a trial does
           // not bill that either (2026-12-16 review).

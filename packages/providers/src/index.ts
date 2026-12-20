@@ -4,5 +4,4 @@ export { fetchOrbInvoices, fetchOrbUsage, orbClient, orbPlanLinks, type OrbPlanL
 export { fetchOpenMeterInvoices, fetchOpenMeterMeterKind, fetchOpenMeterUsage, openmeterClient, openmeterPlanLinks, type OpenMeterPlanLink } from './openmeter.js';
 export { fetchPolarInvoices, fetchPolarMeterKind, fetchPolarUsage, polarClient, polarPlanLinks, POLAR_SANDBOX, type PolarPlanLink } from './polar.js';
 export { chargebeeClient, chargebeePlanLinks, fetchChargebeeInvoices, fetchChargebeeMeterKind, fetchChargebeeUsage, type ChargebeePlanLink } from './chargebee.js';
-export { fetchThreescaleInvoices, fetchThreescaleUsage, threescaleClient, threescalePlanLinks, type ThreescalePlanLink } from './threescale.js';
 export { checkLagoDrift, fetchLagoPlan, importLagoPlan, lagoUsagePrice, type LagoCharge, type LagoPlan } from './lago-pricing.js';

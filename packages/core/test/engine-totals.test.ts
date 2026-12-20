@@ -289,11 +289,15 @@ describe('compareTotals: counted above the ledger', () => {
     expect(twice.drafts[0]!.evidence.find((e) => e.ref === 'multiple')!.detail).toBe('a: the provider counted exactly 2 times the recorded total: every event may have been counted 2 times (a batch sent again), or the two sides do not count the same thing');
     const free = createContext(base({ usage: [{ customer: 'a', quantity: '4', timestamp: '2026-01-05T00:00:00Z', billable: false }, { customer: 'a', quantity: '9', timestamp: '2025-12-05T00:00:00Z', billable: false }] }));
     compareTotals(free, layers({ ledger: m({ a: 6 }), billed: m({ a: 10 }) }));
-    expect(free.drafts[0]!.evidence.map((e) => e.detail)).toContain('a: your records mark 4 units in the period as not billable, the size of the excess: check whether they were sent');
+    expect(free.drafts[0]!.evidence.map((e) => e.detail)).toContain('a: your records mark 4 units in the period as not billable, the same quantity as the excess');
     expect(decided(free.drafts[0]!).confidence).toBe('potential');
+    // The match is a cause of its own, said in the title, and still only potential: two totals of one size.
+    expect(free.drafts[0]!.cause).toBe('non_billable_counted');
+    expect(free.drafts[0]!.title).toBe('The provider counted 4 units more than the ledger for a: the quantity your records mark as not billable, which looks to have been sent and billed');
     const other = createContext(base({ usage: [{ customer: 'a', quantity: '3', timestamp: '2026-01-05T00:00:00Z', billable: false }] }));
     compareTotals(other, layers({ ledger: m({ a: 6 }), billed: m({ a: 10 }) }));
     expect(other.drafts[0]!.evidence.some((e) => e.detail.includes('not billable'))).toBe(false);
+    expect([other.drafts[0]!.cause, other.drafts[0]!.title]).toEqual(['provider_excess', 'The provider counted 4 units more than the ledger for a']);
   });
 
   it('a customer the ledger has no row for stays to investigate; one it knows, with nothing billable in the period, is potential', () => {
@@ -760,7 +764,7 @@ describe('compareTotals: where the sends and the ledger part', () => {
 
   it('usage marked as not billable is a lead only inside the period, and only when it was not billable', () => {
     const lead = (r: ReturnType<typeof row>, input: Partial<AssuranceInput> = {}) => one([], { ledger: m({ a: 6 }), billed: m({ a: 10 }) }, { usage: [row('6', '2026-01-05T00:00:00Z'), r], ...input }).drafts[0]!.evidence.filter((e) => e.detail.includes('not billable'));
-    const found = (ref: string) => [{ kind: 'ledger', ref, detail: 'a: your records mark 4 units in the period as not billable, the size of the excess: check whether they were sent' }];
+    const found = (ref: string) => [{ kind: 'ledger', ref, detail: 'a: your records mark 4 units in the period as not billable, the same quantity as the excess' }];
     const free = { billable: false };
     for (const t of [start, '2026-01-31T23:59:59Z', undefined]) expect(lead(row('4', t, free))).toEqual(found('ledger'));
     expect(lead(row('4', start, free), { usageSource: 'usage.csv' })).toEqual(found('usage.csv'));

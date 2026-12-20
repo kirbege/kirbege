@@ -11,6 +11,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { cases, seeds } from '../../../vitest.generated.js';
 import { calculateInvoice, type PricingModel } from '@kirbege/pricing-engine';
 import { RUN_FOR_REAL, type AssuranceReport, type ProviderId } from '@kirbege/core';
 import { main } from '../src/cli.js';
@@ -65,7 +66,6 @@ const planNo = (w: World, p: Plan) => w.plans.indexOf(p);
 const ref = (w: World, p: Plan) => (w.own ? `tokens_${planNo(w, p)}` : 'tokens');
 const meterId = (w: World, p: Plan) => UUID(w.own ? 50 + planNo(w, p) : 1);
 
-const metricNo = (name: string) => 5 + Number(/\d+$/.exec(name)?.[0] ?? 0);
 
 type Get = (path: string, q: URLSearchParams, body: string | undefined) => unknown;
 interface Writer {
@@ -135,25 +135,6 @@ const WRITERS: Record<ProviderId, Writer> = {
         { id: 'u', name: 'Tokens', type: 'usage_based', featureKey: ref(w, s.plan), meteredQuantity: String(s.units), quantity: String(s.units), totals: { amount: major(cents(s, 'usage')) }, period },
         ...(s.plan.model.baseFee ? [{ id: 'b', name: 'Fee', type: 'flat_fee', quantity: '1', totals: { amount: major(cents(s, 'base_fee')) }, period }] : []),
       ] }] };
-    },
-  },
-  threescale: {
-    env: { THREESCALE_ACCESS_TOKEN: 'k', THREESCALE_ADMIN_URL: 'https://acme-admin.3scale.net' }, subscriptions: true, link: (w, p) => ({ metric: ref(w, p) }),
-    api: (w) => (path, q) => {
-      if (path.endsWith('/services.json')) return { services: [{ service: { id: 1, system_name: 'api' } }] };
-      if (path.endsWith('/application_plans/4.json')) return { application_plan: { id: 4, trial_period_days: 0 } };
-      if (path.endsWith('/metrics.json')) return { metrics: [...new Set(w.plans.map((p) => ref(w, p)))].map((name) => ({ metric: { id: metricNo(name), system_name: name } })) };
-      const app = /applications\/(\d+)\/usage\.json$/.exec(path);
-      const one = w.customers.flatMap((c) => c.subs).find((s) => s.id === Number(app?.[1]));
-      if (one) return { total: ref(w, one.plan) === q.get('metric_name') ? one.units : 0, values: [] };
-      const c = of(w, /accounts\/(c\d)\//.exec(path)?.[1] ?? null) ?? w.customers.find((x) => path.endsWith(`/invoices/${x.n}/line_items.json`));
-      if (path.endsWith('/applications.json')) return { applications: c.subs.map((s) => ({ application: { id: s.id, state: 'live', created_at: '2025-03-01T00:00:00Z', plan_id: 4, service_id: 1, account_id: c.n } })) };
-      if (path.endsWith('/invoices.json')) return { invoices: q.get('month') === '2026-01' ? [{ invoice: { id: c.n, friendly_id: `2026-01-${c.n}`, state: 'paid', currency: 'USD', period: '2026-01' } }] : [] };
-      // Usage that costs nothing has no line.
-      return { line_items: c.subs.flatMap((s) => [
-        ...(cents(s, 'usage') ? [{ line_item: { id: s.id * 10, name: 'Hits', type: 'LineItem::VariableCost', cost: cents(s, 'usage') / 100, quantity: s.units, metric_id: metricNo(ref(w, s.plan)), contract_id: s.id } }] : []),
-        ...(s.plan.model.baseFee ? [{ line_item: { id: s.id * 10 + 1, name: 'Fixed fee', type: 'LineItem::PlanCost', cost: cents(s, 'base_fee') / 100, quantity: 1, contract_id: s.id } }] : []),
-      ]) };
     },
   },
   chargebee: {
@@ -265,7 +246,7 @@ const about = (w: World) => JSON.stringify({ plans: w.plans, customers: w.custom
 
 describe.each(Object.keys(WRITERS) as ProviderId[])('a right bill read from %s', (provider) => {
   it('confirms nothing, whatever the plans and whichever is named first', async () => {
-    for (let seed = 1; seed <= Number(process.env.SEEDS ?? 40); seed++) {
+    for (const seed of seeds(40)) {
       const w = world(seed, WRITERS[provider]);
       for (const o of [{}, { reversed: true }, { invoicesOnly: true }, { invoicesOnly: true, reversed: true }]) {
         const r = await assure(provider, w, o);
@@ -276,7 +257,7 @@ describe.each(Object.keys(WRITERS) as ProviderId[])('a right bill read from %s',
   });
 
   it('nor where each plan is counted and billed under a reference of its own', async () => {
-    for (let seed = 1; seed <= Number(process.env.SEEDS ?? 40); seed++) {
+    for (const seed of seeds(40)) {
       const w = world(seed, { subscriptions: false }, true);
       for (const o of [{}, { reversed: true }, { invoicesOnly: true }]) {
         const r = await assure(provider, w, o);
@@ -289,19 +270,17 @@ describe.each(Object.keys(WRITERS) as ProviderId[])('a right bill read from %s',
   it('and where one plan fits, units the provider never counted are found at their price, and confirmed if everything that takes is known', async () => {
     let priced = 0;
     let open = 0;
-    for (let seed = 1; seed <= 24; seed++) {
+    for (const seed of seeds(24)) {
       // One plan, or several that are told apart by what they are billed under.
       const w = world(seed, { subscriptions: false, ...(seed % 2 ? { plans: 1 } : {}) }, seed % 2 === 0);
       const r = await assure(provider, w, { ledger: `${w.ledger}lost,c0,300,2026-01-20T12:00:00Z\n` });
       const s = w.customers[0]!.subs[0]!;
-      // Usage that cost nothing has no line at 3scale, which leaves the plan open.
-      if (w.plans.length > 1 && cents(s, 'usage') === 0) continue;
       const worth = cents({ ...s, units: s.units + 300 }, 'usage') - cents(s, 'usage');
       // Another customer on the same meter whose totals agree shows its unit; an invoice that charges for usage, that
-      // nothing was taken off it. 3scale does not say either.
+      // nothing was taken off it.
       const unit = w.plans.length === 1 || w.customers.slice(1).some((c) => c.subs[0]!.plan === s.plan);
       // Orb does not say how its metric counts, so nothing shows its unit.
-      const missing = [...(unit && provider !== 'orb' ? [] : ['unit']), ...(provider === 'threescale' || cents(s, 'usage') === 0 ? ['discount', 'credit'] : [])];
+      const missing = [...(unit && provider !== 'orb' ? [] : ['unit']), ...(cents(s, 'usage') === 0 ? ['discount', 'credit'] : [])];
       const limit = [...untried(provider), ...(s.plan.model.usage?.type === 'volume' ? ['pricing'] : [])];
       expect(r.discrepancies.filter((d) => d.confidence !== 'investigate').map((d) => [d.confidence, d.notKnown ?? [], d.customer, d.cause, d.impact.amountMinor]), `seed ${seed}: ${about(w)}`)
         .toEqual([[missing.length || limit.length ? 'potential' : 'confirmed', [...missing, ...limit], 'c0', 'provider_shortfall', worth]]);
@@ -309,14 +288,14 @@ describe.each(Object.keys(WRITERS) as ProviderId[])('a right bill read from %s',
       if (missing.length) open++;
     }
     expect(priced).toBeGreaterThan(10);
-    if (provider === 'threescale' || provider === 'orb') expect(priced - open).toBeLessThan(1);
-    else expect(open).toBeLessThan(8);
+    if (provider === 'orb') expect(priced - open).toBeLessThan(1);
+    else expect(open).toBeLessThan(cases(9)); // of the pipeline's 24: about a third, whatever the number of cases
   });
 });
 
 /**
  * How each provider says what its meter makes of its events, and the word for one that does not add them up. Stripe has no
- * other than the last value. Not here: 3scale, whose metrics only add up.
+ * other than the last value.
  */
 const KIND: Partial<Record<ProviderId, { where: RegExp; say: (word: string | undefined) => unknown; other: string[] }>> = {
   stripe: { where: /^\/v1\/billing\/meters\/\w+$/, say: (formula) => (formula ? { id: 'mtr_1', default_aggregation: { formula } } : undefined), other: ['last'] },

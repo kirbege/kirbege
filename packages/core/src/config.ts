@@ -5,7 +5,7 @@ import { METER_PROFILE_NAMES, METER_PROFILES, parseTimestamp, type MeterConfig }
 import { recordingProvider, type RecordedEvent, type RecordingOptions } from './recorded.js';
 // Only used inside validation, so the import cycle (ledger-columns uses ConfigError) never runs at load time.
 import { parseColumnExpr, type LedgerField } from './ledger-columns.js';
-import { PROVIDER_IDS } from './provider-registry.js';
+import { PROVIDER_IDS, removedProvider } from './provider-registry.js';
 import { costsConfigSchema } from './cost/config.js';
 
 const decimal = z.union([z.string(), z.number()]);
@@ -60,8 +60,6 @@ const plan = z.strictObject({
   polar: z.strictObject({ meter: z.string().min(1).optional(), price: z.string().min(1).optional() }).optional(),
   /** The Chargebee metered item price (ID) of this plan's usage. */
   chargebee: z.strictObject({ itemPrice: z.string().min(1).optional() }).optional(),
-  /** The 3scale metric (system name, e.g. "hits") whose variable cost is this plan's usage charge. */
-  threescale: z.strictObject({ metric: z.string().min(1).optional() }).optional(),
   /** The Stripe price(s) this plan describes, for `kirbege drift --from stripe`. Ignored when pricing scenarios. */
   stripe: z
     .strictObject({
@@ -163,7 +161,8 @@ const scenario = z.strictObject({
 export const testFileSchema = z.strictObject({
   version: z.literal(1),
   meter: meterOverrides.extend({ eventName: z.string().min(1) }),
-  plans: z.record(z.string(), plan),
+  // Optional: a config for `drill`, `record` or `scan` prices nothing. A command that prices says which plan it lacks.
+  plans: z.record(z.string(), plan).default({}),
   /** Optional: a file may hold only the meter and plans, for `kirbege record --config` and `drift --from stripe`/`import`. */
   scenarios: z.array(scenario).default([]),
   /**
@@ -315,7 +314,27 @@ function expandEventsFiles(raw: unknown, sourceName: string, opts: ParseOptions)
   return { ...(raw as object), scenarios };
 }
 
+/** A config that still names a provider Kirbege no longer reads is told so, before the schema calls the name unknown. */
+function refuseRemovedProviders(raw: unknown, sourceName: string): void {
+  if (!raw || typeof raw !== 'object') return;
+  const { assure, plans } = raw as { assure?: unknown; plans?: unknown };
+  if (assure && typeof assure === 'object') {
+    for (const key of ['usage', 'invoices'] as const) {
+      const named = (assure as Record<string, unknown>)[key];
+      const gone = removedProvider(named);
+      if (gone) throw new ConfigError(`Invalid ${sourceName}: assure.${key} is "${String(named)}". ${gone}.`);
+    }
+  }
+  if (plans && typeof plans === 'object') {
+    for (const [name, plan] of Object.entries(plans)) {
+      const link = plan && typeof plan === 'object' ? Object.keys(plan).find((key) => removedProvider(key)) : undefined;
+      if (link) throw new ConfigError(`Invalid ${sourceName}: plans.${name} has a "${link}" link. ${removedProvider(link)}. Remove the link.`);
+    }
+  }
+}
+
 export function parseTestFile(raw: unknown, sourceName = 'config', opts: ParseOptions = {}): TestFile {
+  refuseRemovedProviders(raw, sourceName);
   const result = testFileSchema.safeParse(expandEventsFiles(raw, sourceName, opts));
   if (!result.success) {
     throw new ConfigError(`Invalid ${sourceName}:\n${z.prettifyError(result.error)}`);

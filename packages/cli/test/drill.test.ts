@@ -94,7 +94,8 @@ describe('kirbege drill', () => {
 
   it('an application that sends each hour once, dated, and resends it unchanged: the same bill in every scenario, given a grace period that covers the outage', async () => {
     const config = join(dir(), 'billing.yml');
-    writeFileSync(config, 'version: 1\nmeter: { eventName: units, profile: stripe, lateArrivalGraceSeconds: 259200 }\nplans: { p: { currency: usd, usage: { type: per_unit, unitPrice: "0.01" } } }\n');
+    // The meter alone: a drill prices nothing, so the config needs no plans.
+    writeFileSync(config, 'version: 1\nmeter: { eventName: units, profile: stripe, lateArrivalGraceSeconds: 259200 }\n');
     const r = await run('hourly', ['-c', config]);
     expect(r.result.runs.map((x) => [x.scenario, x.status]).filter(([, s]) => s !== 'same')).toEqual([['baseline', 'baseline']]);
     expect(r.result.ledger!.differences).toEqual([]);

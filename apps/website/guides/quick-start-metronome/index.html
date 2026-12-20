@@ -38,7 +38,7 @@
     <article class="prose">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Quick start</span></nav>
       <h1>Quick start: Metronome</h1>
-      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+      <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
 
       <p class="lede">At the end you will have a report of what Metronome missed or counted twice last month, priced, with what to do about each finding. It runs on your machine; nothing is sent to Kirbege.</p>
       <!-- ai-prompt: metronome -->
@@ -52,8 +52,9 @@
       </ul>
 
       <h2 id="init">1. Create the config</h2>
-<pre class="code"><span class="c">$ npx kirbege init --provider metronome --ledger usage.csv --unit tokens --customers provider</span></pre>
-      <p>Keep <code>--customers provider</code> when your records use the IDs you send to Metronome as <code>customer_id</code>: Kirbege finds each Metronome customer by that ingest alias. Otherwise see <a href="/guides/map-customer-ids/">Map your customer IDs</a>.</p>
+<pre class="code"><span class="c">$ npx kirbege init --provider metronome --ledger usage.csv --unit tokens --customers provider --period 2026-03</span></pre>
+      <p>Leave out <code>--period</code> to check last month, which is what <code>init</code> writes without it. <code>usage.csv</code> need not exist yet: <code>init</code> only writes its name into the config, and step 3 makes the file.</p>
+      <p>Every answer is a flag, so <code>init</code> needs no terminal. Keep <code>--customers provider</code> when your records use the IDs you send to Metronome as <code>customer_id</code>: Kirbege finds each Metronome customer by that ingest alias. Otherwise see <a href="/guides/map-customer-ids/">Map your customer IDs</a>.</p>
 
       <h2 id="config">2. Describe your meter and price</h2>
       <p>Open <code>kirbege.yml</code>: set the event type, and link the plan to Metronome so usage and invoice lines are read from the right metric and product.</p>
@@ -64,24 +65,36 @@
 plans:
   standard:
     currency: usd
-    usage: { type: per_unit, unitPrice: "0.00002" }
+    usage: { type: per_unit, unitPrice: "0.00002" }   <span class="c"># yours, per one unit: 20 USD per million tokens is 20 / 1000000; 10 USD per million is 0.00001</span>
     metronome:
-      billableMetric: 6c1b1b9e-...   <span class="c"># Offering → Billable metrics</span>
-      product: 0a9d2f7c-...          <span class="c"># the product on your rate card</span></pre>
+      billableMetric: 6c1b1b9e-...   <span class="c"># yours, in full: Offering → Billable metrics</span>
+      product: 0a9d2f7c-...          <span class="c"># yours, in full: the product on your rate card</span>
+<span class="k">ledgerColumns:</span> { customer: account_id, quantity: tokens, timestamp: created_at, id: event_id, billable: not(is_internal) }
+<span class="k">assure:</span>
+  <span class="k">ledger:</span> usage.csv
+  <span class="k">period:</span> 2026-03                     <span class="c"># or last-month, as init writes it</span>
+  <span class="k">usage:</span> metronome
+  <span class="k">invoices:</span> metronome
+  <span class="k">allowLiveRead:</span> true                 <span class="c"># init writes it with a "#" before it: remove the "#" to give your consent</span></pre>
+      <p><code>init</code> wrote the <code>metronome:</code> lines with a <code>#</code> before each: put in your IDs and remove the <code>#</code>s. Every value above is an example; the price and the two IDs are yours to put in.</p>
+      <p><code>unitPrice</code> is the price of one unit, as many decimals as it takes: a price per million tokens divided by 1,000,000. <code>ledgerColumns</code> names your usage table’s own columns; <code>billable</code> is a true/false column, here negated, for usage you do not bill, such as your own staff’s tests: leave it out and every row counts as billable. <code>allowLiveRead</code> is your consent to read Metronome with the token, and <code>assure</code> stops without it.</p>
       <p>If your price depends on a property (per model, per tier), add a <code>dimension</code>: see <a href="/guides/config-reference/#dimension">Config reference</a>.</p>
 
       <h2 id="export">3. Check your usage export</h2>
-      <p><strong>No export yet?</strong> For a first run, one total per customer is enough. Name your usage table’s columns in <code>kirbege.yml</code> (<code>ledgerColumns: { customer: account_id, quantity: tokens, timestamp: created_at, id: event_id }</code>) and <code>npx kirbege ledger export --table usage_events --totals</code> sums the month in Postgres, BigQuery or Snowflake, read-only, and writes the file: one line per customer, and the rows stay in your database. <a href="/guides/export-your-usage/#export">Export your usage</a> has the details.</p>
-      <p>With an export of rows, check it:</p>
+      <p><strong>Totals or rows?</strong> A total per customer is enough for a first run, and finds which customers were billed for more or less than they used. Rows, one per event with its <code>transaction_id</code>, also let findings name the events. Either way, set <code>ledgerColumns</code> and <code>assure.period</code> first: the export reads both.</p>
+      <p><strong>No export yet?</strong> For a first run, one total per customer is enough. Name your usage table’s columns in <code>kirbege.yml</code> (<code>ledgerColumns: { customer: account_id, quantity: tokens, timestamp: created_at, id: event_id }</code>) and <code>npx kirbege ledger export --table usage_events --totals</code> sums the month in Postgres, BigQuery or Snowflake, read-only, and writes the file: one line per customer, and the rows stay in your database. The Postgres connection string is read from <code>KIRBEGE_DATABASE_URL</code>, or from the variable <code>--database-url-env</code> names. <a href="/guides/export-your-usage/#export">Export your usage</a> has the details.</p>
+<pre class="code"><span class="c">$ npx kirbege ledger export --table usage_events --totals --database-url-env DATABASE_URL</span>   <span class="c"># or without --totals, for the rows</span></pre>
+      <p>Check the file it wrote, or an export of your own:</p>
 <pre class="code"><span class="c">$ npx kirbege ledger check</span></pre>
       <p>Fix anything marked <b>✗</b>: <a href="/guides/troubleshooting/#ledger">Troubleshooting</a>.</p>
 
       <h2 id="run">4. Run it</h2>
 <pre class="code"><span class="c">$ export METRONOME_API_TOKEN=...
-$ npx kirbege assure</span>
+$ npx kirbege assure -o report.json</span>
 Reading Metronome data, read-only (Kirbege cannot tell a sandbox token from a production one).
-Revenue assurance · 2026-01-01 to 2026-02-01 · plan standard
+Revenue assurance · 2026-03-01 to 2026-04-01 · plan standard
 ...</pre>
+      <p><code>-o report.json</code> keeps the whole report as JSON as well. The run ends with exit code 1 when it has findings at <code>failOn</code>: it completed, and the 1 is its result.</p>
       <p>Metronome answers usage questions for whole UTC days, so periods must start and end at midnight UTC; <code>last-month</code> and <code>2026-01</code> always do.</p>
       <p>Amounts are read from invoices whose credit type is a currency in cents (for example "USD (cents)"); an invoice in a custom credit type is listed as not compared. When an invoice in money charges some usage in a custom unit, the quantity of that usage is still compared, and its amounts are not.</p>
 
@@ -134,7 +147,7 @@ Revenue assurance · 2026-01-01 to 2026-02-01 · plan standard
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

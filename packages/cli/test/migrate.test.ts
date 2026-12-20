@@ -104,6 +104,8 @@ describe('migrate compare', () => {
     expect(r.code).toBe(1);
     expect([...s.calls, ...m.calls].every((c) => c.startsWith('GET '))).toBe(true);
     expect(r.out).toContain('✗ FAIL: 1 match, 0 within tolerance, 1 mismatch');
+    // Why it ends with 1, in words and apart from the report: the comparison ran, and the report is there.
+    expect(r.err).toContain(`Exit code 1: the invoice comparison did not pass (the verdict above says why). The comparison itself completed, and ${join(dir, 'parity.md')} is written.\n`);
     expect(r.out).toContain('✗ bolt (Bolt): MISMATCH, 409.00 USD → 399.00 USD (-10.00 USD, -2.44%)');
     expect(r.out).toContain('usage charges 360.00 → 350.00 (-10.00)');
     // Metronome's fixed charge is compared as the base fee, like Stripe's licensed price: no note on acme or bolt's base.

@@ -11,9 +11,13 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { cases, startAt } from '../../../vitest.generated.js';
 import { calculateInvoice, defaultMinorUnitDigits, PricingError, type Invoice, type PricingModel, type RoundingMode, type Tier, type UsagePrice } from '../src/index.js';
 
-const RUNS = 400;
+const RUNS = cases(400);
+// The same cases in every pipeline, and others at night (vitest.generated.ts): until 2026-12-19 each run drew a seed
+// of its own, so a pipeline could fail on a case its change had nothing to do with.
+fc.configureGlobal({ seed: startAt(20261219) });
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
 // ------------------------------------------------------------------ the oracle: fixed point on BigInt
@@ -283,6 +287,24 @@ describe('pricing engine properties (fast-check, against an independent BigInt o
       const exact = (inv: Invoice) => inv.lines.reduce((s, l) => s + fx(l.exactAmount), 0n);
       expect(exact(p(hi))).toBeGreaterThanOrEqual(exact(p(lo)));
     }), { numRuns: RUNS });
+  });
+
+  it('more usage never costs less, whatever the plan holds, unless it is priced by volume', () => {
+    // A fee, a minimum, an allowance, a cap and a credit each leave the order as it was; so does rounding each line.
+    fc.assert(fc.property(model.filter((m) => m.usage.type !== 'volume'), quantity, quantity, credits, (m, a, b, c) => {
+      const [lo, hi] = fx(a) <= fx(b) ? [a, b] : [b, a];
+      let low: Invoice;
+      let high: Invoice;
+      try { low = calculateInvoice(m, { usage: lo, credits: c }); high = calculateInvoice(m, { usage: hi, credits: c }); } catch (e) { expect(e).toBeInstanceOf(PricingError); return; }
+      expect(high.totalMinor).toBeGreaterThanOrEqual(low.totalMinor);
+      expect(fx(high.subtotal)).toBeGreaterThanOrEqual(fx(low.subtotal));
+    }), { numRuns: RUNS * 2 });
+  });
+
+  it('priced by volume, more usage can cost less: the unit that reaches a cheaper tier reprices every unit before it', () => {
+    // Which is why a difference on such a plan is never confirmed from the units alone (pricedByVolume, core's proof.ts).
+    const volume: PricingModel = { currency: 'usd', usage: { type: 'volume', tiers: [{ upTo: 100, unitPrice: '1' }, { upTo: 'inf', unitPrice: '0.50' }] } };
+    expect([100, 101].map((usage) => calculateInvoice(volume, { usage }).total)).toEqual(['100.00', '50.50']);
   });
 
   it('volume tiers: every unit at the price of the tier that holds the total, flat fee only with usage', () => {

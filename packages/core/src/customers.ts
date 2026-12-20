@@ -22,7 +22,13 @@ export interface CustomerMap {
   source: string;
 }
 
-const APP_KEYS = ['customer', 'app_customer', 'app_customer_id', 'account_id', 'user_id', 'workspace_id', 'tenant'];
+/** Your own ID's column: the names a usage export's customer column goes by (reconcile.ts), less the provider's own. */
+const APP_KEYS = ['customer', 'app_customer', 'app_customer_id', 'customer_id', 'account_id', 'user_id', 'workspace_id', 'org_id', 'team_id', 'tenant', 'tenant_id'];
+/**
+ * An accounts table exported as it is names your ID `id`. It is read as yours only when no column has one of the names
+ * above, and never as the provider's: which of two bare IDs is whose cannot be told from the header.
+ */
+const BARE_ID = 'id';
 const PROVIDER_KEYS = ['provider_customer', 'provider_customer_id', 'stripe_customer_id', 'stripe_customer', 'metronome_customer_id', 'metronome_customer', 'provider_id'];
 
 /** Builds a map from pairs; an application ID mapped twice, or two application IDs on one provider ID, is an error. */
@@ -40,10 +46,11 @@ export function customerMapFrom(pairs: [string, string][], source: string): Cust
 
 export function parseCustomerMap(text: string, source: string): CustomerMap {
   const { header, rows } = parseCustomerCsv(text, source);
-  const ai = header.findIndex((h) => APP_KEYS.includes(h));
+  const named = header.findIndex((h) => APP_KEYS.includes(h));
+  const ai = named >= 0 ? named : header.indexOf(BARE_ID);
   const pi = header.findIndex((h) => PROVIDER_KEYS.includes(h));
   if (ai < 0 || pi < 0) {
-    throw new ConfigError(`${source}: needs a header with your ID (one of ${APP_KEYS.join(', ')}) and the provider's (one of ${PROVIDER_KEYS.join(', ')})`);
+    throw new ConfigError(`${source}: needs a header with your ID (one of ${APP_KEYS.join(', ')}, or ${BARE_ID}) and the provider's (one of ${PROVIDER_KEYS.join(', ')}). Its header is: ${header.join(', ')}`);
   }
   const ni = header.findIndex((h) => ['name', 'customer_name', 'account_name'].includes(h));
   const names = new Map<string, string>();

@@ -8,6 +8,7 @@
  * confirms no more than what is wrong, in its own direction.
  */
 import { describe, expect, it } from 'vitest';
+import { longer, seeds } from '../../../vitest.generated.js';
 import { calculateInvoice } from '@kirbege/pricing-engine';
 import type { AppUsageRecord, AssuranceInput, AssuranceReport, NormalizedInvoice, SubmittedEvent } from '../src/index.js';
 import { reconcileRevenue } from './known.js';
@@ -81,7 +82,7 @@ function run(w: World, seen: { log?: SubmittedEvent[]; counted?: Record<string, 
   return reconcileRevenue(input);
 }
 
-const SEEDS = Array.from({ length: 400 }, (_, i) => i + 1);
+const SEEDS = seeds(400);
 const confirmed = (r: AssuranceReport, customer?: string) => {
   const of = r.discrepancies.filter((d) => d.confidence === 'confirmed' && (customer === undefined || d.customer === customer)).map((d) => d.impact.amountMinor ?? 0);
   return { under: of.filter((a) => a > 0).reduce((s, a) => s + a, 0), over: Math.abs(of.filter((a) => a < 0).reduce((s, a) => s + a, 0)) };
@@ -103,7 +104,7 @@ describe('months with refunds and corrections', () => {
       const r = run(w, { ...(log ? { log: w.sent } : {}), ...(s.count ? { counted: all } : {}), ...(s.bill ? { invoiced: all } : {}) }, model);
       expect(r.discrepancies, `seed ${seed}, ${JSON.stringify(s)}: ${why(r)}`).toEqual([]);
     }
-  }, 120_000); // (5 s alone; beside the whole suite on a busy machine it passed 20.)
+  }, longer(120_000)); // (5 s alone; beside the whole suite on a busy machine it passed 20. Twenty times the cases took 152 s.)
 
   it('lines missing anywhere in the send log, its end included, confirm nothing on a right bill', () => {
     for (const seed of SEEDS) for (const s of SOURCES) {

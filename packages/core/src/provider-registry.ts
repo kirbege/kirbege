@@ -6,15 +6,25 @@
  *
  * Adding a provider starts here; the compiler then points at each table that needs its entry.
  */
-export const PROVIDER_IDS = ['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'] as const;
+export const PROVIDER_IDS = ['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee'] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** A provider's name as people write it. Also the key order of provider links on a plan. */
 export const PROVIDER_LABELS: Readonly<Record<ProviderId, string>> = {
-  stripe: 'Stripe', metronome: 'Metronome', lago: 'Lago', orb: 'Orb', openmeter: 'OpenMeter', polar: 'Polar', chargebee: 'Chargebee', threescale: '3scale',
+  stripe: 'Stripe', metronome: 'Metronome', lago: 'Lago', orb: 'Orb', openmeter: 'OpenMeter', polar: 'Polar', chargebee: 'Chargebee',
 };
 
 export const isProviderId = (v: unknown): v is ProviderId => typeof v === 'string' && (PROVIDER_IDS as readonly string[]).includes(v);
+
+/**
+ * Providers Kirbege read once and no longer does. A config or a flag that still names one is told so, in place of a
+ * list of names that would leave its author looking for a spelling mistake.
+ */
+const REMOVED_PROVIDERS: Readonly<Record<string, string>> = {
+  threescale: 'Kirbege no longer reads 3scale: Red Hat ends its maintenance in 2027, and the reader had never run against a real 3scale account. The changelog says which version removed it',
+};
+/** The sentence for a provider that was removed, or undefined for any other name. */
+export const removedProvider = (name: unknown): string | undefined => (typeof name === 'string' && Object.hasOwn(REMOVED_PROVIDERS, name) ? REMOVED_PROVIDERS[name] : undefined);
 
 /**
  * The providers whose readers have run against a real account, if only a test one (docs/providers.md, "Verified against a

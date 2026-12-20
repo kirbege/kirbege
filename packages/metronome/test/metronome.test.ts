@@ -131,8 +131,37 @@ describe('customers and usage', () => {
     expect(Object.keys(totals.gpt!)).toHaveLength(250);
     expect(new Set(Object.values(totals.gpt!))).toEqual(new Set(['0']));
     const many = Array.from({ length: 201 }, (_, i) => `v${i}`);
-    await expect(fetchMetronomeUsageGrouped(client, METRIC, customers, JAN, 'model', many)).rejects.toThrow(/at most 200 values/);
+    await expect(fetchMetronomeUsageGrouped(client, METRIC, customers, JAN, 'model', many)).rejects.toThrow(/At most 200 values/);
     expect(calls).toHaveLength(3);
+  });
+
+  it('grouped: asks for values 20 at a time, as Metronome requires, and adds the answers up', async () => {
+    // Measured in the sandbox, 2026-12-20: 21 values in one query get a 400 "Please supply between 1 and 20
+    // group_by.values". The reader asked for up to 200 at once, so a run split by more than 20 values failed.
+    const values = Array.from({ length: 45 }, (_, i) => `m${i}`);
+    const { calls, client } = fake((c) => {
+      const asked = (c.body as { billable_metrics: { group_by: { values: string[] } }[] }).billable_metrics[0]!.group_by.values;
+      if (asked.length < 1 || asked.length > 20) throw new Error('Bad user input: Please supply between 1 and 20 group_by.values');
+      // Customer A used each value by its number; B has a row and used none of them; a value not asked for is in no answer.
+      const page = c.query.get('next_page');
+      if (!page && asked.includes('m0')) return { data: [{ customer_id: UUID_A, billable_metric_id: METRIC, value: null, groups: { m0: 0.5 } }], next_page: 'more' };
+      return { data: [
+        { customer_id: UUID_A, billable_metric_id: METRIC, value: null, groups: Object.fromEntries(asked.map((v) => [v, Number(v.slice(1))])) },
+        { customer_id: UUID_B, billable_metric_id: METRIC, value: null, groups: Object.fromEntries(asked.map((v) => [v, null])) },
+      ], next_page: null };
+    });
+    const totals = await fetchMetronomeUsageGrouped(client, METRIC, { cus_a: UUID_A, cus_b: UUID_B }, JAN, 'model', values);
+    expect(calls.map((c) => (c.body as { billable_metrics: { group_by: { values: string[] } }[] }).billable_metrics[0]!.group_by.values.length)).toEqual([20, 20, 20, 5]);
+    expect(calls.map((c) => c.query.get('next_page'))).toEqual([null, 'more', null, null]);
+    expect(Object.keys(totals)).toEqual(values);
+    expect(totals.m0).toEqual({ cus_a: '0.5', cus_b: '0' });
+    expect(totals.m19).toEqual({ cus_a: '19', cus_b: '0' });
+    expect(totals.m20).toEqual({ cus_a: '20', cus_b: '0' });
+    expect(totals.m44).toEqual({ cus_a: '44', cus_b: '0' });
+    // No values, no query: Metronome would refuse an empty list too.
+    const none = fake(() => { throw new Error('not asked'); });
+    expect(await fetchMetronomeUsageGrouped(none.client, METRIC, { cus_a: UUID_A }, JAN, 'model', [])).toEqual({});
+    expect(none.calls).toHaveLength(0);
   });
 
   it('requires a midnight-aligned period, as Metronome does', async () => {

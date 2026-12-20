@@ -45,7 +45,7 @@ rules:
       - type: provider-doc
         url: https://docs.stripe.com/api/billing/meter-event/create
     last_checked: 2026-12-09
-    note: kirbege stripe probe, test mode, 2026-12-09 (docs/stripe-verification.md). Stripe's docs give no scope.
+    note: "kirbege stripe probe, test mode, 2026-12-09 (docs/stripe-verification.md). Stripe's docs give no scope. The v1 and v2 endpoints share identifiers: one sent through either is refused as a repeat by the other (test mode, 20 December 2026)."
   - rule: stripe.dedupe_window
     provider: stripe
     behavior: How long identifiers are remembered
@@ -999,54 +999,3 @@ rules:
     sources: []
     last_checked: null
     note: Built from Chargebee's published OpenAPI specification; not run against Chargebee.
-  - rule: threescale.duplicate_key
-    provider: threescale
-    behavior: What counts as a duplicate
-    statement: "Not modelled: 3scale counts reported hits in its own backend (apisonator), not read here"
-    value: null
-    model_field: null
-    verified: none
-    sources: []
-    last_checked: null
-  - rule: threescale.late_arrival_grace
-    provider: threescale
-    behavior: When the invoice closes
-    statement: "Monthly: usage is billed as one variable-cost line per application and metric; lines that cost nothing are not written"
-    value: null
-    model_field: null
-    verified: provider-source
-    sources:
-      - type: provider-source
-        repo: 3scale/porta
-        commit: 0fb2ef9
-        files: app/lib/finance/variable_cost.rb
-        url: https://github.com/3scale/porta
-    last_checked: null
-  - rule: threescale.late_events
-    provider: threescale
-    behavior: Usage that arrives after the invoice closed
-    statement: Variable costs are billed once per period (variable_cost_paid_until); usage counted after that is never billed. Applications in a trial are not billed for usage
-    value: null
-    model_field: null
-    verified: provider-source
-    sources:
-      - type: provider-source
-        repo: 3scale/porta
-        commit: 0fb2ef9
-        files: app/lib/finance/variable_cost.rb
-        url: https://github.com/3scale/porta
-    last_checked: null
-  - rule: threescale.reads
-    provider: threescale
-    behavior: What Kirbege reads (read-only)
-    statement: Application usage stats and invoices with line items; GET only, live needs --allow-live-read
-    value: null
-    model_field: null
-    verified: provider-source
-    sources:
-      - type: provider-source
-        repo: 3scale/porta
-        commit: 0fb2ef9
-        files: API docs and representers
-    last_checked: null
-    note: Built from 3scale/porta @ 0fb2ef9 (API docs and representers); not run against 3scale. 3scale reaches end of life in 2027.

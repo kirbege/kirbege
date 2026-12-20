@@ -40,7 +40,7 @@
       <h1>What Kirbege can touch, and how to check</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
-      <p class="lede">Kirbege is built by one developer and has no SOC 2 report. So it is designed to need as little trust as possible, and every claim on this page points at something you can check yourself: the source code, the requests it sends, and what the hub stores.</p>
+      <p class="lede">Kirbege is in <a href="/roadmap/#beta">beta</a>, is built by one developer and has no SOC 2 report. So it is designed to need as little trust as possible, and every claim on this page points at something you can check yourself: the source code, the requests it sends, and what the hub stores.</p>
       <!-- on-this-page -->
 
       <h2 id="runs">Where it runs</h2>
@@ -74,7 +74,7 @@
         <li><strong>Live data only with consent.</strong> A live key is refused unless you pass <code>--allow-live-read</code>.</li>
         <li><strong>Stripe:</strong> a live secret key (<code>sk_live_</code>) is always refused. A restricted key (<code>rk_live_</code>) is accepted for reading only, and the client refuses any request other than GET before it leaves your machine. It needs Read on Billing Meters, Invoices, Prices and Subscriptions; without Subscriptions a free trial cannot be told from a loss, and a line that charges nothing is not confirmed. Add Customers if you map customers by metadata, billing credits if you grant prepaid credit and want it compared (without it the report says credit was not compared), and, if you like, Balance transaction sources, so refunds made without a credit note are named.</li>
         <li><strong>Metronome:</strong> every token is treated as live, so <code>--allow-live-read</code> is always required, and only GET plus named queries that Metronome exposes as POST but that only read are sent: usage (<code>/v1/usage</code>), rates, rate cards and products for <code>drift</code> and <code>import</code>, and customers’ contracts (<code>/v2/contracts/list</code>) for their overrides, commits and credits. Any other POST is refused before it is sent.</li>
-        <li><strong>Lago, Orb, OpenMeter, Polar, Chargebee, 3scale:</strong> GET only.</li>
+        <li><strong>Lago, Orb, OpenMeter, Polar, Chargebee:</strong> GET only.</li>
         <li><strong>Your database</strong> (<code>kirbege ledger export</code>, optional): one SELECT, in a read-only transaction that is rolled back, with a statement timeout. The connection string is read from an environment variable, never the command line, and never printed. Use a database user that can only read the usage table.</li>
         <li><strong>Writes</strong> happen only in <code>kirbege stripe probe</code>, which accepts test-mode keys only. Writing a config file (<code>import</code>, <code>customers -o</code>) changes your files, not your provider.</li>
       </ul>
@@ -104,7 +104,7 @@
       </table></div>
       <p>How the engine itself is tested, on every change:</p>
       <ul>
-        <li><strong>Coverage floor:</strong> CI fails below 94% of lines or 80% of branches.</li>
+        <li><strong>Coverage floor:</strong> CI fails below 94% of lines or 87% of branches, and each package has a floor of its own: 99% of branches in the pricing engine, 96.8% in the reconciliation engine.</li>
         <li><strong>Mutation testing:</strong> changes to the engine’s rules are checked for tests that would notice them.</li>
         <li><strong>Accuracy benchmark:</strong> generated billing months with planted faults. CI fails if detection gets worse.</li>
         <li><strong>Property tests:</strong> 150 generated billing months: a consistent month has no findings, and one customer never changes another’s.</li>
@@ -189,7 +189,7 @@
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

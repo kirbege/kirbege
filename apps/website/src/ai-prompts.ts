@@ -21,7 +21,7 @@ export const RULES = {
   keys: 'Keys stay in environment variables that I set myself. Never ask me to paste a key here, and never print one or write one to a file.',
   docs: 'Follow the pages above and "npx kirbege <command> --help". Do not guess a flag, a setting or a file layout. If the docs do not answer a question, stop and ask me.',
   labels: 'Keep the report\'s own labels: confirmed, potential, to investigate. Never present a potential finding as a confirmed loss.',
-  show: 'Show me each file before you write it, and each command that reads my database or my billing provider before you run it for the first time.',
+  show: 'Show me each file before you write it, and each command that reads my database or my billing provider before you run it for the first time. A command this prompt gives word for word is one I have seen already.',
   local: 'Work against Kirbege\'s local recorder only. No live key is needed, and nothing may be sent to the real billing provider.',
   setup: 'Point the billing SDK at the recorder in test setup only, never in a path production runs.',
   honest: 'Do not weaken or delete an existing test to make a new one pass. Show me the failing result before you change application code.',
@@ -59,7 +59,7 @@ const PERIOD = 'The period is last month, unless I name another: set it as assur
 const EXPORT = 'Export that period\'s usage read-only; for a database, leave the connection string in its environment variable (--database-url-env). Run "npx kirbege ledger check" and fix what it reports before going on. A customer with no billing customer is a finding to keep, not a fault in the export.';
 /** The customer map, before the first command that reads it: a prompt that named the file and not its export left the agent to find the order. */
 const MAP = `If my customer IDs are not the provider's own, write the customer map first, as ${SITE}/guides/map-customer-ids/ shows: a read-only export to customers.csv.`;
-const SUMMARY = 'Summarise report.json for me: the totals for not billed and for over-billed, confirmed apart from potential; then each finding with its customer, its amount, its label and the report\'s own recovery step. List what the report says was not checked.';
+const SUMMARY = 'Summarise report.json for me: the totals for not billed and for over-billed, confirmed apart from potential; then each finding with its customer, its amount, whether it is confirmed, potential or to investigate and the report\'s own recovery step. List what the report says was not checked.';
 
 export const AI_PROMPTS: AiPrompt[] = [
   {
@@ -82,12 +82,12 @@ export const AI_PROMPTS: AiPrompt[] = [
     about: 'The five-minute scan with a restricted key, and a summary of what it found.',
     task: `Run Kirbege's read-only scan of my Stripe account and tell me what it found.
 
-1. Read ${SITE}/guides/quick-start-stripe/#scan
-2. Check that STRIPE_SECRET_KEY is set by printing only its first 8 characters. It must be a restricted key (rk_live_ or rk_test_). If it is missing, or it is a full secret key (sk_live_), stop and tell me which read permissions the restricted key needs.
+1. Read ${SITE}/guides/quick-start-stripe/#scan (the section "Before you start: a five-minute scan").
+2. Check that STRIPE_SECRET_KEY is set by printing only its first 8 characters. It must be a restricted key (rk_live_ or rk_test_). If it is missing, or it is a full secret key (sk_live_), stop and tell me which read permissions the restricted key needs (the page lists them under "What you need", and says which are optional).
 3. Run:
      npx kirbege scan --allow-live-read --json > kirbege-scan.json
    Exit code 1 means the scan found a confirmed gap. That is a result, not a failure.
-4. Summarise kirbege-scan.json: how many invoices and metered lines were compared, then each finding with its customer, its invoice, what the meter counted, what was billed, the amount and its label.
+4. Summarise kirbege-scan.json: how many invoices and metered lines were compared, then each finding with its customer, its invoice, what the meter counted, what was billed, the amount and whether it is confirmed, potential or to investigate.
 5. Tell me what the scan cannot see, and what the rest of the quick start checks that the scan does not.`,
   },
   {
@@ -125,9 +125,9 @@ export const AI_PROMPTS: AiPrompt[] = [
   },
   {
     id: 'other', group: 'first', rules: DATA,
-    title: 'Reconcile against Lago, Orb, OpenMeter, Polar, Chargebee or 3scale',
-    about: 'Link the plan, set the key and run, for the six other providers Kirbege reads.',
-    task: `Set up Kirbege against my billing provider (Lago, Orb, OpenMeter, Polar, Chargebee or 3scale) and reconcile one billing period. ${PERIOD}
+    title: 'Reconcile against Lago, Orb, OpenMeter, Polar or Chargebee',
+    about: 'Link the plan, set the key and run, for the five other providers Kirbege reads.',
+    task: `Set up Kirbege against my billing provider (Lago, Orb, OpenMeter, Polar or Chargebee) and reconcile one billing period. ${PERIOD}
 
 1. Read ${SITE}/guides/other-providers/ and my provider's entry on ${SITE}/providers/ . Tell me whether its reader is checked against a real account or experimental, and what that means for the findings.
 2. Create the config with "npx kirbege init --provider lago" (or my provider's name), then link the plan to where the provider counts its usage, as the guide's step 1 shows. Ask me for the price and the provider's IDs if they are not in this project.
@@ -142,9 +142,9 @@ export const AI_PROMPTS: AiPrompt[] = [
     about: 'Your usage export against what the provider counted and invoiced, from files alone.',
     task: `Reconcile one billing period from files: my usage export, and what the billing provider counted and invoiced. No provider key is used. ${PERIOD}
 
-1. Read ${SITE}/docs/reconcile/#files . It gives the layout of both of the provider's files and a whole kirbege.yml.
-2. Look at the files in this folder and tell me which is which. If the provider's side is what Stripe's own API returned, write the two files from it as ${SITE}/docs/reconcile/#files-from-stripe says, and leave creditNotesMinor out unless I tell you that refunds and balance credit were checked.
-3. Write kirbege.yml: my prices (${SITE}/guides/config-reference/#plans ; ask me for the price list if it is not here), my export's column names, and a customers file if my IDs differ from the provider's (${SITE}/guides/map-customer-ids/#file).
+1. Read ${SITE}/guides/quick-start-files/ and follow its steps in order. It has a whole kirbege.yml; ${SITE}/docs/reconcile/#files gives every field of the provider's two files.
+2. Look at the files in this folder and tell me which is which. If the provider's side is what Stripe's own API returned, write the two files from it with the script the page gives (${SITE}/stripe-to-files.mjs): download it, run it once with no price ID to list the prices on the invoices, and show me the command with the metered price before you run it. Leave creditNotesMinor out unless I tell you that refunds and balance credit were checked.
+3. Write kirbege.yml: my prices (ask me for the price list if it is not here), my export's column names, and a customers file if my IDs differ from the provider's: an accounts file I already have may be one as it is.
 4. Run "npx kirbege ledger check", then:
      npx kirbege assure -o report.json
    Exit code 1 means it completed with open findings.
@@ -280,7 +280,7 @@ export const AI_PROMPTS: AiPrompt[] = [
 2. Matching a refusal to my records needs the send log (${SITE}/guides/production-send-log/). Tell me whether this project writes one. If it does not, stop and tell me what adding it involves.
 3. Let Kirbege read Stripe's meter error reports with my restricted key, GET only: set assure.stripeMeterErrors to stripe, or pass --stripe-meter-errors stripe. Tell me first what the guide says the key must be able to read.
 4. Run "npx kirbege assure" with the send log as its recording, and -o report.json.
-5. Summarise the refused events by Stripe's reason, with the guide's meaning for each code: how many there were, how many were matched to an event we sent, the amount and its label.`,
+5. Summarise the refused events by Stripe's reason, with the guide's meaning for each code: how many there were, how many were matched to an event we sent, the amount and whether it is confirmed, potential or to investigate.`,
   },
   {
     id: 'tests', group: 'tests', rules: TESTS,

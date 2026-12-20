@@ -62,10 +62,11 @@ export interface UsageLogOptions {
    * not to send a request again by themselves. Every such retry would get the same answer while the window lasts,
    * and the SDK waits between them in real time, so a simulated outage of hours costs minutes of waiting for
    * nothing. The application's own retries are untouched. Default false: answers are as a real outage gives them.
-   * Inside an `unanswered` window the recording server then lets the answer to a Stripe request begin and breaks the
-   * connection before the body is complete, where it otherwise drops the connection with no answer at all: the
-   * application has no answer either way, and Stripe's SDKs retry only the second (measured, docs/drill.md).
-   * stripe-node gets a complete answer with an unreadable body instead: older versions never return from the first.
+   * Inside an `unanswered` window the recording server then lets the answer to a Stripe SDK's request begin and
+   * breaks the connection before the body is complete, where it otherwise drops the connection with no answer at
+   * all: the application has no answer either way, and Stripe's SDKs retry only the second (measured,
+   * docs/drill.md). stripe-node gets a complete answer with an unreadable body instead: older versions never return
+   * from the first. A client that is not a Stripe SDK has its connection dropped with no answer, as without this.
    */
   noSdkRetryInOutage?: boolean;
   /**

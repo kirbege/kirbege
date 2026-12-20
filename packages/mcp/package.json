@@ -1,6 +1,6 @@
 {
   "name": "@kirbege/mcp",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A read-only MCP server for Kirbege findings: list them, explain them in plain words, and read revenue at risk, from a report file or the Kirbege hub.",
   "license": "MIT",
   "repository": {
@@ -33,7 +33,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@kirbege/core": "0.2.2",
+    "@kirbege/core": "0.2.3",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "^4.1.0"
   },

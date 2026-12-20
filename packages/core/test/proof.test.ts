@@ -211,6 +211,27 @@ describe('an answer that does not say whether the event was counted', () => {
     expect(found(run(rows, { submitted: log(failed), invoices: [invoice([usage('10')])] }))).toEqual([['confirmed', 'dropped:rejected:http:503', 100]]);
     expect(confirmed(run(rows, { submitted: log(failed), invoices: [invoice([usage('20')])] }))).toEqual([0, 0]);
   });
+  it('no answer at all (a send log\'s "unknown", or a failure with no status) is the same: sent, potential, and settled by the count or the invoice', () => {
+    for (const outcome of ['unknown', 'failed']) {
+      const lost = { id: 'e1', units: 10, t: at(10), outcome };
+      const alone = run(rows, { submitted: log(lost) });
+      expect(found(alone), outcome).toEqual([['potential', 'dropped:rejected:send:failed', 100]]);
+      expect(alone.discrepancies[0]!.title).toBe('Event e1 was sent, and no answer came');
+      expect(alone.discrepancies[0]!.evidence.map((e) => e.detail)).toEqual(expect.arrayContaining([
+        `a: 10 at ${at(10)} → rejected: sent, and no answer came, as your send log records`, 'the request got no answer, as the send log records',
+        expect.stringContaining('The provider\'s count, or the invoice, settles it'),
+      ]));
+      expect(alone.groups![0]!.title).toBe('1 event got no answer when sent (a)');
+      expect(alone.groups![0]!.advice).toContain('does not say whether the event was counted');
+      expect(found(run(rows, { submitted: log(lost), providerTotals: { a: '10' } }))).toEqual([['confirmed', 'dropped:rejected:send:failed', 100]]);
+      const taken = run(rows, { submitted: log(lost), providerTotals: { a: '20' } });
+      expect([found(taken), taken.warnings.join('\n')]).toEqual([[], expect.stringContaining('1 event for a got an error for an answer')]);
+      expect(found(run(rows, { submitted: log(lost), invoices: [invoice([usage('10')])] }))).toEqual([['confirmed', 'dropped:rejected:send:failed', 100]]);
+      expect(confirmed(run(rows, { submitted: log(lost), invoices: [invoice([usage('20')])] }))).toEqual([0, 0]);
+      // Sent again and taken: nothing is lost, and nothing is said.
+      expect(found(run(rows, { submitted: log(lost, { id: 'e1', units: 10, t: at(10), sentAt: at(10, '12:01:00') }) }))).toEqual([]);
+    }
+  });
   it('a refusal is a refusal: a 400 or a 429 on every attempt was not counted', () => {
     expect(found(run(rows, { submitted: log(refused) }))).toEqual([['confirmed', 'dropped:rejected:http:400', 100]]);
     expect(found(run(rows, { submitted: log({ ...refused, status: 429 }) }))).toEqual([['confirmed', 'dropped:rejected:http:429', 100]]);

@@ -38,6 +38,17 @@ describe('kirbege assure on examples/revenue-assurance', () => {
     expect(r.generatedAt).toBe('2026-02-02T09:00:00.000Z');
   });
 
+  it('the same files read twice give the same report, to the byte; a run an hour later differs only in its times', async () => {
+    const [first, second] = [await cli([...FULL, '--json']), await cli([...FULL, '--json'])];
+    expect(second.out).toBe(first.out);
+    const later = await cli([...FULL, '--json'], { now: () => new Date('2026-02-02T10:00:00Z') });
+    expect(later.out).not.toBe(first.out);
+    // Every finding's ID, amount, wording and order are the same. What differs is when it was read: the report's
+    // time, each finding's, and the time the exposure is as of.
+    const timeless = (text: string) => JSON.stringify(JSON.parse(text), (k, v: unknown) => (['generatedAt', 'detectedAt', 'asOf'].includes(k) ? undefined : v));
+    expect(timeless(later.out)).toBe(timeless(first.out));
+  });
+
   it('prints money first, with evidence and IDs', async () => {
     const { out } = await cli(FULL);
     expect(out).toContain('Confirmed, not billed     300.00 USD');

@@ -7,7 +7,8 @@
  * Expected values are computed by hand or by an independent tally in the test.
  */
 import { describe, expect, it } from 'vitest';
-import { METER_PROFILES, parseTimestamp, processEvents, type MeterConfig, type UsageEvent } from '../src/index.js';
+import { again, cases, longer, startAt } from '../../../vitest.generated.js';
+import { Decimal, METER_PROFILES, parseTimestamp, processEvents, type MeterConfig, type UsageEvent } from '../src/index.js';
 
 const stripe: MeterConfig = { ...METER_PROFILES.stripe, eventName: 'api_call' };
 const metronome: MeterConfig = { ...METER_PROFILES.metronome, eventName: 'api_call' };
@@ -213,12 +214,12 @@ describe('quantities', () => {
 
 describe('P2: high-volume ingestion against an independent tally', () => {
   it('200,000 shuffled events across 50 customers: usage equals a simple per-customer tally of unique identifiers', () => {
-    let seed = 7;
+    let seed = startAt(7);
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
     const events: UsageEvent[] = [];
     const expected = new Map<string, number>();
     const seenKeys = new Set<string>();
-    for (let i = 0; i < 200_000; i++) {
+    for (let i = 0; i < cases(200_000); i++) {
       // ~10% of events are retries of an earlier identifier from the same customer, within the window.
       const retry = i > 0 && rand() < 0.1;
       const n = retry ? Math.floor(rand() * i) : i;
@@ -238,14 +239,14 @@ describe('P2: high-volume ingestion against an independent tally', () => {
     expect(Object.keys(r.usageByCustomer)).toHaveLength(50);
     for (const [customer, total] of expected) expect(r.usageByCustomer[customer], customer).toBe(String(total));
     expect(r.outcomes.filter((o) => o.status === 'counted')).toHaveLength(seenKeys.size);
-  }, 60_000); // a deliberate stress test: it needs more than the default 5 s on a loaded machine
+  }, longer(60_000)); // a deliberate stress test: it needs more than the default 5 s on a loaded machine
 });
 
 describe('traceability: billed usage is exactly the sum of counted events', () => {
   it('holds for random mixes of valid, duplicate, late, rejected and out-of-period events', () => {
-    let seed = 99;
+    let seed = startAt(99);
     const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-    for (let round = 0; round < 50; round++) {
+    for (let round = 0; round < cases(50); round++) {
       const events = Array.from({ length: 300 }, () => ev(`e${Math.floor(rand() * 250)}`, {
         customerId: `cus_${Math.floor(rand() * 4)}`,
         quantity: rand() < 0.05 ? 'bad' : String(Math.floor(rand() * 1000) / 10),
@@ -257,8 +258,35 @@ describe('traceability: billed usage is exactly the sum of counted events', () =
       r.outcomes.forEach((o, i) => {
         if (o.status === 'counted') tally.set(o.customerId, (tally.get(o.customerId) ?? 0) + Math.round(Number(events[i]!.quantity) * 10));
       });
-      for (const [c, tenths] of tally) expect(Number(r.usageByCustomer[c]) * 10).toBeCloseTo(tenths, 6);
+      // Tenths are whole numbers, so the sum the test keeps is exact, and so must the meter's be: no tolerance.
+      for (const [c, tenths] of tally) expect(new Decimal(r.usageByCustomer[c]!).times(10).toFixed()).toBe(String(tenths));
       expect(Object.keys(r.usageByCustomer).sort()).toEqual([...tally.keys()].sort());
+    }
+  });
+
+  it('one more event with a positive quantity never lowers a sum or a count, and changes no other customer\'s', () => {
+    let seed = startAt(31);
+    const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+    for (const aggregation of ['sum', 'count'] as const) for (let round = 0; round < cases(200); round++) {
+      const meter: MeterConfig = { ...stripe, aggregation };
+      const events = Array.from({ length: 40 }, (_, i) => ev(`e${Math.floor(rand() * 30)}_${i % 7}`, {
+        customerId: `cus_${Math.floor(rand() * 3)}`,
+        quantity: String(Math.floor(rand() * 1000) / 10),
+        timestamp: at('2025-12-28T00:00:00Z', Math.floor(rand() * 40 * 24) * HOUR),
+        receivedAt: at('2025-12-28T00:00:00Z', Math.floor(rand() * 45 * 24) * HOUR),
+      }));
+      // Whatever the one more is, under an identifier of its own: in the period or not, on time or late. (One that
+      // repeats an identifier is another matter: which of the two a provider keeps is its rule, tested above.)
+      const more = ev(`more_${round}`, {
+        customerId: 'cus_0', quantity: String(1 + Math.floor(rand() * 500) / 10),
+        timestamp: at('2025-12-28T00:00:00Z', Math.floor(rand() * 40 * 24) * HOUR),
+        receivedAt: at('2025-12-28T00:00:00Z', Math.floor(rand() * 45 * 24) * HOUR),
+      });
+      const [before, after] = [processEvents(meter, events, jan), processEvents(meter, [...events, more], jan)];
+      const of = (r: ReturnType<typeof processEvents>, c: string) => new Decimal(r.usageByCustomer[c] ?? 0);
+      const where = `${aggregation}, round ${round} (${again}): ${JSON.stringify(more)}`;
+      expect(of(after, 'cus_0').gte(of(before, 'cus_0')), where).toBe(true);
+      for (const c of ['cus_1', 'cus_2']) expect(of(after, c).toFixed(), where).toBe(of(before, c).toFixed());
     }
   });
 });

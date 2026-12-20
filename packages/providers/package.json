@@ -1,6 +1,6 @@
 {
   "name": "@kirbege/providers",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Read-only adapters for Kirbege revenue assurance beyond Stripe and Metronome: Lago and Orb usage totals and invoices.",
   "license": "MIT",
   "repository": {
@@ -30,9 +30,9 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@kirbege/core": "0.2.2",
+    "@kirbege/core": "0.2.3",
     "decimal.js": "^10.6.0",
-    "@kirbege/pricing-engine": "0.2.2"
+    "@kirbege/pricing-engine": "0.2.3"
   },
   "engines": {
     "node": ">=22"

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AssuranceReport } from '../../core/src/index.js';
+import { loadTestFile, type AssuranceReport } from '../../core/src/index.js';
 import { main } from '../src/cli.js';
 import { fakeCatalog, KEY, metered } from '../../stripe/test/fake-catalog.js';
 import type { FetchLike } from '../../stripe/src/index.js';
@@ -32,9 +32,11 @@ describe('assure from the config file', () => {
     expect(said(r.err)).toBe('');
     expect(r.code).toBe(1); // failOn: confirmed, and three findings are confirmed
     // Why it ends with 1 is said in words, apart from the report: a first run otherwise reads as a crash.
-    expect(r.err).toBe('Exit code 1: 3 open findings of confirmed confidence (failOn: confirmed). The run itself completed. failOn in kirbege.yml, or --fail-on, sets what ends a run with 1.\n');
+    // One of the four findings is below the bar, and the line says how many of all it counts.
+    expect(r.err).toBe('Exit code 1: 3 of the 4 open findings are of confirmed confidence (failOn: confirmed). The run itself completed. failOn in kirbege.yml, or --fail-on, sets what ends a run with 1.\n');
+    // With every open finding at or above the bar there is no "of the": the count is the whole.
     const potential = await cli(['assure', '-c', CONFIG, '--json', '--fail-on', 'potential']);
-    expect(potential.err).toMatch(/^Exit code 1: \d+ open findings of at least potential confidence \(failOn: potential\)\./);
+    expect(potential.err).toMatch(/^Exit code 1: 4 open findings of at least potential confidence \(failOn: potential\)\./);
     expect(await cli(['assure', '-c', CONFIG, '--json', '--fail-on', 'never'])).toMatchObject({ code: 0, err: '' });
     const report = JSON.parse(r.out) as AssuranceReport;
     expect(report.period).toEqual({ start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' });
@@ -173,18 +175,36 @@ describe('kirbege init', () => {
       expect(text).toContain('ledger: exports/usage.csv');
       expect(text).toContain('customers: { file: customers.csv }');
       expect(text).toContain('usage: metronome');
+      // The plan's Metronome IDs are written as lines to fill in: commented, since a placeholder is no UUID and would
+      // not load. Filled in and uncommented, they load as the plan's link.
+      expect(text).toContain('    # metronome:\n    #   billableMetric: 00000000-0000-0000-0000-000000000000');
+      const filled = text.replace('    # metronome:', '    metronome:')
+        .replace('    #   billableMetric: 00000000-0000-0000-0000-000000000000', '      billableMetric: 6c1b1b9e-2f4d-4b7a-8e3c-9a0d5f1e7b21')
+        .replace('    #   product: 00000000-0000-0000-0000-000000000000', '      product: 0a9d2f7c-5e8b-4c1a-b6d3-2f7e9c4a8d10');
+      writeFileSync('filled.yml', filled);
+      expect(loadTestFile('filled.yml', { recordingsOptional: true }).plans.standard?.metronome).toEqual({ billableMetric: '6c1b1b9e-2f4d-4b7a-8e3c-9a0d5f1e7b21', product: '0a9d2f7c-5e8b-4c1a-b6d3-2f7e9c4a8d10' });
       expect(text).toMatch(/^ {2}failOn: confirmed$/m);
       // Why a run with over-billing in it can still end with 0 is said where the setting is written.
       expect(text).toContain('Over-billing read from Metronome is at most potential');
       // Consent to read live data is not written for the user: the line is there, commented out.
       expect(text).toMatch(/^ {2}# allowLiveRead: true/m);
       expect(text).not.toMatch(/^ {2}allowLiveRead/m);
-      expect(r.out).toContain('Uncomment allowLiveRead in kirbege.yml first');
+      expect(r.out).toContain('Remove the "#" before allowLiveRead in kirbege.yml first');
+      // The comment beside the line reads true before and after consent is given.
+      expect(text).toMatch(/# allowLiveRead: true +# your consent to reading Metronome, read-only: given once this line has no leading "#"/);
+      expect(text).not.toMatch(/uncomment/i);
       expect(r.out).toContain('https://kirbege.com/docs/reconcile/#files');
       expect(r.out).toContain('npx kirbege ledger check');
+      // Not marked PLACEHOLDER, and still the user's to set: the month and their own column names.
+      expect(r.out).toContain('Also yours to set in kirbege.yml: assure.period (written as last-month; init --period 2026-03 writes another), and ledgerColumns when your usage has its own column names');
       // With no export yet, the shortest way to one: totals summed in the database, once the columns are named.
-      expect(r.out).toContain('No export yet? Fill in ledgerColumns in kirbege.yml, then: npx kirbege ledger export --table <table> --totals');
+      expect(r.out).toContain('No export yet? Fill in ledgerColumns in kirbege.yml (and assure.period: the export reads both), then: npx kirbege ledger export --table <table> --totals');
       expect(text).toContain('# ledgerColumns: { customer: customer_id, quantity: quantity, timestamp: created_at, id: event_id }');
+      // What a first export from a database trips on: which variable holds the connection string, and the rows not billed.
+      expect(r.out).toContain('(the connection string is read from KIRBEGE_DATABASE_URL; held in another variable: --database-url-env DATABASE_URL)');
+      expect(text).toContain('# A true/false column that marks usage you do not bill is read with one more line there: billable: not(is_internal)');
+      // init names the map's file and does not write it: it says so, with where the file is described.
+      expect(r.out).toContain("and write customers.csv, which init does not: your customer IDs beside Metronome's. https://kirbege.com/guides/map-customer-ids/#file");
       // The values init leaves for a person are refused by line, so a made-up price never prices a real run.
       const refused = await cli(['assure']);
       expect(refused.code).toBe(2);
@@ -238,6 +258,14 @@ describe('kirbege init', () => {
       expect(chargebee.out).toContain('set CHARGEBEE_API_KEY and CHARGEBEE_SITE');
       expect(readFileSync('kirbege.yml', 'utf8')).not.toContain('profile:'); // no known event rules for Chargebee
       expect((await cli(['init', '--provider', 'paddle', '--force'])).err).toContain('--provider must be one of stripe, metronome, lago, orb, openmeter, polar, chargebee');
+      // The month, as a flag: written as assure.period, and checked as assure reads it.
+      const march = await cli(['init', '--provider', 'stripe', '--period', '2026-03', '--force']);
+      expect(march.code).toBe(0);
+      expect(readFileSync('kirbege.yml', 'utf8')).toMatch(/^ {2}period: 2026-03$/m);
+      expect(march.out).toContain('(assure.period is 2026-03)');
+      const typo = await cli(['init', '--provider', 'stripe', '--period', '2026-13', '--force']);
+      expect(typo.code).toBe(2);
+      expect(typo.err).toContain('no such month');
       expect((await cli(['init', 'tests.yml'])).code).toBe(0);
       expect(readFileSync('tests.yml', 'utf8')).toContain('scenarios:');
     } finally {

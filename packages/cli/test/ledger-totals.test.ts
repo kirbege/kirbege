@@ -231,7 +231,7 @@ assure: { period: 2026-02, usage: { file: provider-usage.csv }, failOn: never }
     const rowsRun = await cli(['ledger', 'export', '--table', 'usage', '-c', cfg, '-o', join(dir, 'rows.csv')]);
     expect(rowsRun.err).toContain('Exported 14 rows');
     const totalsRun = await cli(['ledger', 'export', '--table', 'usage', '-c', cfg, '-o', join(dir, 'totals.csv'), '--totals']);
-    expect(totalsRun.err).toMatch(/Exported 5 customer totals .*\nThen: kirbege assure --ledger .*totals\.csv --period 2026-02 -o report\.json\nThe usage rows stayed in the database\. For the rows behind the findings: kirbege ledger export --table usage --customers-from report\.json -o detail\.csv/);
+    expect(totalsRun.err).toMatch(/Exported 5 lines of totals \(one per customer, with billable and not billable apart\) .*\nThen: kirbege assure --ledger .*totals\.csv --period 2026-02 -o report\.json\nThe usage rows stayed in the database\. For the rows behind the findings: kirbege ledger export --table usage --customers-from report\.json -o detail\.csv/);
     expect(readFileSync(join(dir, 'totals.csv'), 'utf8').trim().split('\n')).toHaveLength(6);
     // ledger check says what the file is, and does not promise matching event by event.
     const check = await cli(['ledger', 'check', join(dir, 'totals.csv'), '-c', cfg]);

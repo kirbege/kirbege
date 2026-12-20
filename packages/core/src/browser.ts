@@ -6,7 +6,7 @@ export * from './version.js';
 export * from './markdown.js';
 export * from './http.js';
 export * from './minor.js';
-export { Decimal } from './decimal.js';
+export { Decimal, fileQuantity, isZero } from './decimal.js';
 export * from './meter.js';
 export * from './corrections.js';
 export * from './native-fixes.js';

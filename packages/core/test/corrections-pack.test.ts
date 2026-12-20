@@ -12,12 +12,10 @@ const report = (ds: Discrepancy[]) => ({ version: 1, period: ds[0]!.period, curr
 const usage = [{ id: 'e1', customer: 'acme', quantity: '5', timestamp: '2026-02-04T10:00:00Z' }];
 
 describe('buildCorrections', () => {
-  it('leaves Chargebee and 3scale resends to be done by hand: both take usage per subscription or application', () => {
-    for (const [provider, why] of [['chargebee', /Chargebee records usage on a subscription/], ['threescale', /3scale counts usage per application/]] as const) {
-      const pack = buildCorrections(report([finding({})]), { provider, eventName: 'api', usage });
-      expect(pack.resend).toEqual([]);
-      expect(pack.manual.map((m) => m.why)).toEqual([expect.stringMatching(why)]);
-    }
+  it('leaves Chargebee resends to be done by hand: it takes usage per subscription', () => {
+    const pack = buildCorrections(report([finding({})]), { provider: 'chargebee', eventName: 'api', usage });
+    expect(pack.resend).toEqual([]);
+    expect(pack.manual.map((m) => m.why)).toEqual([expect.stringMatching(/Chargebee records usage on a subscription/)]);
   });
 
   it('writes the value a price depends on for every provider, and the event name where that is it (2026-12-16 review)', () => {

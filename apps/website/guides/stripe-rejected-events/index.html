@@ -72,7 +72,7 @@ Compared: your records against what was sent, event by event; ...;
 
 Causes, largest first:
   1. [medium] 1 event was rejected by Stripe: the customer does not exist
-     in Stripe (acme): potential +50.00 USD
+     in Stripe (acme): potential 50.00 USD not billed
      → The event names a Stripe customer ID that Stripe does not know
        (deleted, test vs live, or another account). Check the customer
        mapping, then resend with the right ID. ...
@@ -159,7 +159,7 @@ Warnings:
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { reconcileRevenue } from '../../core/test/known.js';
-import { fetchChargebeeInvoices, fetchLagoInvoices, fetchOpenMeterInvoices, fetchOrbInvoices, fetchPolarInvoices, fetchThreescaleInvoices, type InvoiceRead, type ReadOnlyClient } from '../src/index.js';
+import { fetchChargebeeInvoices, fetchLagoInvoices, fetchOpenMeterInvoices, fetchOrbInvoices, fetchPolarInvoices, type InvoiceRead, type ReadOnlyClient } from '../src/index.js';
 
 const JAN = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const client = (get: (path: string, q: Record<string, unknown>) => unknown) => ({ get: async (p: string, q: Record<string, unknown> = {}) => get(p, q) }) as unknown as ReadOnlyClient;
@@ -107,14 +107,5 @@ describe('providers whose invoices do not show it', () => {
     expect(c.found).toEqual([]);
     expect(c.said).toContain('the customer\'s balance was applied to it');
     expect(check(await read({ applied_balance_amount: 0 }))).toEqual(PAID_CASH);
-  });
-
-  it('3scale: its line items never mark credit', async () => {
-    const usage = { line_item: { id: 1, name: 'Hits', type: 'LineItem::VariableCost', metric_id: 7, quantity: 1000, cost: '100.00', contract_id: 1 } };
-    const api = (path: string) => (path === '/admin/api/services.json' ? { services: [{ service: { id: 3 } }] } : path.endsWith('/metrics.json') ? { metrics: [{ metric: { id: 7, system_name: 'hits' } }] }
-      : path.endsWith('/applications.json') ? { applications: [{ application: { id: 1, state: 'live', created_at: '2025-03-01T00:00:00Z', plan_id: 4, service_id: 3 } }] } : path.endsWith('/application_plans/4.json') ? { application_plan: { trial_period_days: 0 } } : path.endsWith('/line_items.json') ? { line_items: [usage] } : { invoices: [{ invoice: { id: 9, friendly_id: '2026-1', state: 'paid', currency: 'USD' } }] });
-    const c = check(await fetchThreescaleInvoices(client(api), ['acme'], JAN, [{ plan: 'pro', metric: 'hits' }]));
-    expect(c.found).toEqual([]);
-    expect(c.said).toContain('3scale does not show prepaid credit on its invoices');
   });
 });

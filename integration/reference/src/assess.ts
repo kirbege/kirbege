@@ -90,7 +90,8 @@ export function assess(runs: readonly MeterRun[], expected: readonly ExpectedDef
       fault: x.fault,
       detected: fs.length > 0,
       customerOk: customers.every((c) => fs.some((f) => f.customer === c)),
-      amountOk: fs.length > 0 && Object.entries(x.impactMinor).every(([c, v]) => Math.abs((reported[c] ?? 0) - v) <= Math.max(1, fs.filter((f) => f.customer === c).length)),
+      // To the minor unit: a customer's findings add up to the difference exactly, however many they are.
+      amountOk: fs.length > 0 && Object.entries(x.impactMinor).every(([c, v]) => (reported[c] ?? 0) === v),
       confidenceOk: fs.length > 0 && fs.every((f) => x.confidence.includes(f.confidence as never)),
       evidenceOk: fs.length > 0 && fs.every((f) => f.evidence > 0) && evidenceNames.get(x)!,
       expectedImpactMinor: x.impactMinor,

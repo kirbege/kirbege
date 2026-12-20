@@ -61,6 +61,27 @@ describe('currencies with other minor units', () => {
     expect(() => calculateInvoice({ ...jpy, usage: { type: 'per_unit', unitPrice: '1' } }, { usage: '9007199254740992' })).toThrow(/exceeds the exactly representable range/);
   });
 
+  it('a price of 0.00002 a unit (two cents a thousand): per unit, in tiers and in yen, each worked out by hand', () => {
+    const usd = (usage: number) => { const inv = calculateInvoice(perUnit('0.00002'), { usage }); return [inv.lines[0]!.exactAmount, inv.total, inv.totalMinor]; };
+    expect(usd(1)).toEqual(['0.00002', '0.00', 0]);
+    expect(usd(249)).toEqual(['0.00498', '0.00', 0]);
+    expect(usd(250)).toEqual(['0.005', '0.01', 1]); // half a cent, half up
+    expect(usd(1_234_567)).toEqual(['24.69134', '24.69', 2469]);
+    expect(usd(12_345_678_901)).toEqual(['246913.57802', '246913.58', 24_691_358]);
+    // The first million at 0.00002, the rest at 0.00001: each tier's line is rounded on its own.
+    const tiers: PricingModel = { currency: 'usd', usage: { type: 'graduated', tiers: [{ upTo: 1_000_000, unitPrice: '0.00002' }, { upTo: 'inf', unitPrice: '0.00001' }] } };
+    const tiered = (usage: number) => { const inv = calculateInvoice(tiers, { usage }); return [inv.lines.map((l) => l.exactAmount), inv.total, inv.totalMinor]; };
+    expect(tiered(1_500_000)).toEqual([['20', '5'], '25.00', 2500]);
+    expect(tiered(1_000_499)).toEqual([['20', '0.00499'], '20.00', 2000]);
+    expect(tiered(1_000_500)).toEqual([['20', '0.005'], '20.01', 2001]);
+    // Yen has no minor unit: half a yen is the tie.
+    const jpy = (usage: number, rounding?: PricingModel['rounding']) => calculateInvoice({ currency: 'jpy', minorUnitDigits: 0, usage: { type: 'per_unit', unitPrice: '0.00002' }, ...(rounding ? { rounding } : {}) }, { usage });
+    expect(jpy(24_999)).toMatchObject({ total: '0', totalMinor: 0 });
+    expect(jpy(25_000)).toMatchObject({ total: '1', totalMinor: 1 });
+    expect(jpy(1_234_567)).toMatchObject({ total: '25', totalMinor: 25 });
+    expect([jpy(25_000, 'half_even').totalMinor, jpy(75_000, 'half_even').totalMinor]).toEqual([0, 2]);
+  });
+
   it('a three-decimal currency (KWD): the minor unit is the fils, and the limit comes a thousand times sooner', () => {
     const kwd: PricingModel = { currency: 'kwd', minorUnitDigits: 3, usage: { type: 'per_unit', unitPrice: '0.0015' } };
     expect(calculateInvoice(kwd, { usage: 1 })).toMatchObject({ total: '0.002', totalMinor: 2 }); // 1.5 fils, half up

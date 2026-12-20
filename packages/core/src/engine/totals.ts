@@ -867,8 +867,12 @@ export function compareTotals(
         const excess = firmExcess(c, l, b, residual);
         const hints: Evidence[] = [];
         const free = nonBillable.get(c);
-        if (free?.minus(excess).abs().lessThanOrEqualTo(tol)) {
-          hints.push({ kind: 'ledger', ref: input.usageSource ?? 'ledger', detail: `${c}: your records mark ${fmt(free)} units in the period as not billable, the size of the excess: check whether they were sent` });
+        // The excess is the quantity the records mark as not billable: the likeliest reading by far is that this
+        // usage was sent and billed. Two totals of one size are not proof that the same events were counted, so the
+        // finding stays potential and says what it looks like.
+        const marked = free?.greaterThan(0) && free.minus(excess).abs().lessThanOrEqualTo(tol) ? free : undefined;
+        if (marked) {
+          hints.push({ kind: 'ledger', ref: input.usageSource ?? 'ledger', detail: `${c}: your records mark ${fmt(marked)} units in the period as not billable, the same quantity as the excess` });
         }
         const times = l.greaterThan(0) ? b.div(l) : null;
         if (times?.greaterThanOrEqualTo(2) && times.isInteger()) {
@@ -879,8 +883,8 @@ export function compareTotals(
         if (aboveSent) hints.push({ kind: 'model', ref: 'send log', detail: 'the provider counted more than the requests in the send log predict: usage that reached it another way (a second sender, a manual entry), or a send the log does not hold' });
         drafts.push({
           category: 'not_in_ledger', confidence: 'potential', customer: c, key: 'total',
-          cause: 'provider_excess',
-          title: `The ${side === 'invoice' ? 'invoice bills' : side === 'recorder' ? 'recorder, as the provider in this test, counted' : 'provider counted'} ${fmt(excess)} units more than the ledger for ${c}${eventLevel && !at ? ', beyond what the event-by-event findings explain' : ''}`,
+          cause: marked ? 'non_billable_counted' : 'provider_excess',
+          title: `The ${side === 'invoice' ? 'invoice bills' : side === 'recorder' ? 'recorder, as the provider in this test, counted' : 'provider counted'} ${fmt(excess)} units more than the ledger for ${c}${eventLevel && !at ? ', beyond what the event-by-event findings explain' : ''}${marked ? ': the quantity your records mark as not billable, which looks to have been sent and billed' : ''}`,
           expected: fmt(l), actual: fmt(b), measure: 'units', units: excess.neg(),
           evidence: [...evidence, ...hints, assumesComplete(c)],
         });

@@ -6,6 +6,7 @@
  * to integer usage and prices with at most 6 decimals, so every intermediate value is exact and
  * both implementations must agree to the cent, line by line.
  */
+import { Decimal } from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import { calculateInvoice, PricingError, type PricingModel } from '../src/index.js';
 
@@ -194,7 +195,7 @@ describe('rounding semantics that differ from "round the total once"', () => {
     expect(inv.lines.map((l) => [l.exactAmount, l.amount])).toEqual([['0.005', '0.01'], ['0.005', '0.01']]);
     expect(inv.total).toBe('0.02');
     // The unrounded amounts stay on every line, so the discrepancy is always traceable.
-    expect(inv.lines.reduce((a, l) => a + Number(l.exactAmount), 0)).toBeCloseTo(0.01, 10);
+    expect(inv.lines.reduce((a, l) => a.plus(l.exactAmount), new Decimal(0)).toFixed()).toBe('0.01');
   });
   it('sums fractional usage exactly before pricing', () => {
     const inv = calculateInvoice({ currency: 'usd', usage: { type: 'per_unit', unitPrice: '0.0125' } }, { usage: '3.6' });

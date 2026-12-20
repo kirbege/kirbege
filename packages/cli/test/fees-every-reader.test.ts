@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseLedger, type NormalizedInvoice } from '@kirbege/core';
 import {
-  chargebeeClient, fetchChargebeeInvoices, fetchLagoInvoices, fetchOpenMeterInvoices, fetchOrbInvoices, fetchThreescaleInvoices, lagoClient, openmeterClient, orbClient, threescaleClient,
+  chargebeeClient, fetchChargebeeInvoices, fetchLagoInvoices, fetchOpenMeterInvoices, fetchOrbInvoices, lagoClient, openmeterClient, orbClient,
   type FetchLike,
 } from '@kirbege/providers';
 import { fetchStripeInvoices, StripeClient } from '@kirbege/stripe';
@@ -78,23 +78,6 @@ const READERS: Record<string, (fees: Fee[], paid?: boolean) => Promise<Normalize
     } }], [/\/subscriptions$/, { subscriptions: [{ external_id: 'sub', status: 'active', plan_code: 'pro' }], meta }]]);
     return (await fetchLagoInvoices(lagoClient('lago_key', { fetch, allowLiveRead: true, baseUrl: 'http://localhost:3000/api/v1' }), ['acme'], JAN, [{ plan: 'pro', billableMetric: 'tokens' }])).invoices;
   },
-  threescale: async (fees) => {
-    let page = 0;
-    const base = answer([
-      [/\/applications\.json$/, { applications: [{ application: { id: 101, state: 'live', created_at: '2025-03-01T00:00:00Z', plan_id: 4, plan_name: 'Pro', service_id: 1, account_id: 7 } }] }],
-      [/\/application_plans\/4\.json$/, { application_plan: { id: 4, trial_period_days: 0 } }],
-      [/\/services\.json$/, { services: [{ service: { id: 1, system_name: 'api' } }] }],
-      [/\/metrics\.json$/, { metrics: [{ metric: { id: 5, system_name: 'hits' } }] }],
-      [/\/line_items\.json$/, { line_items: [
-        { line_item: { id: 1, name: 'Hits', type: 'LineItem::VariableCost', cost: 1, quantity: 10, metric_id: 5, contract_id: 101 } },
-        ...fees.map((f, i) => ({ line_item: { id: 10 + i, name: 'Fixed fee', type: 'LineItem::PlanCost', cost: total(f) / 100, quantity: f.quantity, contract_id: 101 } })),
-      ] }],
-    ]);
-    const fetch: FetchLike = async (url, init) => (/\/invoices\.json$/.test(new URL(url).pathname)
-      ? { status: 200, text: async () => JSON.stringify({ invoices: page++ === 0 ? [{ invoice: { id: 900, friendly_id: '2026-01-1', state: 'paid', currency: 'USD', period: '2026-01' } }] : [] }) }
-      : base(url, init));
-    return (await fetchThreescaleInvoices(threescaleClient('tok', 'https://acme-admin.3scale.net', { fetch, allowLiveRead: true }), ['acme'], JAN, [{ plan: 'pro', metric: 'hits' }])).invoices;
-  },
 };
 
 const findings = (invoices: NormalizedInvoice[]) => reconcileRevenue({
@@ -118,7 +101,7 @@ describe.each(Object.keys(READERS))('fees on a %s invoice', (provider) => {
     expect((await run({ each: 4900, quantity: 1 }, { each: 2000, quantity: 1 })).map(([c]) => c)).toEqual(['investigate']);
   });
   it('one fee at another price is confirmed, with its amount, where credit notes are read', async () => {
-    const read = !['lago', 'openmeter', 'threescale', 'metronome'].includes(provider);
+    const read = !['lago', 'openmeter', 'metronome'].includes(provider);
     expect(await run({ each: 5900, quantity: 1 })).toEqual([[read ? 'confirmed' : 'potential', 'pricing', -1000]]);
     // Charged less than the plan: no credit note makes that less of a loss.
     expect((await run({ each: 3900, quantity: 1 }))[0]!.slice(1)).toEqual(['pricing', 1000]);

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Lago, Orb, OpenMeter, Polar, Chargebee and 3scale · Kirbege</title>
-  <meta name="description" content="Reconciliation with Lago, Orb, OpenMeter, Polar, Chargebee or 3scale: link your plan, set the key, run assure.">
+  <title>Lago, Orb, OpenMeter, Polar and Chargebee · Kirbege</title>
+  <meta name="description" content="Reconciliation with Lago, Orb, OpenMeter, Polar or Chargebee: link your plan, set the key, run assure.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -37,15 +37,15 @@
   <main id="main" class="wrap article">
     <article class="prose">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Quick start</span></nav>
-      <h1>Lago, Orb, OpenMeter, Polar, Chargebee and 3scale</h1>
+      <h1>Lago, Orb, OpenMeter, Polar and Chargebee</h1>
       <div class="article-meta"><span>Updated December 2026</span><span>4 minute read</span></div>
 
       <p class="lede">The same report as with Stripe: what your provider counted and invoiced, against what your app recorded. Three steps: link the plan, set the key, run.</p>
       <!-- ai-prompt: other -->
-      <p class="note-box"><strong>How far each reader is checked.</strong> Lago was run against a real, self-hosted Lago. The Orb, OpenMeter, Polar, Chargebee and 3scale readers are built from each provider’s published API or source code and have not been run against a real account yet. Try one against your own sandbox before relying on it; <a href="#know">Worth knowing</a> says what each was checked against.</p>
+      <p class="note-box"><strong>How far each reader is checked.</strong> Lago was run against a real, self-hosted Lago. The Orb, OpenMeter, Polar and Chargebee readers are built from each provider’s published API or source code and have not been run against a real account yet. Try one against your own sandbox before relying on it; <a href="#know">Worth knowing</a> says what each was checked against.</p>
 
       <h2 id="link">1. Link your plan to the provider</h2>
-      <p>Start from <code>npx kirbege init --provider lago</code> (or <code>orb</code>, <code>openmeter</code>, <code>polar</code>, <code>chargebee</code>, <code>threescale</code>): it writes all of this for you, with placeholders. Then fill in where the plan’s usage is counted. Write the plan’s price by hand for Orb, OpenMeter, Polar, Chargebee and 3scale: <code>kirbege import</code> and <code>kirbege drift</code> read prices from Stripe, Metronome and Lago only, so with Lago <code>import --from lago</code> can write the plan and <code>drift --from lago</code> can check it later.</p>
+      <p>Start from <code>npx kirbege init --provider lago</code> (or <code>orb</code>, <code>openmeter</code>, <code>polar</code>, <code>chargebee</code>): it writes all of this for you, with placeholders. Then fill in where the plan’s usage is counted. Write the plan’s price by hand for Orb, OpenMeter, Polar and Chargebee: <code>kirbege import</code> and <code>kirbege drift</code> read prices from Stripe, Metronome and Lago only, so with Lago <code>import --from lago</code> can write the plan and <code>drift --from lago</code> can check it later.</p>
 <pre class="code">plans:
   pro:
     currency: usd
@@ -55,11 +55,10 @@
     <span class="c"># openmeter: { meter: tokens }                     OpenMeter: the meter's slug</span>
     <span class="c"># polar: { meter: ..., price: ... }                Polar: the meter ID and the metered price ID</span>
     <span class="c"># chargebee: { itemPrice: tokens-USD-monthly }     Chargebee: the metered item price</span>
-    <span class="c"># threescale: { metric: hits }                     3scale: the metric's system name</span>
 assure:
   ledger: usage.csv
   period: last-month
-  usage: lago          <span class="c"># or orb, openmeter, polar, chargebee, threescale</span>
+  usage: lago          <span class="c"># or orb, openmeter, polar, chargebee</span>
   invoices: lago
   allowLiveRead: true</pre>
 
@@ -72,7 +71,6 @@ assure:
           <tr><td>OpenMeter</td><td><code>OPENMETER_API_KEY</code>; self-hosted: <code>OPENMETER_URL</code></td><td>needs <code>allowLiveRead</code></td></tr>
           <tr><td>Polar</td><td><code>POLAR_ACCESS_TOKEN</code>; sandbox: <code>POLAR_API_URL=https://sandbox-api.polar.sh</code></td><td>the sandbox needs no consent</td></tr>
           <tr><td>Chargebee</td><td><code>CHARGEBEE_API_KEY</code> and <code>CHARGEBEE_SITE</code></td><td>a <code>-test</code> site needs no consent</td></tr>
-          <tr><td>3scale</td><td><code>THREESCALE_ACCESS_TOKEN</code> and <code>THREESCALE_ADMIN_URL</code></td><td>no test mode: every read needs <code>allowLiveRead</code></td></tr>
         </tbody>
       </table></div>
       <p>Kirbege only sends GET requests to these providers. Use a read-only key where the provider offers one.</p>
@@ -85,8 +83,8 @@ $ npx kirbege assure</span></pre>
 
       <h2 id="know">Worth knowing</h2>
       <ul>
-        <li><strong>Confirmed or potential:</strong> Lago was read from a real installation. Orb, OpenMeter, Polar, Chargebee and 3scale are read as their documentation says, and nobody has run Kirbege against them yet, so what it finds there is at most <b>potential</b>: the same finding, amount and evidence, to check with the provider first. Keep <code>failOn</code> at its default, <code>potential</code>.</li>
-        <li><strong>Customers:</strong> Lago, Orb, OpenMeter and Polar key customers by your own IDs (their external ID or subject). For Chargebee, use the IDs you created customers with, or a <a href="/guides/map-customer-ids/">customer map</a>. For 3scale, customers are developer account IDs, and each account's applications are added up.</li>
+        <li><strong>Confirmed or potential:</strong> Lago was read from a real installation. Orb, OpenMeter, Polar and Chargebee are read as their documentation says, and nobody has run Kirbege against them yet, so what it finds there is at most <b>potential</b>: the same finding, amount and evidence, to check with the provider first. Keep <code>failOn</code> at its default, <code>potential</code>.</li>
+        <li><strong>Customers:</strong> Lago, Orb, OpenMeter and Polar key customers by your own IDs (their external ID or subject). For Chargebee, use the IDs you created customers with, or a <a href="/guides/map-customer-ids/">customer map</a>.</li>
         <li><strong>Lago:</strong> for closed periods, Lago’s usage figures are what it invoiced; for the open period, what it counts now. The report says which. Between a period’s end and its invoice Lago reports the usage in neither, so those customers are listed as not compared: run again once the invoice is out. Lago invoices a subscription the moment it ends, and the recovery advice takes that into account.</li>
         <li><strong>Open periods:</strong> before a period ends, a customer without an invoice is not a finding; it is listed under “Not compared”.</li>
         <li><strong>Event rules:</strong> <code>meter.profile: openmeter</code> or <code>polar</code> gives the test recorder and the model each provider’s rules, read from its source (see the <a href="/providers/">provider verification matrix</a>).
@@ -97,7 +95,7 @@ $ npx kirbege assure</span></pre>
         </li>
         <li><strong>Polar:</strong> orders show usage amounts without quantities, so they are priced at what Polar’s meter counted. Meter credits reduce what Polar bills: give the plan the same <code>includedUnits</code>.</li>
         <li><strong>Periods:</strong> each line on an invoice is matched by its own service dates, so January’s usage is found on the invoice issued in February.</li>
-        <li><strong>Verification:</strong> the Lago reader was run against a real, self-hosted Lago (v1.57.0). Lago, OpenMeter and Polar readers were <a href="https://github.com/Kirbege/kirbege/blob/main/docs/open-source-verification.md">checked against those projects’ own source code</a>; Orb and Chargebee against their official SDK and specification, and 3scale against its own server code. Run one against your sandbox before relying on it.</li>
+        <li><strong>Verification:</strong> the Lago reader was run against a real, self-hosted Lago (v1.57.0). Lago, OpenMeter and Polar readers were <a href="https://github.com/Kirbege/kirbege/blob/main/docs/open-source-verification.md">checked against those projects’ own source code</a>; Orb and Chargebee against their official SDK and specification. Run one against your sandbox before relying on it.</li>
       </ul>
       <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/export-your-usage/">Next: Export your usage →</a></nav>
     </article>
@@ -143,7 +141,7 @@ $ npx kirbege assure</span></pre>
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

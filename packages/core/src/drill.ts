@@ -246,6 +246,13 @@ export function describeDifferences(ds: DrillDifference[], reference = 'the refe
   return parts.join('; ');
 }
 
+/** A run's differences grouped by customer, in the order they come. */
+function byCustomer(ds: DrillDifference[]): [string, DrillDifference[]][] {
+  const m = new Map<string, DrillDifference[]>();
+  for (const d of ds) m.set(d.customer, [...(m.get(d.customer) ?? []), d]);
+  return [...m];
+}
+
 export function formatDrill(r: DrillResult): string {
   const out: string[] = [];
   out.push(`Drill · billing period ${r.periodStart} to ${r.periodEnd}`);
@@ -269,11 +276,18 @@ export function formatDrill(r: DrillResult): string {
       out.push(`  Billed the same as the baseline (${run.requests ?? 0} requests).`);
     } else if (run.status === 'differs') {
       out.push(`  ${describeDifferences(run.differences ?? [])}, for ${customers(run.differences ?? [])}.`);
+      // Several customers: whose units were lost and whose billed twice, which the total alone does not say.
+      const each = byCustomer(run.differences ?? []);
+      if (each.length > 1) out.push(`  ${each.slice(0, 5).map(([c, ds]) => `${c}: ${describeDifferences(ds)}`).join(' · ')}${each.length > 5 ? ` · ${each.length - 5} more in the JSON` : ''}`);
       out.push(`  To pass: ${run.passes}`);
     } else {
       out.push(`  Not run: ${run.note ?? 'no result'}`);
     }
-    for (const p of run.problems ?? []) out.push(`  · check: ${p.title}`);
+    // A check line under a run that bills the same reads as a contradiction unless the two are put together, on the
+    // line itself: a reader who stops at it must not take a ✓ run for a loss.
+    const billedAnyway = run.status === 'same';
+    for (const p of run.problems ?? []) out.push(`  · ${billedAnyway ? 'check, billed anyway' : 'check'}: ${p.title}`);
+    if (billedAnyway && run.problems?.length) out.push('    The totals still match the baseline, so that usage was billed through other requests (another identifier, or a later total). Not a difference: `kirbege check` on the run\'s recording shows the requests.');
     if (run.status !== 'not_run' && run.note) out.push(`  Note: ${run.note}`);
   }
   const differs = r.runs.filter((x) => x.status === 'differs').length;

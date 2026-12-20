@@ -226,7 +226,7 @@ function setupPage(base: string, x: HomeData): Raw {
   const steps: { done: boolean; title: string; body: Raw; action?: Raw }[] = [
     {
       done: connected, title: 'Connect your billing provider',
-      body: html`Kirbege reads what your provider counted and invoiced, read-only: Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale. It runs where your data is, with a key you keep; the hub only receives the report.`,
+      body: html`Kirbege reads what your provider counted and invoiced, read-only: Stripe, Metronome, Lago, Orb, OpenMeter, Polar or Chargebee. It runs where your data is, with a key you keep; the hub only receives the report.`,
       action: html`<a class="btn" href="${base}/connect">Set up a connection</a>`,
     },
     {

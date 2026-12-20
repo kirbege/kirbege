@@ -38,7 +38,7 @@
     <article class="prose">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Test</span></nav>
       <h1>Drill your usage reporting</h1>
-      <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
+      <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
 
       <p class="lede"><code>kirbege drill</code> runs your usage reporting through seven failures around the end of a billing period: outages, answers that never arrive, rate limits, your own job being down. It compares what each one bills with a run where nothing failed. The recorder stands in for the provider on your machine, so nothing is sent anywhere and no provider account is needed.</p>
       <!-- ai-prompt: drill -->
@@ -68,8 +68,8 @@ $ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T
 3 of 7 scenarios differ from the baseline. Each run's recording is beside the result: `kirbege check &lt;scenario&gt;.jsonl` says what in the sending explains it.</pre>
       <p>This reporter loses nothing, yet after an outage across the end of the period its usage reaches Stripe after the invoice has closed. Stripe closes it an hour after the period ends by default. The example’s README has a table of what each of its four patterns costs in every scenario, on Stripe and on Metronome.</p>
 
-      <h2 id="scenarios">The eight scenarios</h2>
-      <p>A baseline where nothing fails, and seven failures. <code>--list</code> prints them with their exact times for your period; these are for January 2026 with an hourly job.</p>
+      <h2 id="scenarios">A baseline and seven failures</h2>
+      <p>Eight runs: a baseline where nothing fails, and seven failures. <code>--list</code> prints them with their exact times for your period; the times here are for January 2026 with an hourly job. For another month, give its start and end to <code>--period-start</code> and <code>--period-end</code>: every window moves with them.</p>
       <div class="table-scroll"><table>
         <thead><tr><th>Scenario</th><th>What happens</th><th>Passes when</th></tr></thead>
         <tbody>
@@ -83,6 +83,7 @@ $ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T
           <tr><td><code>job-down-across-period-end</code></td><td>Your own job does not run from five hours before the end to six after</td><td>When the job starts again it sends what it missed, dated when it happened</td></tr>
         </tbody>
       </table></div>
+      <p>“No answer arrives” means the connection is dropped: your code gets a network error and no status code, and cannot know whether the usage was counted. It was.</p>
       <p><code>--every</code> says how often your job runs (default <code>1h</code>); the windows are sized to hold at least one run. <code>--scenario &lt;name&gt;</code> runs only that one beside the baseline.</p>
 
       <h2 id="command">Your command</h2>
@@ -93,20 +94,93 @@ $ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T
         <li><strong>Leave the job idle</strong> between <code>KIRBEGE_DRILL_DOWN_FROM</code> and <code>KIRBEGE_DRILL_DOWN_TO</code> when they are not empty, while usage goes on. Only <code>job-down-across-period-end</code> sets them.</li>
         <li><strong>Exit 0.</strong> A command that fails is a scenario that was not run.</li>
       </ol>
-      <p>It also gets <code>KIRBEGE_DRILL_SCENARIO</code>, <code>KIRBEGE_DRILL_PERIOD_START</code> and <code>KIRBEGE_DRILL_DIR</code>. If it writes its own record of the usage it fed to <code>$KIRBEGE_DRILL_DIR/ledger.csv</code> (<code>customer</code>, <code>quantity</code>, <code>timestamp</code>), the baseline is compared with that too. That is where usage sent after the period ended, with nothing failing, shows up.</p>
+      <p>It also gets <code>KIRBEGE_DRILL_SCENARIO</code>, <code>KIRBEGE_DRILL_PERIOD_START</code> and <code>KIRBEGE_DRILL_DIR</code>. If it writes its own record of the usage it fed to <code>$KIRBEGE_DRILL_DIR/ledger.csv</code> (<code>customer</code>, <code>quantity</code>, <code>timestamp</code>), the baseline is compared with that too. It is optional. Without it, every scenario is still compared with the baseline, and the baseline is trusted. With it, a job that loses or misdates usage when nothing fails at all shows up in the baseline.</p>
       <p>The example’s <a href="https://github.com/Kirbege/kirbege/blob/main/examples/drill/reporter.mjs">reporter.mjs</a> is a complete command in about 80 lines of JavaScript.</p>
+      <p>To drill a job you already have, wrap it: a small script that steps a clock through those three days and calls your job’s own function at each step. Your job is not changed, apart from taking the provider’s address and the time from outside. For an hourly job:</p>
+<pre class="code"><span class="c">// drill-job.mjs: runs the real reporting job once an hour of simulated time. Run by kirbege drill, after --</span>
+import { reportUsage } from './report-usage.mjs';   <span class="c">// your job: reportUsage({ now, baseUrl })</span>
+
+const url = process.env.KIRBEGE_RECORDER_URL;       <span class="c">// stands in for the provider's API</span>
+const end = Date.parse(process.env.KIRBEGE_DRILL_PERIOD_END);
+const down = process.env.KIRBEGE_DRILL_DOWN_FROM
+  ? [Date.parse(process.env.KIRBEGE_DRILL_DOWN_FROM), Date.parse(process.env.KIRBEGE_DRILL_DOWN_TO)] : null;
+const HOUR = 3_600_000;
+
+for (let t = end - 48 * HOUR; t &lt;= end + 24 * HOUR; t += HOUR) {
+  if (down &amp;&amp; t &gt;= down[0] &amp;&amp; t &lt; down[1]) continue;       <span class="c">// the job is down: usage goes on, nothing is sent</span>
+  await fetch(`${url}/__kirbege/clock`, { method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ now: new Date(t).toISOString() }) });
+  await reportUsage({ now: new Date(t), baseUrl: url });           <span class="c">// must not throw when a send fails</span>
+}</pre>
+      <p id="env-job"><strong>Your job reads its settings from the environment?</strong> Then the wrapper sets them before the job runs, in place of passing an address. A whole wrapper for such a job, run by cron at five past the hour. The variable names are your job’s own; these are examples:</p>
+<pre class="code"><span class="c">// drill-job.mjs: the real reporting job, once an hour of simulated time. Run by kirbege drill, after --</span>
+import { rmSync } from 'node:fs';
+import { reportUsage } from './report-usage.mjs';   <span class="c">// your job: reportUsage({ now, env })</span>
+
+const url = process.env.KIRBEGE_RECORDER_URL;       <span class="c">// stands in for the provider's API</span>
+const dir = process.env.KIRBEGE_DRILL_DIR;          <span class="c">// this scenario's own folder</span>
+const end = Date.parse(process.env.KIRBEGE_DRILL_PERIOD_END);
+const down = process.env.KIRBEGE_DRILL_DOWN_FROM
+  ? [Date.parse(process.env.KIRBEGE_DRILL_DOWN_FROM), Date.parse(process.env.KIRBEGE_DRILL_DOWN_TO)] : null;
+const HOUR = 3_600_000, MINUTE = 60_000;
+
+const env = {
+  ...process.env,
+  STRIPE_API_BASE: url,                             <span class="c">// where your job sends: the recorder</span>
+  STRIPE_SECRET_KEY: 'sk_test_drill',               <span class="c">// any value: the recorder checks no key</span>
+  USAGE_FILE: new URL('./drill-usage.jsonl', import.meta.url).pathname,   <span class="c">// the fixture, beside the wrapper</span>
+  REPORT_STATE: `${dir}/report-state.json`,         <span class="c">// the job's cursor, apart for each scenario</span>
+};
+rmSync(env.REPORT_STATE, { force: true });          <span class="c">// every scenario starts from nothing</span>
+
+<span class="c">// from 48 hours before the end of the period to 24 after, at five past each hour, as cron runs it</span>
+for (let t = end - 48 * HOUR + 5 * MINUTE; t &lt;= end + 24 * HOUR; t += HOUR) {
+  if (down &amp;&amp; t &gt;= down[0] &amp;&amp; t &lt; down[1]) continue;       <span class="c">// the job is down: usage goes on, nothing is sent</span>
+  await fetch(`${url}/__kirbege/clock`, { method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ now: new Date(t).toISOString() }) });
+  await reportUsage({ now: new Date(t), env });     <span class="c">// must not throw when a send fails</span>
+}</pre>
+      <p>The names in <code>env</code> and the import path at the top are examples: use the variables your job reads, and the path from the wrapper to your job. A job that reads <code>process.env</code> itself, and takes no argument for it: assign the same values to <code>process.env</code> before the loop, and call <code>reportUsage({ now: new Date(t) })</code>.</p>
+      <p><strong>Where the files go.</strong> Keep the wrapper, the fixture and the config in your project, outside the <code>--out</code> folder: that folder is the drill’s, for results and recordings. Files your job writes while it runs, such as a cursor, belong in <code>KIRBEGE_DRILL_DIR</code>.</p>
+      <p><strong>The minute the job runs at.</strong> Step the wrapper at the minute your real schedule uses (a cron at five past the hour: start the loop five minutes after the hour). The scenarios’ windows are sized by <code>--every</code> to hold at least one run whatever the minute, so the drill works either way; matching the schedule tests the job you run.</p>
+      <p><strong>How much usage the fixture needs.</strong> Enough for every run of the job to have something to report: from one interval of the job before the wrapper’s first step to its last step. For the hourly wrapper above, that is from 49 hours before the end of the period to 24 hours after it. A fixture can be written by a few lines of script, in the shape your job reads; for a job that reads one JSON line per call:</p>
+<pre class="code"><span class="c">// make-fixture.mjs: one call a minute for two customers, from 49 hours before 1 February 2026 to 24 after</span>
+import { writeFileSync } from 'node:fs';
+const end = Date.parse('2026-02-01T00:00:00Z'), MINUTE = 60_000, lines = [];
+for (let t = end - 49 * 60 * MINUTE; t &lt; end + 24 * 60 * MINUTE; t += MINUTE)
+  for (const customer of ['cus_a', 'cus_b']) lines.push(JSON.stringify({ id: `${customer}-${t}`, customer, minutes: 1, at: new Date(t).toISOString() }));
+writeFileSync('drill-usage.jsonl', lines.join('\n') + '\n');</pre>
+      <p>Pass the same period end to <code>kirbege drill --period-end</code>. Results are in your meter’s units; multiply by your price for the amount (6 audio minutes at 0.01 USD is 0.06 USD).</p>
+      <p>The usage your job reads must be the same in every scenario: a fixture, or a table filled the same way before each run. Start every run from nothing, too: when your job keeps a cursor or a “last reported” file, delete it at the top of the wrapper. A drill does not empty its <code>--out</code> folder, and a job that finds the state of an earlier run sends nothing, which the drill reports as “the command sent no usage request”. If the wrapper writes <code>ledger.csv</code>, put in it only the usage the job could have reported by its last run. Then:</p>
+<pre class="code"><span class="c">$ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T00:00:00Z -- node drill-job.mjs</span></pre>
 
       <h2 id="config">Your meter’s settings</h2>
+      <p>A drill needs no config. With one, the smallest that will do holds the meter alone. A drill prices nothing, so it needs no <code>plans</code>:</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span> { eventName: api_requests, profile: stripe, lateArrivalGraceSeconds: 3600 }</pre>
       <p>With <code>-c kirbege.yml</code> the meter’s own settings apply: its aggregation, a time window, and above all <code>lateArrivalGraceSeconds</code>, the time your account leaves between the end of a period and its invoice. Stripe’s default is one hour; it can be set up to 72 hours in Billing settings. Set the config to match your account.</p>
-      <p>On the example, a config with <code>lateArrivalGraceSeconds: 259200</code> (72 hours) turns all three failing scenarios of the <code>hourly</code> pattern to ✓: the usage still reaches Stripe before the invoice closes.</p>
+      <p>On the example, a config with <code>lateArrivalGraceSeconds: 259200</code> (72 hours) turns all three failing scenarios of the <code>hourly</code> pattern to ✓: the usage still reaches Stripe before the invoice closes. The grace decides the scenarios around the end of the period, whose names end in <code>-period-end</code>. Set it to your account’s own, or they are judged by Stripe’s default of one hour.</p>
 
       <h2 id="result">Read the result</h2>
       <ul>
         <li><strong>The exit code</strong> is 1 when a scenario differs from the baseline, the baseline differs from your record of usage, or a scenario could not be run. <code>--fail-on never</code> turns that off.</li>
         <li><strong><code>--out</code></strong> (default <code>drill/</code>) holds <code>drill.json</code>, <code>drill.txt</code>, and one recording per scenario. Each recording holds everything the application tried, failed requests included. The results are rewritten after every scenario, so a drill you stop keeps what it found.</li>
-        <li><strong>The <code>· check:</code> lines</strong> are what <code>kirbege check</code> found in that scenario’s recording: usually the reason for the difference.</li>
+        <li><strong>The <code>· check:</code> lines</strong> are what <code>kirbege check</code> found in that scenario’s recording: usually the reason for the difference. Under a scenario marked ✓ the line reads <code>· check, billed anyway:</code> and is not a difference: the totals match the baseline, so the usage it names was billed through other requests, such as the same usage sent again under another identifier, or a later total.</li>
         <li><strong><code>-f markdown -o scorecard.md</code></strong> writes the scorecard as a table: one row a scenario, units added up over customers, no customer ID.</li>
+        <li><strong>For a program, read <code>drill.json</code></strong> in the <code>--out</code> folder: it is always written. <code>--json</code> prints the same JSON in place of the text, and <code>-f json -o &lt;file&gt;</code> writes it to a file of your choosing, and still prints the text. Either way the drill exits 1 when a scenario differs: the run completed, and the 1 is its result.</li>
+        <li><strong>In the JSON,</strong> each entry of <code>runs</code> is a scenario, with its <code>status</code> (<code>same</code>, <code>differs</code> or <code>not_run</code>) and its <code>differences</code> from the baseline, one per customer, in units: <code>lost</code> is on neither period’s bill, and <code>lostLate</code> is the part of <code>lost</code> that reached the provider after the invoice had closed; <code>extra</code> was billed beyond the baseline, which is usage billed twice; <code>moved</code> was billed in the next period instead of this one. A unit is whatever your meter counts, the value your job sends with each event (requests, tokens, minutes), so none of these is money: 60 lost units at 0.01 USD a unit is 0.60 USD not billed. The baseline has <code>units</code> and no <code>differences</code>.</li>
       </ul>
+<pre class="code">{
+  "periodStart": "2026-01-01T00:00:00Z", "periodEnd": "2026-02-01T00:00:00Z",
+  "runs": [
+    { "scenario": "baseline", "status": "baseline", "requests": 142,
+      "units": [{ "customer": "cus_a", "eventName": "api_requests", "period": "864", "next": "414", "late": "0" }] },
+    { "scenario": "request-faults", "status": "differs", "requests": 145,
+      "passes": "Each failed request is sent again under the same identifier, ...",
+      "differences": [{ "customer": "cus_a", "eventName": "api_requests", "lost": "36", "lostLate": "0", "extra": "0", "moved": "0", "movedBack": "0" }],
+      "problems": [{ "check": "never_resent", "title": "4 events failed or were refused and never reached Stripe afterwards: 72 units" }] }
+  ]
+}</pre>
 
       <h2 id="ci">In your pipeline</h2>
       <p>Run the drill where you test the reporting code. On GitHub, the Kirbege action puts the scorecard in the job summary and in one pull request comment, and fails the check when a scenario differs:</p>
@@ -175,7 +249,7 @@ $ npx kirbege drill --period-start 2026-01-01T00:00:00Z --period-end 2026-02-01T
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

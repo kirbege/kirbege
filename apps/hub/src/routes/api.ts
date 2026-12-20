@@ -12,7 +12,7 @@ import { type DiscrepancyRow, type RunRow, causes, countedRecovered, getDiscrepa
 import { causeInfo } from '@kirbege/core';
 import { causeTitle } from '../views/pages.js';
 import { clientAddress, TooManyRequests, type HubContext, type Env } from './shared.js';
-import { addMinor, exactMinor } from '@kirbege/core';
+import { exactMinor } from '@kirbege/core';
 import { errorText } from '../log.js';
 
 export function registerApiRoutes(h: HubContext): void {
@@ -233,11 +233,12 @@ export function registerApiRoutes(h: HubContext): void {
   app.get('/api/v1/causes', async (c) => {
     const auth = await tokenAuth(c);
     const rows = await db.tenant(auth.orgId, (tx) => causes(tx, auth.projectId, filtersFrom(c)));
-    // One entry for each currency a cause has findings in: its amounts are in that currency alone.
+    // One entry for each currency a cause has findings in: its amounts are in that currency alone. Usage not billed and
+    // over-billing are two amounts each: one taken from the other, 100.00 each way read as nothing confirmed.
     return c.json({ data: rows.flatMap((g) => g.amounts.map((a) => ({
       group: g.group_id, cause: g.cause, title: causeTitle(g), advice: causeInfo(g.cause).advice, findings: a.findings, customers: g.customers, currency: a.currency, minorUnitDigits: a.digits,
-      confirmedMinor: addMinor(a.confirmed_under, -a.confirmed_over), potentialMinor: addMinor(a.potential_under, -a.potential_over), investigateMinor: a.investigate,
       confirmedUnderMinor: a.confirmed_under, confirmedOverMinor: a.confirmed_over, potentialUnderMinor: a.potential_under, potentialOverMinor: a.potential_over,
+      investigateMinor: a.investigate,
     }))) });
   });
 

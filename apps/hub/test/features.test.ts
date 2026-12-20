@@ -47,8 +47,8 @@ describe('read API', () => {
     const confirmed = (await (await hub.api(org.token, '/api/v1/discrepancies?confidence=confirmed')).json()) as { data: { impactMinor: number; cause: string; group: string }[] };
     expect(confirmed.data.map((d) => d.impactMinor).sort((a, b) => a - b)).toEqual([-12000, 10000, 20000]);
     expect(confirmed.data.every((d) => d.cause && /^grp_/.test(d.group))).toBe(true);
-    const causes = (await (await hub.api(org.token, '/api/v1/causes')).json()) as { data: { title: string; advice: string; confirmedMinor: number }[] };
-    expect(causes.data[0]).toMatchObject({ title: '1 event arrived too old for the provider to accept (cus_cove)', confirmedMinor: 20000 });
+    const causes = (await (await hub.api(org.token, '/api/v1/causes')).json()) as { data: { title: string; advice: string; confirmedUnderMinor: number }[] };
+    expect(causes.data[0]).toMatchObject({ title: '1 event arrived too old for the provider to accept (cus_cove)', confirmedUnderMinor: 20000 });
   });
 
   it('needs a valid token and stays inside its project', async () => {

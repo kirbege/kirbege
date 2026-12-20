@@ -4,6 +4,7 @@
  * nearest case that is a real fault, which must stay confirmed.
  */
 import { describe, expect, it } from 'vitest';
+import { cases, startAt } from '../../../vitest.generated.js';
 import { checkRecordedEvents, parseRecording } from '../src/index.js';
 import { buildAudit, buildCorrections, buildEvidencePack, closeWindow, compareMigration, exposureFromReport, formatAssurance, formatAssuranceMarkdown, parseLedger, parseTestFile, submittedFromRecording, type AssuranceInput, type AssuranceReport, type NormalizedInvoice, type RecordedEvent } from '../src/index.js';
 import { charged, reconcileRevenue, reconcileRevenueByDimension } from './known.js';
@@ -230,9 +231,25 @@ describe('7. one ratio between what was recorded and what was sent is a unit', (
 describe('what a report says about a cause, and what a corrections pack sends', () => {
   it('9. a charge to one customer and a credit to another are two amounts, not "no money impact"', () => {
     const r = run(flat, ledger(`e1,a,10,${T}`, `e2,b,5,${T}`), [rec('e1', '10', T, T, 'b'), rec('e2', '5', T, T, 'b')], { providerTotals: { a: '0', b: '15' }, invoices: charged(flat, { a: '0', b: '15' }) });
-    expect(formatAssurance(r)).toContain('confirmed +1.00 USD, confirmed −1.00 USD');
-    expect(formatAssuranceMarkdown(r)).toContain('| +1.00 USD, −1.00 USD |');
+    expect(formatAssurance(r)).toContain('confirmed 1.00 USD not billed, confirmed 1.00 USD over-billed');
+    expect(formatAssuranceMarkdown(r)).toContain('| 1.00 USD not billed, 1.00 USD over-billed |');
+    // And by customer, in words, before the causes: who was billed too little, who too much.
+    const text = formatAssurance(r);
+    expect(text).toContain('By customer, largest first:\n  a  confirmed 1.00 USD not billed\n  b  confirmed 1.00 USD over-billed\n\nCauses, largest first:');
   });
+  it('9b. the by-customer lines: largest first, ten at most, and none for a single customer', () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `c${String(i + 1).padStart(2, '0')}`);
+    // Customer i has 10·i units recorded and none counted: i.00 USD not billed each.
+    const many = run(flat, ledger(...ids.map((c, i) => `e${i},${c},${(i + 1) * 10},${T}`)), null, { providerTotals: Object.fromEntries(ids.map((c) => [c, '0'])) });
+    const lines = formatAssurance(many).split('\n');
+    const at = lines.indexOf('By customer, largest first:');
+    expect(lines.slice(at + 1, at + 4)).toEqual(['  c12  confirmed 12.00 USD not billed', '  c11  confirmed 11.00 USD not billed', '  c10  confirmed 10.00 USD not billed']);
+    expect(lines[at + 10]).toBe('  c03  confirmed 3.00 USD not billed');
+    expect(lines[at + 11]).toBe('  …and 2 more: --markdown <file> lists every finding in a table');
+    const single = run(flat, ledger(`e1,a,10,${T}`), null, { providerTotals: { a: '0' } });
+    expect(formatAssurance(single)).not.toContain('By customer');
+  });
+
   it('10. different events under one identifier are not written as resends the provider would drop', () => {
     const usage = ledger(`x,a,10,${T}`, `x,a,20,${T3}`, `x,a,99,2025-12-20T00:00:00Z`, `ok,a,7,${T}`, `r,a,4,${T}`, `r,a,4,${T}`);
     const r = run(flat, usage, [rec('other', '1')], { providerTotals: { a: '1' } });
@@ -973,13 +990,13 @@ describe('24. records, count and invoice: what is owed is the difference between
     expect(r.discrepancies.find((d) => d.cause === 'invoice_quantity')!.notKnown).toEqual(['whole']);
   });
   it('whatever the three are, what is confirmed stays inside the difference between the records and the invoice', () => {
-    let seed = 7;
+    let seed = startAt(7);
     const r = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
     const pick = (xs: number[]) => xs[Math.floor(r() * xs.length)]!;
     const tiers: Model = { currency: 'usd', includedUnits: '20', usage: { type: 'graduated', tiers: [{ upTo: '90', unitPrice: '0.30' }, { upTo: 'inf', unitPrice: '0.10' }] } };
     const priceOf = (model: Model, q: number) => (model === flat ? q * 10 : Math.min(Math.max(q - 20, 0), 90) * 30 + Math.max(q - 110, 0) * 10);
     let opposed = 0;
-    for (let n = 0; n < 600; n++) {
+    for (let n = 0; n < cases(600); n++) {
       const model = n % 2 ? flat : tiers;
       const recorded = pick([40, 100, 130]);
       const counted = Math.max(0, recorded + pick([-60, -30, 0, 0, 30, 60]));
@@ -1088,11 +1105,11 @@ describe('27. one finding for each send counted, each with its own ID', () => {
     expect([retried.discrepancies.map((d) => d.cause), ids(retried)]).toEqual([['retry_new_identifier', 'retry_new_identifier'], 2]);
   });
   it('whatever is recorded and sent, no two findings of a report have one ID', () => {
-    let seed = 11;
+    let seed = startAt(11);
     const pick = <X>(xs: X[]): X => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return xs[Math.floor((seed / 0x7fffffff) * xs.length)]!; };
     const times = [T, '2026-01-10T12:30:00Z', AFTER_WINDOW, T3, '2026-01-20T00:00:00Z'];
     let most = 0;
-    for (let n = 0; n < 1500; n++) {
+    for (let n = 0; n < cases(1500); n++) {
       const rows = Array.from({ length: 4 }, () => `${pick(['x', 'y', 'z'])},${pick(['a', 'b'])},${pick(['5', '7'])},${pick(times)},${pick(['true', 'true', 'false'])}`);
       const usage = parseLedger(['id,customer,quantity,timestamp,billable', ...rows].join('\n'), 'ledger.csv');
       const sent = Array.from({ length: 6 }, () => { const at = pick(times); return rec(pick(['x', 'y', 'z', 'u']), pick(['5', '7']), at, pick(times.filter((t) => t >= at)), pick(['a', 'b'])); }).sort((p, q) => p.receivedAt!.localeCompare(q.receivedAt!));

@@ -38,7 +38,6 @@ const lago = (past: unknown[], subs: unknown[] = [{ external_id: 's', status: 'a
   : p.endsWith('/past_usage') ? { usage_periods: past, meta: {} } : { customer_usage: lagoPeriod('2026-02-01T00:00:00Z', '2026-02-28T23:59:59Z', 3) }));
 const orb = (subs: unknown[], data: unknown[]) => reads((p) => (p === '/subscriptions' ? { data: subs, pagination_metadata: { has_more: false, next_cursor: null } } : { data }));
 /** Chargebee, for an item price whose item counts the sum of its usage records. */
-const threescaleApp = { applications: [{ application: { id: 1, state: 'live', created_at: '2025-03-01T00:00:00Z', plan_id: 4, service_id: 2 } }] };
 const chargebee = (get: Get) => reads((p, q) => (p === '/item_prices/m' ? { item_price: { id: 'm', item_id: 'i' } } : p === '/items/i' ? { item: { id: 'i', metered: true, usage_calculation: 'sum_of_usages' } } : get(p, q)));
 const METRIC = '00000000-0000-4000-8000-000000000001';
 const DAY = { start: '2026-01-10T00:00:00Z', end: '2026-01-11T00:00:00Z' };
@@ -86,12 +85,6 @@ const CASES: Record<ProviderId, Cases> = {
     unknown: chargebee(() => ({ list: [] })),
     silent: 'Chargebee lists the usage records of a subscription between two dates: an empty list is no usage.',
     counted: (n) => chargebee((p) => (p === '/subscriptions' ? { list: [{ subscription: { id: 's', status: 'active' } }] } : { list: n ? [{ usage: { quantity: String(n), item_price_id: 'm' } }] : [] })),
-  },
-  threescale: {
-    link: { metric: 'm' },
-    unknown: reads(() => ({ applications: [] })),
-    silent: reads((p) => (p.endsWith('/applications.json') ? threescaleApp : {})),
-    counted: (n) => reads((p) => (p.endsWith('/applications.json') ? threescaleApp : p.endsWith('/application_plans/4.json') ? { application_plan: { trial_period_days: 0 } } : { total: n })),
   },
 };
 

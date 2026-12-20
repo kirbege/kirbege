@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reconcile usage billing from exports, with no key · Kirbege</title>
+  <meta name="description" content="Reconcile one month of usage billing from files alone: your usage export or database, and what the provider counted and invoiced. No provider key is used.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Kirbege
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#verification">Reconciliation</a>
+        <a href="/#testing">Testing</a>
+        <a href="/for-finance/">For finance</a>
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+        <a class="btn btn-small" href="/try/?sample=1">Run the sample</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+  <main id="main" class="wrap article">
+    <article class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Quick start</span></nav>
+      <h1>Quick start: from exports, with no key</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
+
+      <p class="lede">At the end you will have a report of one month: each customer billed for more than you recorded, and usage that was never billed, each with what it rests on. It is made from files alone: your usage, and what the billing provider counted and invoiced. No provider key is used and nothing is sent to Kirbege: it runs on your machine.</p>
+      <!-- ai-prompt: files -->
+      <p>Have a restricted read-only key? Kirbege then reads the provider itself and you write no provider files: <a href="/guides/quick-start-stripe/">Stripe</a>, <a href="/guides/quick-start-metronome/">Metronome</a>, <a href="/guides/other-providers/">Lago and the others</a>.</p>
+      <p>Handed what Stripe’s API returned (invoices and meter event summaries as JSON) rather than an export? Follow the steps in order all the same: at step 4, <a href="#stripe-answers">a script writes the provider’s two files from them</a>.</p>
+      <!-- on-this-page -->
+
+      <h2 id="need">What you need</h2>
+      <ul>
+        <li><b>Node.js 22 or newer.</b> Every command here is <code>npx kirbege …</code>. The first one downloads the package: npm prints that <code>kirbege</code> will be installed, and nothing is installed globally.</li>
+        <li><b>Your usage for the month:</b> a CSV export with one row per event or one line per customer, or read-only access to the database table that holds it.</li>
+        <li><b>The provider’s side for the same month,</b> as two files: what it counted per customer, and its invoices. An export from its dashboard, a file finance hands you, or what its API returned and somebody saved.</li>
+        <li><b>Your price list:</b> what a unit costs, and any monthly fee, included units and tiers.</li>
+      </ul>
+      <p>There is no <code>init</code> on this route. You write one config file, name the files in it and run two commands.</p>
+
+      <h2 id="config">1. Write <code>kirbege.yml</code></h2>
+      <p>The config names files that steps 2 to 4 write: write it first all the same, and the files follow.</p>
+      <p>The whole file for one price, a usage export under your own column names, and a map from your customer IDs to the provider’s:</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span> { eventName: tokens, profile: stripe, unit: tokens }
+<span class="k">plans:</span>
+  <span class="k">payg:</span>
+    <span class="k">currency:</span> usd
+    <span class="k">usage:</span> { type: per_unit, unitPrice: "0.00001" }   <span class="c"># per unit: 10 USD per million tokens</span>
+<span class="c"># Your export's own column names. Leave out a line whose column is already called customer, quantity, timestamp or id.</span>
+<span class="k">ledgerColumns:</span>
+  <span class="k">customer:</span> account_id
+  <span class="k">quantity:</span> tokens
+  <span class="k">timestamp:</span> created_at
+  <span class="k">id:</span> event_id
+  <span class="k">billable:</span> not(is_internal)             <span class="c"># true in is_internal marks usage you do not bill</span>
+<span class="k">assure:</span>
+  <span class="k">ledger:</span> usage.csv                       <span class="c"># your usage export</span>
+  <span class="k">period:</span> 2026-03
+  <span class="k">usage:</span> { file: provider-usage.csv }     <span class="c"># what the provider counted</span>
+  <span class="k">invoices:</span> { file: invoices.json }       <span class="c"># its invoices</span>
+  <span class="k">customers:</span> { file: customers.csv }      <span class="c"># your IDs → the provider's; an accounts file with id,name,stripe_customer_id columns is one already. Leave out when your export has the provider's IDs</span></pre>
+      <p>The file names are examples: name your own files as they are, such as <code>ledger: usage_events.csv</code> and <code>customers: { file: accounts.csv }</code>. With one plan under <code>plans</code>, it prices every customer, and nothing more is needed. The period is a month in UTC. <code>profile</code> is the provider whose metering rules apply: <code>stripe</code>, <code>metronome</code>, <code>lago</code>, or another that the <a href="/guides/config-reference/#meter">config reference</a> lists. The price is per unit and written as text, so that no digit is lost.</p>
+
+      <h3 id="plans">A fee, included units, tiers, and customers on different plans</h3>
+      <p>Give each plan under <code>plans</code>. A price list that reads “Starter: 49 USD a month with 50,000 requests, then 0.002 each. Scale: 499 USD a month with 1,000,000 requests, then 0.0008 each up to 5,000,000 in the month, then 0.0005” is:</p>
+<pre class="code"><span class="k">plans:</span>
+  <span class="k">starter:</span>
+    <span class="k">currency:</span> usd
+    <span class="k">baseFee:</span> "49"
+    <span class="k">includedUnits:</span> 50000
+    <span class="k">usage:</span> { type: per_unit, unitPrice: "0.002" }
+  <span class="k">scale:</span>
+    <span class="k">currency:</span> usd
+    <span class="k">baseFee:</span> "499"
+    <span class="k">includedUnits:</span> 1000000
+    <span class="k">usage:</span>
+      <span class="k">type:</span> graduated
+      <span class="k">tiers:</span>
+        - { upTo: 4000000, unitPrice: "0.0008" }   <span class="c"># 5,000,000 in the month is 4,000,000 after the included ones</span>
+        - { upTo: inf, unitPrice: "0.0005" }
+<span class="k">assure:</span>
+  <span class="k">plan:</span> starter                        <span class="c"># prices a customer the file below does not list</span>
+  <span class="k">customerPlans:</span> customer-plans.csv    <span class="c"># customer,plan: one line per customer, such as acct_17,scale</span></pre>
+      <p>With several plans, <code>assure.plan</code> is required, even when the plans file lists every customer: the run stops and asks for it otherwise. A tier’s <code>upTo</code> counts the units after the included ones, not the month’s total: the <a href="/guides/config-reference/#allowance-tiers">config reference</a> shows both ways to write it. The plans file names each customer by the ID your usage export has. From Postgres:</p>
+<pre class="code">psql "$DATABASE_URL" -c "copy (select id as customer, plan from accounts) to stdout with csv header" &gt; customer-plans.csv</pre>
+      <p>Check a plan against your price list before the run. <code>simulate</code> prices one quantity with one plan and shows each part of the charge:</p>
+<pre class="code"><span class="c">$ npx kirbege simulate -p scale -u 6000000</span>
+Plan scale
+  Subscription base fee                                                  499.00
+  Tier 1 (up to 4000000): 4000000 units × 0.0008                        3200.00
+  Tier 2 (over 4000000): 1000000 units × 0.0005                          500.00
+  usage 6000000 · included 1000000 · billable 5000000 · effective 0.0006166667/unit
+  TOTAL                                                             4199.00 USD</pre>
+
+      <h2 id="map">2. Write the customer map</h2>
+      <p>Skip this when your usage export already names customers by the provider’s IDs (<code>cus_…</code> for Stripe), and leave <code>customers</code> out of the config.</p>
+      <p>Otherwise the map is a CSV with your ID in a column named <code>account_id</code> (or <code>customer</code>, <code>customer_id</code>, <code>user_id</code>, <code>org_id</code>, <code>team_id</code>, <code>workspace_id</code>, <code>tenant</code>, <code>tenant_id</code>) and the provider’s in <code>stripe_customer_id</code> (or <code>provider_customer_id</code>). Other columns are ignored. An account with no provider ID stays in, with that cell empty: its usage is then reported as a finding to investigate, which is how you learn that a customer who used the product was never set up for billing.</p>
+      <p>An accounts table exported as it is will usually do. When no column has one of those names, a column named plainly <code>id</code> is read as yours, so a file that starts <code>id,name,stripe_customer_id</code> is a map already: name it as <code>customers</code> in the config. From Postgres:</p>
+<pre class="code">psql "$DATABASE_URL" -c "copy (select id as account_id, stripe_customer_id, name from accounts) to stdout with csv header" &gt; customers.csv</pre>
+      <p><a href="/guides/map-customer-ids/#file">Map customer IDs</a> lists every header that is read.</p>
+
+      <h2 id="usage">3. Get your usage</h2>
+      <p><strong>You have an export.</strong> Name it as <code>assure.ledger</code> and its columns under <code>ledgerColumns</code>. Nothing else is needed.</p>
+      <p><strong>It is in a database.</strong> <code>ledger export</code> writes the file for you, read-only: the columns <code>ledgerColumns</code> names, for the month <code>assure.period</code> names, into the file <code>assure.ledger</code> names. No <code>--period</code> and no <code>-o</code> are needed when the config has them:</p>
+<pre class="code"><span class="c">$ npx kirbege ledger export --table usage_events --database-url-env DATABASE_URL</span></pre>
+      <p>The connection string is read from the environment variable <code>KIRBEGE_DATABASE_URL</code>, or from the one <code>--database-url-env</code> names; it is never written to a file. Use a database user that can only read. With <code>--totals</code> the rows stay in the database and the file holds one line per customer, which is enough for a first answer; events can be matched one by one only from rows. <a href="/guides/export-your-usage/">Export your usage</a> has BigQuery, Snowflake and SQL for common schemas.</p>
+      <p id="worked-quantity"><strong>The billable quantity is worked out from two columns.</strong> A table that holds requests and the failed ones among them, where failed requests are not billed, needs no new column. Write the sum as the quantity:</p>
+<pre class="code"><span class="k">ledgerColumns:</span>
+  <span class="k">customer:</span> org_id
+  <span class="k">quantity:</span> requests - errors          <span class="c"># failed requests are not billed</span>
+  <span class="k">timestamp:</span> window_start
+  <span class="k">id:</span> rollup_id</pre>
+      <p>Columns can be added or subtracted, as in <code>input_tokens + output_tokens</code>. It needs the rows, so export without <code>--totals</code>.</p>
+
+      <h2 id="provider">4. Write the provider’s two files</h2>
+      <p><strong>What the provider counted</strong> is a CSV with one line per customer, under the customer’s ID at the provider:</p>
+<pre class="code">customer,quantity
+cus_atlas,5000000
+cus_birch,1900000</pre>
+      <p><strong>The invoices</strong> are a JSON array with one entry per invoice: its customer, period, lines and total, with amounts as whole numbers of cents:</p>
+<pre class="code">[
+  {
+    "id": "in_1",
+    "customer": "cus_atlas",
+    "period": { "start": "2026-03-01T00:00:00Z", "end": "2026-04-01T00:00:00Z" },
+    "currency": "usd",
+    "status": "paid",
+    "lines": [
+      { "id": "il_1", "kind": "usage", "description": "Tokens", "quantity": "5000000", "amountMinor": 5000 }
+    ],
+    "totalMinor": 5000
+  }
+]</pre>
+      <p>Were you handed two files in these layouts already? Name them in the config as they are, under <code>usage</code> and <code>invoices</code>: there is nothing to convert. <a href="/docs/reconcile/#files">The provider’s side from files</a> lists every field, and the other column names that are read.</p>
+
+      <h3 id="stripe-answers">Handed what Stripe’s API returned?</h3>
+      <p>When somebody with a key saved Stripe’s answers for you (the invoice list, and each customer’s meter event summaries in a file named after the customer, <code>cus_….json</code>), a script writes the two files from them. It reads the files you name and writes two files into the folder it is run in; it sends nothing anywhere. <a href="/stripe-to-files.mjs">Read it</a> before you run it:</p>
+<pre class="code"><span class="c">$ curl -fsSLO https://kirbege.com/stripe-to-files.mjs</span>
+<span class="c">$ node stripe-to-files.mjs stripe/invoices.json stripe/meter-summaries</span>
+Nothing written yet: this first run only lists the prices on the lines of stripe/invoices.json. Run again with the metered one (and the plan's flat one, when it has one):
+  price_1Qx...  7 lines, such as "Tokens"
+<span class="c">$ node stripe-to-files.mjs stripe/invoices.json stripe/meter-summaries price_1Qx...</span>
+provider-usage.csv: 7 customers. invoices.json: 7 invoices.</pre>
+      <p>Run it in the folder that holds <code>kirbege.yml</code>, because that is where the config looks for the two files it writes. The saved answers and the script itself can be anywhere: kept in a folder of its own, such as <code>tools/</code> inside the folder that holds <code>kirbege.yml</code>, the script is run by its path, as in <code>node tools/stripe-to-files.mjs stripe/invoices.json stripe/meter-summaries price_1Qx...</code>. Nothing else needs to move: your usage export and an accounts file are named in the config by their own paths, such as <code>ledger: exports/usage_events.csv</code>.</p>
+<pre class="code">kirbege.yml               <span class="c"># you write it (step 1)</span>
+stripe-to-files.mjs       <span class="c"># downloaded</span>
+stripe/invoices.json      <span class="c"># what you were handed</span>
+stripe/meter-summaries/   <span class="c"># cus_….json, one per customer</span>
+provider-usage.csv        <span class="c"># written by the script</span>
+invoices.json             <span class="c"># written by the script</span></pre>
+      <p>Run with no price, it lists the prices it finds on the invoices and writes nothing, so you need no access to Stripe’s product catalog to find the metered one. It leaves <code>creditNotesMinor</code> out, because Stripe’s answer does not show every refund (to state it, add the field to each invoice in <code>invoices.json</code> by hand, once refunds and balance credit were checked): <a href="/docs/reconcile/#files-from-stripe">the rules it follows</a> are the ones Kirbege’s own Stripe reader follows.</p>
+
+      <h2 id="check">5. Check your usage</h2>
+<pre class="code"><span class="c">$ npx kirbege ledger check</span></pre>
+      <p>It reads the export the config names and lists what would break a reconciliation: a column it does not recognise, rows outside the month, a customer the map does not have. Fix what it marks <b>✗</b> before going on; <a href="/guides/troubleshooting/#ledger">Troubleshooting</a> explains each message. A <b>!</b> is a warning you can run with: a customer with no provider ID is one, and the report lists it.</p>
+
+      <h2 id="run">6. Run it</h2>
+<pre class="code"><span class="c">$ npx kirbege assure -o report.json</span></pre>
+      <p>The report is printed, and <code>report.json</code> holds all of it for a program or for <code>npx kirbege explain &lt;finding&gt; -r report.json</code>. <b>Exit code 1 means the run completed and has open findings:</b> it is the result, not an error, so that a scheduled job can fail on it.</p>
+      <p>Each amount has a direction. <b>Not billed</b> is money your plan says was due and no invoice charged, whether usage was missing from the invoice or its price was too low. <b>Over-billed</b> is the reverse: an invoice charged more than your records and your plan come to.</p>
+      <p>Read the totals as three separate answers, which are never added together:</p>
+      <ul>
+        <li><b>Confirmed:</b> the files prove it. Usage in your records that no invoice billed is the usual one.</li>
+        <li><b>Potential:</b> the files point to it and something they do not show could explain it. Expect most over-billing on a first run to be potential. A provider’s count above your records is an over-charge only if your export holds all of that customer’s usage, which the files cannot show: the finding says to compare the two before crediting anyone. An invoice that charges more than your plan comes to can be confirmed, and only when the invoice states <code>creditNotesMinor</code>, what was credited or refunded since: state it only when refunds and balance credit were checked.</li>
+        <li><b>Potential over-billing that looks like usage you do not bill:</b> when a provider’s count is above your records by the same quantity your records mark as not billable (internal or test traffic, failed jobs), the finding says so: that usage looks to have been sent and billed. It is still potential, because two totals of the same size do not show that the same events were counted.</li>
+        <li><b>To investigate:</b> a difference with no amount counted, such as a customer with usage and no billing customer. These customers are left out of the totals at the top, which is why the report’s record count can be lower than <code>ledger check</code>’s.</li>
+      </ul>
+      <p id="confirm"><strong>From potential to an answer.</strong> For each potential over-billing finding, in this order:</p>
+      <ol>
+        <li>Check that the export is whole for that customer: no filter on the query, the whole month in UTC, and every system that sends usage for them.</li>
+        <li>Compare the two sides by day. A day where only the provider has usage points to a second sender or a batch sent twice.</li>
+        <li>Export the identifier your application sends with each event, or add a <a href="/guides/production-send-log/">send log</a>. Kirbege then names the events that were counted. One that your records mark as not billable is confirmed as billed in error. One that your records do not hold is named, so that you can find what sent it.</li>
+      </ol>
+      <p>Credit a customer only after that. The report’s “By customer” lines give each customer’s amounts by direction and class, and <code>--markdown summary.md</code> writes every finding as a table for finance.</p>
+      <p><a href="/docs/report/">Read a report</a> goes through every part of it, and <a href="/guides/how-discrepancies-work/">How discrepancies work</a> through what makes a finding confirmed.</p>
+
+      <h2 id="next">7. Next</h2>
+      <ul>
+        <li><a href="/guides/run-it-every-day/">Run it every day</a>, so that a problem is found while the invoice is still a draft.</li>
+        <li>With a restricted read-only key, Kirbege reads the provider itself: <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>.</li>
+        <li><a href="/guides/production-send-log/">A send log</a> names the event that was counted twice, which is what turns potential over-billing into a cause.</li>
+      </ul>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kirbege
+        </a>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#verification">Reconciliation</a>
+          <a href="/#migration">Switching providers</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
+          <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
+        </div>
+        <div>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
+          <a href="/guides/">Guides</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/Kirbege/kirbege">GitHub</a>
+          <a href="https://github.com/Kirbege/kirbege/blob/main/CONTRIBUTING.md">Contributing</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+    </div>
+  </footer>
+</body>
+</html>

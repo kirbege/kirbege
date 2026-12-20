@@ -3,8 +3,8 @@
  * `assure:` section. The command's flags (cli.ts) and the merging of flags with the config (assure.ts) are both
  * built from it, and a test checks it against the config schema, so an option cannot be half-added.
  */
-import { Option } from 'commander';
-import { PROVIDER_IDS, type Confidence, type ProviderId } from '@kirbege/core';
+import { InvalidArgumentError, Option } from 'commander';
+import { isProviderId, PROVIDER_IDS, removedProvider, type Confidence, type ProviderId } from '@kirbege/core';
 
 /**
  * Where an option's value can also come from in `assure:`:
@@ -36,7 +36,7 @@ export const ASSURE_OPTIONS = {
   period: { flag: '--period <period>', help: 'closing (the month whose invoice closes next), last-month, this-month, yesterday, today, 2026-01, 2026-01-15, or 2026-01-01..2026-02-01 (UTC)', config: 'value' },
   start: { flag: '--start <iso>', help: 'period start (inclusive), instead of --period', config: 'cli', hidden: true },
   end: { flag: '--end <iso>', help: 'period end (exclusive), instead of --period', config: 'cli', hidden: true },
-  customerMap: { flag: '--customer-map <file>', help: 'CSV with a header naming your ID (customer, account_id, user_id, workspace_id or tenant) and the provider\'s (stripe_customer_id, metronome_customer_id or provider_customer_id); kirbege customers writes it', config: 'customers', hidden: true },
+  customerMap: { flag: '--customer-map <file>', help: 'CSV with a header naming your ID (customer, account_id, user_id, workspace_id, org_id, tenant, or a bare id) and the provider\'s (stripe_customer_id, metronome_customer_id or provider_customer_id); kirbege customers writes it', config: 'customers', hidden: true },
   stripeCustomerMetadata: { flag: '--stripe-customer-metadata <key>', help: 'map customers through this metadata key on each Stripe customer (holds your ID)', config: 'customers', hidden: true },
   plan: { flag: '--plan <name>', help: 'plan to price with (default: the only plan)', config: 'value', hidden: true },
   recording: { flag: '--recording <file>', help: 'what your app sent (kirbege record): matches events one by one when the ledger has ids', config: 'path' },
@@ -136,6 +136,15 @@ export function assureCommanderOptions(defaultConfig: string): Option[] {
   return Object.entries(ASSURE_OPTIONS).map(([key, spec]: [string, OptionSpec]) => {
     const o = new Option(spec.flag, spec.help);
     if (spec.choices) o.choices([...spec.choices]);
+    // A provider that was removed is told so; the list of choices would only say that the name is not on it.
+    if (spec.choices === PROVIDER_IDS) {
+      o.argParser((value: string) => {
+        const gone = removedProvider(value);
+        if (gone) throw new InvalidArgumentError(`${gone}.`);
+        if (!isProviderId(value)) throw new InvalidArgumentError(`Allowed choices are ${PROVIDER_IDS.join(', ')}.`);
+        return value;
+      });
+    }
     if (spec.hidden) o.hideHelp();
     if (key === 'config') o.default(defaultConfig);
     return o;

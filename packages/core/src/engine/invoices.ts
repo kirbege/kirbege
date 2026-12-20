@@ -135,8 +135,8 @@ export function collectInvoices(ctx: EngineContext, billedSource: BilledSource, 
     const notFinal = invs.find(isOpen);
     if (notFinal) unsure.set(c, `an invoice is still ${openState(notFinal)}, and its lines can change until it is final`);
   }
-  // A subscription whose usage costs nothing on its own (inside its allowance) may have no line on the invoice (3scale
-  // writes none). What it counted is then not missing; where that is not known, a smaller quantity is not proof.
+  // A subscription whose usage costs nothing on its own (inside its allowance) may have no line on the invoice (a
+  // provider may write none). What it counted is then not missing; where that is not known, a smaller quantity is not proof.
   const free = new Map<string, Decimal>();
   for (const [c, { parts, counted }] of ctx.apart) {
     if (!invoicesFor.get(c)?.length) continue;
@@ -413,7 +413,14 @@ export function reportDuplicates(ctx: EngineContext, customers: string[], inv: P
         title: `Invoice ${dup.id} repeats invoice ${of.id} for ${c}: the same lines for the same period, ${amountOn(dup, total)}`,
         expected: '0', actual: foreign ? amountOn(dup, total) : String(total), measure: 'amount_minor', amountMinor: foreign ? null : -total,
         method: `${foreign ? `Not priced: different currencies (the duplicate is in ${dup.currency.toUpperCase()}, the run in ${currency.toUpperCase()});` : `the duplicate invoice's lines in the period (${toMajor(total)}${byCredit ? `, ${toMajor(byCredit)} of it paid with prepaid credit` : ''});`} ${basis === 'identity' ? 'matched on subscription, prices, quantities, amounts and periods' : 'matched on quantities, amounts and periods only (the invoices name no subscription or price)'}; potential until the provider shows both invoices stand (not voided, not two subscriptions billed on purpose)`,
-        evidence: [of, dup].map((i) => ({ kind: 'invoice', ref: i.id, detail: `${i.status ?? 'finalized'}: ${i.lines.filter((l) => l.kind === 'usage').map((l) => `quantity ${l.quantity ?? '?'}, ${foreign ? amountOn(i, l.amountMinor) : toMajor(l.amountMinor)}`).join('; ')}` })),
+        // Each invoice's usage lines, and its other lines as one amount where it has any: the finding's amount is the
+        // whole duplicate, so the parts shown must add up to it.
+        evidence: [of, dup].map((i) => {
+          const show = (minor: number) => (foreign ? amountOn(i, minor) : toMajor(minor));
+          const rest = i.lines.filter((l) => l.kind !== 'usage' && l.kind !== 'credit').reduce((t, l) => addMinor(t, l.amountMinor), 0);
+          const usage = i.lines.filter((l) => l.kind === 'usage').map((l) => `quantity ${l.quantity ?? '?'}, ${show(l.amountMinor)}`).join('; ');
+          return { kind: 'invoice', ref: i.id, detail: `${i.status ?? 'finalized'}: ${usage}${rest ? `${usage ? '; ' : ''}other lines ${show(rest)}` : ''}` };
+        }),
       });
     }
   }
@@ -514,7 +521,7 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
       if (ours.length > 0) invoiceTotals.set(c, ours.reduce((s, i) => addMinor(s, i.lines.reduce((t, l) => addMinor(t, l.amountMinor), 0)), 0));
       const lines = invs.flatMap((i) => i.lines.map((l) => ({ ...l, invoice: i })));
       const usageLines = lines.filter((l) => l.kind === 'usage');
-      if (!input.scope && !input.priceUnknown?.[c] && Number(planFor(c).model.baseFee ?? 0) > 0 && !lines.some((l) => l.kind === 'base_fee')) feeless.push(c);
+      if (!input.scope && !input.priceUnknown?.[c] && new D(planFor(c).model.baseFee ?? 0).gt(0) && !lines.some((l) => l.kind === 'base_fee')) feeless.push(c);
       // A one-off charge (a Stripe invoice item, an OpenMeter manual line) on an invoice that bills this plan's usage:
       // no plan prices it, so nothing else compares it. It may have been agreed (a setup fee, services), so it is shown
       // to investigate, with its size, and never counted as exposure. In the run's currency only: an invoice in another
@@ -762,6 +769,15 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
         const other = !noQty ? null : raw > 0 && inv.partBilled.has(c) ? outsideBilled(c, invQty)
           : usageLines.some((l) => !insidePeriod(l.period ?? l.invoice.period, ctx)) ? 'the invoice\'s usage is not this period\'s alone' : null;
         const doubt = ofOneCharge ?? (noQty && raw > 0 ? inv.unsure.get(c) : undefined) ?? (noQty ? settlement?.unclear.get(c) ?? (raw < 0 ? recordsUnsure : undefined) : undefined) ?? onDraft(usageLines);
+        // How the plan's amount arises, where it is one line of the plan (a rate, or a single tier): the reader checks
+        // the rate and the allowance without opening the plan. Several tiers are in the finding's method.
+        // Units above the plan's limit (maxBillableUnits) are not charged either, and are not an allowance: each is
+        // named as what it is, from the pricing itself.
+        const allowance = new D(expected.includedUnitsUsed);
+        const overLimit = new D(expected.unitsOverLimit);
+        const inParens = (parts: string[]) => (parts.some(Boolean) ? ` (${parts.filter(Boolean).join('; ')})` : '');
+        const howPriced = noQty || pricedAs || pricedLines.length !== 1 || /[()]/.test(pricedLines[0]!.description) ? ''
+          : `${pricedLines[0]!.description}${allowance.greaterThan(0) ? `, after ${fmt(allowance)} included` : ''}${overLimit.greaterThan(0) ? `, with ${fmt(overLimit)} above the plan's limit of ${fmt(new D(expected.cappedUsage))} not charged` : ''}`;
         if (diff === 0) {
           if (!rounding) covered(`charges ${toMajor(actualUsageMinor)} for ${fmt(invQty)} units`, toMajor(expectedUsageMinor));
         } else drafts.push({
@@ -770,7 +786,7 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
           title: (overage
             ? `${c} used ${fmt(invQty)} units (${expected.billableUnits} above the allowance) but the invoice has no usage charge`
             : `The invoice charges ${toMajor(actualUsageMinor)} for ${fmt(invQty)} units; plan ${planFor(c).name} prices them at ${toMajor(expectedUsageMinor)}`)
-            + (rounding ? ' (a rounding difference)' : ambiguity ? ` (${ambiguity})` : '')
+            + (overage ? (rounding ? ' (a rounding difference)' : ambiguity ? ` (${ambiguity})` : '') : inParens([howPriced, rounding ? 'a rounding difference' : ambiguity ?? '']))
             + (other ? `, and ${other}: the two cannot be compared` : ''),
           expected: String(expectedUsageMinor), actual: String(actualUsageMinor), measure: 'amount_minor', amountMinor: diff,
           method: `plan ${planFor(c).name} applied to ${noQty ? `what ${settled ? 'your records hold' : billedSource === 'provider' ? 'the provider counted' : 'the requests sent predict'} (${fmt(invQty)}; the invoice shows no quantity)` : pricedAs ? pricedAs : `the invoice's own quantity (${fmt(invQty)})`}: ${pricedLines.map((l) => `${l.description} = ${l.amount}`).join(' + ') || '0'}; minus the invoiced usage amount${lessMinimum(raw, diff)}${doubt && !other ? `; potential: ${doubt}` : ''}`, ...(!other && !rounding && draftState(usageLines) ? { stillDraft: draftState(usageLines)! } : {}),

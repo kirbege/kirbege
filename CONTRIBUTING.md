@@ -34,9 +34,16 @@ runs on every pull request and every push to `main`.
 - `packages/core` is the engine and has no provider code; adapters (`packages/stripe`, `packages/metronome`,
   `packages/providers`) turn a provider's answers into its inputs. `packages/cli` is the command line, `apps/hub` the
   web app. Each folder's README says more.
-- Money is integers in minor units or `decimal.js` values, never floating point.
+- Money is integers in minor units or `decimal.js` values, never floating point. A test reads the sources and fails
+  on a float where money is worked out (`packages/core/test/exact-arithmetic.test.ts`): use `exactMinor`, `addMinor`,
+  `sumMinor`, `Decimal`, `isZero` or `sameAmount` from `@kirbege/core`. Each use it allows is listed there with its
+  reason, and a test may not allow a tolerance on an amount (`toBeCloseTo`).
 - Nothing may write to a live billing account. The clients refuse every non-GET request to one before it is sent;
   a change that weakens that will not be merged.
+- Tests that make up their own cases (`npm run test:generated` runs them alone) use the same cases in every pipeline.
+  `KIRBEGE_RUNS=20 KIRBEGE_SEED=20261219 npm run test:generated` runs twenty times as many from another seed base
+  (`vitest.generated.ts`); a failure names the two values, and running with them again makes the same cases. Write
+  the case that failed as a small test of its own, with its seed in the name.
 - A fix comes with a test that fails without it. The engine's rules are also checked by mutation testing
   (`npm run mutation`, or the part that holds your change: `MUTATION_PART=events npm run mutation`, parts in
   `stryker.config.mjs`) and an accuracy benchmark (`npm run accuracy`); run them when you change `packages/core/src/engine`.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLedger, customerMapFrom, formatAssurance, formatLedgerCheck, parseCustomerMap, parseLedger, resolvePeriod } from '../src/index.js';
+import { checkLedger, customerMapFrom, exposureFromReport, formatAssurance, formatLedgerCheck, parseCustomerMap, parseLedger, resolvePeriod } from '../src/index.js';
 import { reconcileRevenue } from './known.js';
 
 describe('resolvePeriod', () => {
@@ -51,7 +51,30 @@ describe('customer maps', () => {
     expect(r.summary.investigateMinor).toBe(500);
     expect(r.discrepancies[0]!.title).toMatch(/acct_2 has 5 units of usage but no Stripe customer in map.csv/);
     // The totals leave that customer out, and say so: a check of the same export counts two customers and 15 units.
-    expect(formatAssurance(r)).toContain('1 customer · 1 record · 10 units recorded · 10 billed\n  Not in these totals: 1 customer with no billing customer (to investigate, below).');
+    expect(formatAssurance(r)).toContain('1 customer · 1 record · 10 units recorded · 10 billed\n  Not in these totals: 1 customer with no billing customer, and their 1 record (to investigate, below).');
+  });
+
+  it('says which of the findings to check first are not in the amount beside them', () => {
+    // acct_1 is counted 2 units above its records, and acct_2 has no billing customer: 5.00 to investigate, part of no total.
+    const found = reconcileRevenue({
+      period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, aggregation: 'sum', detectedAt: '2026-02-02T00:00:00Z',
+      plan: { name: 'p', model: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '1' } } },
+      usage: parseLedger('customer,quantity\nacct_1,10\nacct_2,5', 'l'),
+      providerTotals: { acct_1: '12' },
+      unmapped: { customers: ['acct_2'], provider: 'Stripe', source: 'map.csv' },
+    });
+    expect(found.discrepancies.map((d) => [d.customer, d.impact.amountMinor])).toEqual([['acct_1', -200], ['acct_2', 500]]);
+    // The words are the subject here, not what makes an over-count potential: the first finding is set to it.
+    const text = (potential: string[]) => {
+      const r = { ...found, discrepancies: found.discrepancies.map((d) => ({ ...d, confidence: potential.includes(d.customer) ? 'potential' as const : 'investigate' as const })) };
+      return formatAssurance({ ...r, exposure: exposureFromReport(r, new Date('2026-02-02T00:00:00Z')) });
+    };
+    // Two findings under one amount: without the words, the second reads as another over-charge.
+    expect(text(['acct_1'])).toContain('  Not confirmed: check first  2.00 USD over-billed · 2 findings (1 to investigate, not in the amount)\n');
+    // Both potential: each is in the amount, and nothing is added.
+    expect(text(['acct_1', 'acct_2'])).toContain('  Not confirmed: check first  5.00 USD not billed, 2.00 USD over-billed · 2 findings\n');
+    // Neither: there is no amount for a finding to be left out of.
+    expect(text([])).toContain('  Not confirmed: check first  no money · 2 findings\n');
   });
 
   it('says nothing is left out of the totals when every customer is mapped', () => {
@@ -130,5 +153,19 @@ describe('checkLedger', () => {
     const r = checkLedger('id,customer,quantity,timestamp\ne1,cus_A,1,2026-01-02T00:00:00Z', 'l', { period });
     expect(r.ok).toBe(true);
     expect(formatLedgerCheck(r, 'l')).toContain('✓ Ready: events can be matched one by one.');
+  });
+
+  it('says how many rows are marked not billable, so that they are not taken for rows outside the period', () => {
+    const rows = 'id,customer,quantity,timestamp,is_internal\ne1,cus_A,1,2026-01-02T00:00:00Z,f\ne2,cus_A,2,2026-01-03T00:00:00Z,t\ne3,cus_B,4,2026-01-04T00:00:00Z,t\n';
+    const marked = checkLedger(rows, 'usage.csv', { period, columns: { billable: 'not(is_internal)' } });
+    expect(marked).toMatchObject({ rows: 3, billableRows: 1, notBillableRows: 2 });
+    expect(formatLedgerCheck(marked, 'usage.csv').split('\n')[0]).toBe('usage.csv: 3 rows (CSV), 1 billable (2 marked not billable), 1 customer, 1 units');
+    // The counts under it are of the billable rows, and say so: "1 distinct on 1 rows" under "3 rows" read as rows lost.
+    expect(formatLedgerCheck(marked, 'usage.csv')).toContain(': 1 billable rows inside, 0 before, 0 after\nIDs: 1 distinct on 1 billable rows');
+    // With every row billable there is nothing to say, and the line is as it was.
+    const all = checkLedger('id,customer,quantity,timestamp\ne1,cus_A,1,2026-01-02T00:00:00Z\n', 'usage.csv', { period });
+    expect(all.notBillableRows).toBeUndefined();
+    expect(formatLedgerCheck(all, 'usage.csv').split('\n')[0]).toBe('usage.csv: 1 row (CSV), 1 billable, 1 customer, 1 units');
+    expect(formatLedgerCheck(all, 'usage.csv')).toContain(': 1 rows inside, 0 before, 0 after\nIDs: 1 distinct on 1 rows');
   });
 });

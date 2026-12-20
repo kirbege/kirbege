@@ -14,6 +14,7 @@
  */
 import { restId } from '@kirbege/core';
 import { beforeAll, expect, it } from 'vitest';
+import { seeds } from '../../../vitest.generated.js';
 import { closeSummary } from '../src/close.js';
 import { uuid } from '../src/crypto.js';
 import { createOrganization, purgeExpired } from '../src/orgs.js';
@@ -56,7 +57,7 @@ const had = { open: 0, recovered: 0, credited: 0, shared: 0, purged: 0 };
 
 const id = (n: number) => `disc_${n.toString(16).padStart(16, '0')}`;
 
-it.each(Array.from({ length: 30 }, (_, i) => [i + 1]))('project %i: what is open and what is recovered stay inside what was found, whatever the order', async (seed) => {
+it.each(seeds(30).map((seed) => [seed]))('project %i: what is open and what is recovered stay inside what was found, whatever the order', async (seed) => {
   const r = random(seed);
   clock = new Date('2026-02-02T00:00:00Z');
   const userId = uuid();

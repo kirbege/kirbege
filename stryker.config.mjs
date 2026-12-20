@@ -11,7 +11,9 @@
 // that part's report keeps the old results of files it no longer holds, and they count towards its score.
 import { readFileSync } from 'node:fs';
 
-const MONEY = ['packages/pricing-engine/src/calculate.ts', 'packages/core/src/engine/*.ts'];
+// Beside the engine: the one place that decides what is confirmed (proof.ts), minor units (minor.ts) and what a
+// settled finding still leaves open (settled.ts). They fall into `rest`, as any file added here does.
+const MONEY = ['packages/pricing-engine/src/calculate.ts', 'packages/core/src/engine/*.ts', ...['proof', 'minor', 'settled'].map((name) => `packages/core/src/${name}.ts`)];
 const engine = (...names) => names.map((name) => `packages/core/src/engine/${name}.ts`);
 const INVOICES = 'packages/core/src/engine/invoices.ts';
 /** The first and last line of a top-level function: from its `export function` line to the `}` that ends it. */

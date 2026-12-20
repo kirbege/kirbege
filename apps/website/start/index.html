@@ -41,14 +41,17 @@
       <h1>Get started with Kirbege</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
-      <p class="lede">Kirbege is a command-line tool and a set of libraries. You need Node 22 or newer, and no account. See it work on sample data first, then start with whichever question matters most to you today: did last month’s billing match our usage, will the provider we are moving to bill what the old one does, or does our billing code do what we intend?</p>
+      <p class="lede">Kirbege is a command-line tool and a set of libraries. You need Node 22 or newer, and no account. Every command is <code>npx kirbege …</code>: the first one downloads the package (npm prints that it will be installed), and nothing is installed globally. See it work on sample data first, then start with whichever question matters most to you today: did last month’s billing match our usage, will the provider we are moving to bill what the old one does, or does our billing code do what we intend?</p>
+      <p>Kirbege is in beta. A release may still change a command, a setting or a report’s wording, and the <a href="/changelog/">changelog</a> says what changed. <a href="/roadmap/#beta">What beta means</a>.</p>
       <!-- on-this-page -->
 
       <div class="path-grid">
         <div>
           <h3>Verify production billing</h3>
-          <p>Read-only against your billing provider, with a restricted key.</p>
+          <p>Read-only against your billing provider, with a restricted key. Or from exports, with no key at all.</p>
           <p><a href="#verify">Start with reconciliation →</a></p>
+          <p><a href="/guides/quick-start-files/">Only exports, no key →</a></p>
+          <p><a href="/guides/quick-start-files/#stripe-answers">Stripe’s API answers saved as JSON files, no key →</a></p>
         </div>
         <div>
           <h3>Switch billing providers</h3>
@@ -75,18 +78,32 @@
       <p><a href="/guides/find-over-billing/">Find over-billing before the invoice closes</a> goes through each finding and what it rests on. The other examples also run with no account or network: <a href="https://github.com/Kirbege/kirbege/tree/main/examples/revenue-assurance">examples/revenue-assurance</a> for usage that was never billed, and <a href="https://github.com/Kirbege/kirbege/tree/main/examples/demo-company">examples/demo-company</a> for one month’s story from lost usage to the test that prevents it.</p>
 
       <h2 id="verify">Verify what production actually billed</h2>
+      <p>Pick the route by what you have. Only one row fits: what decides it is whether you have a key for the provider, and whether you have your own usage records.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">You have</th><th scope="col">Go to</th><th scope="col">It answers</th></tr></thead>
+          <tbody>
+            <tr><td>A Stripe key and nothing else</td><td><a href="#scan">Step 1, the scan</a></td><td>Whether each invoice line billed what its meter counted. It reads no usage records of yours, so it cannot say whether a customer was billed for more or less than they used. It does not check the price either: each amount is priced with the price on the invoice line, as Stripe holds it.</td></tr>
+            <tr><td>Your usage, in a database or a CSV, and a restricted read-only key for the provider</td><td><a href="#full">Step 2, the full reconciliation</a>. For Stripe: <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>, which has <a href="/guides/quick-start-stripe/#in-order">every command in order</a> for usage in Postgres under your own account IDs</td><td>Which customers were billed for more or less than your own records show, and at what price.</td></tr>
+            <tr><td>Your usage, in a database or a CSV, and the provider’s side as files (exports from its dashboard or from finance), with no key</td><td><a href="/guides/quick-start-files/">Quick start: from exports, with no key</a> (<a href="#from-files">step 3</a>)</td><td>The same as step 2, from files alone.</td></tr>
+            <tr><td>Your usage, and what Stripe’s API returned, saved as files (invoices, meter event summaries)</td><td><a href="/guides/quick-start-files/#stripe-answers">The same quick start: a script writes the two files from them</a></td><td>The same.</td></tr>
+          </tbody>
+        </table>
+      </div>
       <!-- ai-prompt: scan -->
-      <p><strong>1. Without any configuration (Stripe).</strong> <code>scan</code> reads a year of meters and finalized invoices and lists usage that was counted but not billed. Use a test-mode key first; for live data, a restricted read-only key and explicit consent. A live secret key (<code>sk_live_</code>) is always refused.</p>
+      <p id="scan"><strong>1. Without any configuration (Stripe).</strong> <code>scan</code> reads a year of meters and finalized invoices and lists usage that was counted but not billed. Use a test-mode key first; for live data, a restricted read-only key and explicit consent. A live secret key (<code>sk_live_</code>) is always refused.</p>
 <pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_test_...</span>
 <span class="c">$ npx kirbege scan</span>                    <span class="c"># live: rk_live_ key and --allow-live-read</span></pre>
-      <p><strong>2. The full reconciliation: Stripe, Metronome or Lago, and <a href="/providers/">five more providers in experimental support</a>.</strong> <code>init</code> asks a few questions and writes <code>kirbege.yml</code>: where your usage export is, which provider, how its customer IDs map to yours. <code>ledger export --totals</code> sums your usage per customer in your own database, read-only. <code>assure</code> compares recorded, sent, counted and invoiced usage for the period.</p>
+      <p>With a restricted live key, the command is <code>npx kirbege scan --allow-live-read</code>. A scan that finds a confirmed gap ends with exit code 1: that is its result, not an error. To keep the result, add <code>-o scan.json</code>: the report is still printed, and the file holds it as JSON.</p>
+      <p id="full"><strong>2. The full reconciliation: Stripe, Metronome or Lago, and <a href="/providers/">four more providers in experimental support</a>.</strong> <code>init</code> asks a few questions and writes <code>kirbege.yml</code>: where your usage export is, which provider, how its customer IDs map to yours. <code>ledger export --totals</code> sums your usage per customer in your own database, read-only. <code>assure</code> compares recorded, sent, counted and invoiced usage for the period.</p>
 <pre class="code"><span class="c">$ npx kirbege init</span>
 <span class="c">$ npx kirbege ledger export --table usage_events --totals</span>   <span class="c"># one line per customer; the rows stay in your database</span>
 <span class="c">$ npx kirbege assure</span></pre>
-      <p>Totals from Postgres, BigQuery or Snowflake are enough for a first run: name your usage table’s columns under <code>ledgerColumns</code> in <code>kirbege.yml</code> and the command writes and runs the query. A quantity added up from two columns, such as <code>input_tokens + output_tokens</code>, needs the rows: run the same command without <code>--totals</code>. With an export of rows from anywhere else, run <code>kirbege ledger check</code> on it first.</p>
-      <p>On a first run, expect most over-billing to be <em>potential</em>: a provider’s count above your records is an over-charge only if your export holds all of the customer’s usage. A <a href="/guides/production-send-log/">send log</a> names the event that was counted twice. No key yet? <code>assure</code> also reads <a href="/docs/reconcile/#files">what the provider counted and invoiced from files</a>.</p>
+      <p>Totals from Postgres, BigQuery or Snowflake are enough for a first run: name your usage table’s columns under <code>ledgerColumns</code> in <code>kirbege.yml</code> and the command writes and runs the query. The Postgres connection string is read from <code>KIRBEGE_DATABASE_URL</code>, or from the variable you name: <code>--database-url-env DATABASE_URL</code>. A quantity added up from two columns, such as <code>input_tokens + output_tokens</code>, needs the rows: run the same command without <code>--totals</code>. With an export of rows from anywhere else, run <code>kirbege ledger check</code> on it first.</p>
+      <p>On a first run, expect most over-billing to be <em>potential</em>: a provider’s count above your records is an over-charge only if your export holds all of the customer’s usage. A <a href="/guides/production-send-log/">send log</a> names the event that was counted twice. <code>assure</code> ends with exit code 1 when it has open findings: the run completed, and the 1 is its result.</p>
       <p>The quick starts take you through it with each provider’s keys and quirks: <a href="/guides/quick-start-stripe/">Stripe</a>, <a href="/guides/quick-start-metronome/">Metronome</a>, and <a href="/guides/other-providers/">Lago and the others</a>. Exporting your usage, with SQL for common schemas: <a href="/guides/export-your-usage/">Export your usage</a>.</p>
-      <p><strong>3. Run it every day.</strong> A scheduled CI job catches problems while the invoice is still a draft and they can be fixed the normal way: <a href="/guides/run-it-every-day/">Run it every day</a>.</p>
+      <p id="from-files"><strong>3. From exports, with no key.</strong> <code>assure</code> reads what the provider counted and invoiced from two files, with no key and no <code>init</code>: <a href="/guides/quick-start-files/">Quick start: from exports, with no key</a> has a whole <code>kirbege.yml</code> and the steps in order, for usage in a CSV or in a database. Were you handed what Stripe’s API returned? <a href="/guides/quick-start-files/#stripe-answers">A script</a> writes the two files from it.</p>
+      <p><strong>4. Run it every day.</strong> A scheduled CI job catches problems while the invoice is still a draft and they can be fixed the normal way: <a href="/guides/run-it-every-day/">Run it every day</a>.</p>
 
       <h2 id="switch">Check a switch of billing providers</h2>
       <p>While the old and the new provider both receive your usage, <code>migrate compare</code> reads each customer’s invoices from both and says who matches, who differs and by how much. It needs a key for each provider and a customer map, and nothing else: no usage export, no plans and no <code>kirbege.yml</code>. It only reads, and it exits 1 until every customer matches.</p>
@@ -95,6 +112,7 @@
       <p><code>customers</code> pairs the two providers’ customers for Stripe and Metronome; for other providers, write the three-column map by hand. The guide has real output and the sign-off report: <a href="/guides/switch-billing-providers/">Switch billing providers safely</a>.</p>
 
       <h2 id="test">Test your billing before you deploy</h2>
+      <p>To test your own code, such as a retry that may bill twice, go to <a href="/guides/test-your-integration/">Test your integration</a>: it records what your app sends. The starter scenarios below test the pricing, with no app.</p>
       <p><strong>1. Write a starter scenario file and run it.</strong> <code>init --tests</code> writes <code>billing-tests.yml</code> with a meter, a few plans and sixteen scenarios covering retries, tier boundaries, minimums and rounding. <code>run</code> prices each one and compares it with what the scenario expects.</p>
 <pre class="code"><span class="c">$ npx kirbege init --tests</span>
 Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
@@ -171,7 +189,7 @@ Created billing-tests.yml. Run: npx kirbege run billing-tests.yml
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

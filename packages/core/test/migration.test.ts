@@ -25,6 +25,21 @@ describe('migration parity', () => {
     expect(p.currency).toBe('usd');
   });
 
+  it('says why a charge differs where the two sides\' own numbers show it', () => {
+    const oldI = [inv('o1', 'a', [base(4900), usage(12000, '300')]), inv('o2', 'b', [base(4900), usage(2320, '58')]), inv('o3', 'c', [base(4900), usage(100, '1')])];
+    const newI = [inv('n1', 'a', [base(4900), usage(13500, '300')]), inv('n2', 'b', [usage(2320, '58')]), inv('n3', 'c', [base(5900), usage(100, '1')])];
+    const notes = compareMigration(oldI, newI, opts).customers.map((c) => c.notes);
+    expect(notes).toEqual([
+      // The same quantity at another amount is the price or a tier.
+      ['usage charges 120.00 → 135.00 (+15.00): the same quantity on both, so the price or a tier differs'],
+      // A fee one side does not bill is named with the side.
+      ['base fee 49.00 → 0.00 (-49.00): Metronome bills no base fee'],
+      // Two fees that differ carry no reason: the numbers say it all.
+      ['base fee 49.00 → 59.00 (+10.00)'],
+    ]);
+    expect(compareMigration(newI, oldI, opts).customers[1]!.notes).toEqual(['base fee 0.00 → 49.00 (+49.00): Stripe bills no base fee']);
+  });
+
   it('applies the tolerance as the larger of a percentage and an absolute amount, and passes when everything is within it', () => {
     const oldI = [inv('o1', 'a', [usage(10000, '100')]), inv('o2', 'b', [usage(100, '1')])];
     const newI = [inv('n1', 'a', [usage(10090, '100')]), inv('n2', 'b', [usage(101, '1')])];
@@ -54,6 +69,10 @@ describe('migration parity', () => {
     expect(p.currency).toBeNull();
     expect(p.warnings[0]).toMatch(/several currencies/);
     expect(p.summary.oldTotalMinor).toBe(0);
+    // Billed by one side alone, and named by nothing but an ID: the text says how to see who it is.
+    const hint = '    no name for it: a name column in the customer map (name) shows who it is here';
+    expect(formatMigrationText(p).split('\n').filter((l) => l === hint)).toHaveLength(2);
+    expect(formatMigrationText({ ...p, customers: p.customers.map((c) => ({ ...c, name: 'Named' })) })).not.toContain(hint);
   });
 
   it('leaves tax out by default (noted), and includes it on request', () => {
@@ -149,7 +168,7 @@ describe('migration parity', () => {
     expect(md).toContain(p.inputs.to.sha256);
     const csv = formatMigrationCsv(p).split('\n');
     expect(csv[0]).toMatch(/^customer,name,status/);
-    expect(csv[1]).toBe('acme,"Acme, Inc",mismatch,usd,60,59.99,-0.01,-0.02,1300,1300,o,n,usage charges 60.00 → 59.99 (-0.01)');
+    expect(csv[1]).toBe('acme,"Acme, Inc",mismatch,usd,60,59.99,-0.01,-0.02,1300,1300,o,n,"usage charges 60.00 → 59.99 (-0.01): the same quantity on both, so the price or a tier differs"');
     expect(currencyDigits('JPY')).toBe(0);
     expect(currencyDigits('kwd')).toBe(3);
   });

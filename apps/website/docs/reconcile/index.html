@@ -55,39 +55,18 @@
 <span class="f">[critical] confirmed pricing · cus_bolt · over-billed 120.00 USD</span>
   The invoice charges 360.00 for 2200 units; plan growth prices them at 240.00</pre>
       <p>This example reads files, and its invoice file states <code>creditNotesMinor</code> on each invoice, so its over-billing can be confirmed. Read from a provider, over-billing is at most potential: Kirbege cannot see all that was given back since (credit notes, refunds, a balance credit).</p>
-      <p>Each layer has its own source. Counts and invoices are read, read-only, from Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale, or from files exported from any provider. Nothing read from Orb, OpenMeter, Polar, Chargebee or 3scale is confirmed yet: their readers have not run against a real account.</p>
+      <p>Each layer has its own source. Counts and invoices are read, read-only, from Stripe, Metronome, Lago, Orb, OpenMeter, Polar or Chargebee, or from files exported from any provider. Nothing read from Orb, OpenMeter, Polar or Chargebee is confirmed yet: their readers have not run against a real account.</p>
       <dl class="defs">
         <div><dt>Your usage ledger</dt><dd><code>--ledger</code>, with optional <code>id</code> and <code>billable</code> columns. A column that marks usage you do not bill under another name is mapped, not renamed: <code>billable: not(is_internal)</code> under <a href="/guides/export-your-usage/"><code>ledgerColumns</code></a>.</dd></div>
         <div><dt>What your app sent</dt><dd><code>--recording</code></dd></div>
-        <div><dt>What the provider counted</dt><dd><code>--usage-from &lt;provider&gt;</code> (Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale), or <a href="#files">a file</a> with <code>--provider-usage</code>.</dd></div>
+        <div><dt>What the provider counted</dt><dd><code>--usage-from &lt;provider&gt;</code> (Stripe, Metronome, Lago, Orb, OpenMeter, Polar or Chargebee), or <a href="#files">a file</a> with <code>--provider-usage</code>.</dd></div>
         <div><dt>What it invoiced</dt><dd><code>--invoices-from &lt;provider&gt;</code>, or <a href="#files">a file</a> with <code>--invoices</code>.</dd></div>
       </dl>
       <p>Each plan links to the provider's price or metric, for example <code>stripe: { price }</code> or <code>metronome: { billableMetric, product }</code>; see the <a href="/guides/config-reference/">config reference</a>. What each finding means is in <a href="/docs/report/">Read the report</a>.</p>
 
-      <h3 id="files">The provider’s side from files</h3>
-      <!-- ai-prompt: files -->
-      <p>With no key, or a provider Kirbege has no reader for, give it two files. In the config they are <code>usage: { file: provider-usage.csv }</code> and <code>invoices: { file: invoices.json }</code> under <code>assure:</code>.</p>
-      <p>A whole <code>kirbege.yml</code> for a first run from files, with a usage export under your own column names and a map from your customer IDs to the provider’s:</p>
-<pre class="code"><span class="k">version:</span> 1
-<span class="k">meter:</span> { eventName: tokens, profile: stripe, unit: tokens }
-<span class="k">plans:</span>
-  <span class="k">payg:</span>
-    <span class="k">currency:</span> usd
-    <span class="k">usage:</span> { type: per_unit, unitPrice: "0.00001" }   <span class="c"># per unit: 10 USD per million tokens</span>
-<span class="c"># Your export's own column names. Leave out a line whose column is already called customer, quantity, timestamp or id.</span>
-<span class="k">ledgerColumns:</span>
-  <span class="k">customer:</span> account_id
-  <span class="k">quantity:</span> tokens
-  <span class="k">timestamp:</span> created_at
-  <span class="k">id:</span> event_id
-  <span class="k">billable:</span> not(is_internal)             <span class="c"># true in is_internal marks usage you do not bill</span>
-<span class="k">assure:</span>
-  <span class="k">ledger:</span> usage.csv                       <span class="c"># your usage export</span>
-  <span class="k">period:</span> 2026-03
-  <span class="k">usage:</span> { file: provider-usage.csv }     <span class="c"># what the provider counted</span>
-  <span class="k">invoices:</span> { file: invoices.json }       <span class="c"># its invoices</span>
-  <span class="k">customers:</span> { file: customers.csv }      <span class="c"># your IDs → the provider's; leave out when your export has the provider's IDs</span></pre>
-      <p>Then <code>npx kirbege ledger check</code> and <code>npx kirbege assure -o report.json</code>. The customer map is described in <a href="/guides/map-customer-ids/">Map customer IDs</a>.</p>
+      <h2 id="files">The provider’s side from files</h2>
+      <p>With no key, or a provider Kirbege has no reader for, give it two files: what the provider counted, and its invoices. In the config they are <code>usage: { file: provider-usage.csv }</code> and <code>invoices: { file: invoices.json }</code> under <code>assure:</code>.</p>
+      <p><strong>Starting from nothing?</strong> <a href="/guides/quick-start-files/">Quick start: from exports, with no key</a> is the whole route on one page: the config, the customer map, your usage from a CSV or a database, these two files, and the run. This section is the reference for the two files.</p>
       <p><strong>What the provider counted</strong> is a CSV with one line per customer, named by the customer’s ID at the provider:</p>
 <pre class="code">customer,quantity
 cus_atlas,5000000
@@ -124,8 +103,15 @@ cus_birch,1900000</pre>
       </div>
       <p>A field that is not listed is refused, as is one of the wrong type, with the invoice’s number and the field. A complete pair of files is in <a href="https://github.com/Kirbege/kirbege/tree/main/examples/over-billing"><code>examples/over-billing</code></a>.</p>
       <h3 id="files-from-stripe">The two files from Stripe’s own API answers</h3>
-      <p>When you are handed what Stripe’s API returned and not a key, write the two files from it as below. Kirbege’s own Stripe reader follows the same rules.</p>
-      <p><strong>What Stripe counted:</strong> for each customer, add up <code>aggregated_value</code> over the meter’s <code>event_summaries</code> for the period, and write one <code>customer,quantity</code> line under the customer’s <code>cus_…</code> ID.</p>
+      <p>When you are handed what Stripe’s API returned and not a key, a script writes the two files from it, by the rules below, which Kirbege’s own Stripe reader follows too. It is one file for Node 22 or later, <a href="/stripe-to-files.mjs"><code>stripe-to-files.mjs</code></a>: read it, download it, and run it in the folder where the two files should be written, with the saved invoice list and the folder of meter summaries. It reads the files you name and writes those two; it sends nothing anywhere.</p>
+<pre class="code"><span class="c">$ curl -fsSLO https://kirbege.com/stripe-to-files.mjs</span>
+<span class="c">$ node stripe-to-files.mjs stripe/invoices.json stripe/meter-summaries</span>
+Nothing written yet: this first run only lists the prices on the lines of stripe/invoices.json. Run again with the metered one (and the plan's flat one, when it has one):
+  price_1Qx...  7 lines, such as "Tokens"
+<span class="c">$ node stripe-to-files.mjs stripe/invoices.json stripe/meter-summaries price_1Qx...</span>
+provider-usage.csv: 7 customers. invoices.json: 7 invoices.</pre>
+      <p>Run with no price, it lists the prices on the invoices’ lines and writes nothing: pick the metered one from that list (on a line, it is <code>pricing.price_details.price</code>), and give the plan’s flat price after it when the plan has one. It stops when an answer is one page of several, or when an invoice has more lines than the list returned, and says what to save. Look at what it wrote before you run <code>assure</code>: a line under a price you did not name is written as <code>other</code>, not as usage.</p>
+      <p><strong>What Stripe counted:</strong> for each customer, add up <code>aggregated_value</code> over the meter’s <code>event_summaries</code> for the period, and write one <code>customer,quantity</code> line under the customer’s <code>cus_…</code> ID. A summary does not name its customer, so the script takes it from the file’s name: one file per customer, <code>cus_….json</code>.</p>
       <p><strong>The invoices</strong> come from the invoice list (<code>GET /v1/invoices</code>). Stripe’s amounts are already in minor units, and its times are Unix seconds:</p>
       <div class="table-scroll">
         <table>
@@ -134,7 +120,7 @@ cus_birch,1900000</pre>
             <tr><td><code>id</code>, <code>currency</code>, <code>status</code></td><td>The same fields. Leave out an invoice whose status is <code>void</code>.</td></tr>
             <tr><td><code>customer</code></td><td><code>customer</code>, the <code>cus_…</code> ID.</td></tr>
             <tr><td><code>period</code></td><td><code>period_start</code> and <code>period_end</code>, written as ISO-8601 times in UTC.</td></tr>
-            <tr><td><code>lines</code></td><td>One for each entry of <code>lines.data</code>: its <code>id</code>, <code>description</code> and <code>quantity</code>, and <code>amountMinor</code> from <code>amount</code>. The <code>kind</code> is <code>usage</code> when the line’s price (<code>pricing.price_details.price</code>) is your metered price, <code>base_fee</code> when it is the plan’s flat price, and <code>other</code> for anything else.</td></tr>
+            <tr><td><code>lines</code></td><td>One for each entry of <code>lines.data</code>: its <code>id</code>, <code>description</code>, <code>quantity</code> and <code>period</code>, <code>amountMinor</code> from <code>amount</code>, and <code>priceRef</code> from its price. The <code>kind</code> is <code>usage</code> when the line’s price (<code>pricing.price_details.price</code>) is your metered price, <code>base_fee</code> when it is the plan’s flat price, and <code>other</code> for anything else.</td></tr>
             <tr><td>Lines for discounts, credit and tax</td><td>Stripe states these on the invoice, not among its lines. Add a line for each that is not zero, so the lines add up to the total: a <code>discount</code> line of minus the sum of <code>total_discount_amounts</code>, a <code>credit</code> line of minus the entries of <code>total_pretax_credit_amounts</code> that are not discounts, and a <code>tax</code> line of the entries of <code>total_taxes</code> that are not inside the prices.</td></tr>
             <tr><td><code>totalMinor</code></td><td><code>total</code>.</td></tr>
             <tr><td><code>subscription</code></td><td>The subscription its lines name (<code>parent.subscription_item_details.subscription</code>).</td></tr>
@@ -188,7 +174,7 @@ cus_birch,1900000</pre>
       <h3 id="dimensions">Priced per model or tier</h3>
       <p>Add a dimension to the config, and each value is reconciled with its own plan, provider totals and invoice lines:</p>
 <pre class="code">dimension: { key: model, plans: { model-a: plan_a, model-b: plan_b } }</pre>
-      <p>The key is a ledger column, and in recordings a Metronome property, a Stripe payload key or <code>event_name</code>. Metronome totals are read grouped by the key; Stripe totals from each value's meter. Lago, Orb and OpenMeter group one metric by the key, or read each value's own metric when each plan names one. Polar, Chargebee and 3scale cannot group by a key: give each value's plan its own meter, item price or metric, or pass what the provider counted with <code>--provider-usage</code>. Each value's plan is applied on its own, and findings name the value. What a run split by value finds is potential, never confirmed.</p>
+      <p>The key is a ledger column, and in recordings a Metronome property, a Stripe payload key or <code>event_name</code>. Metronome totals are read grouped by the key; Stripe totals from each value's meter. Lago, Orb and OpenMeter group one metric by the key, or read each value's own metric when each plan names one. Polar and Chargebee cannot group by a key: give each value's plan its own meter or item price, or pass what the provider counted with <code>--provider-usage</code>. Each value's plan is applied on its own, and findings name the value. What a run split by value finds is potential, never confirmed.</p>
       <p>A value with no plan, such as a model added since the config was written, does not stop the run. Each customer who used it gets a finding to investigate (<code>unpriced_usage</code>) with the units recorded: not priced, not compared with what was billed, and not counted as exposure. The other values are reconciled as usual. Add the value's plan and run again.</p>
       <p>A finding to investigate does not fail a run at the default <code>--fail-on potential</code>, so a scheduled job stays green while a model has no plan: read the report's “Not compared” list, or run with <code>--fail-on investigate</code>. When no value in the period's data has a plan at all, the run stops with an error, because the config does not fit the data.</p>
 
@@ -305,7 +291,7 @@ cus_birch,1900000</pre>
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

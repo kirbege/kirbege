@@ -34,6 +34,7 @@ check_e2e()       { build && npm run -s test:e2e; }
 check_coverage()  { npm run -s coverage; }
 check_accuracy()  { npx vitest run packages/core/test/accuracy.test.ts --testTimeout=600000; }
 check_mutation()  { npm run -s mutation; }
+check_generated() { npm run -s test:generated; }
 check_release()   { [ -x gitlab-only/scripts/release.sh ] || return 77; gitlab-only/scripts/release.sh; }   # maintainers only (not on GitHub)
 check_source()    { node scripts/verify/source-facts.mjs ${SOURCE_LATEST:+--latest}; }
 check_drift()     { node scripts/verify/source-facts.mjs --latest; }
@@ -102,6 +103,12 @@ check_stripe-package-price() {
   [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || return 77
   build && node scripts/verify/stripe-package-price.mjs run
 }
+# In no group: it measures only when it runs every day (the scheduled job, SCHEDULE=probe in .gitlab-ci.yml). A run by
+# hand on a day the job also runs changes nothing: that day's identifiers are then repeats.
+check_dedupe-window() {
+  [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || { [ -n "${METRONOME_API_TOKEN:-}" ] && [ "${METRONOME_SANDBOX:-}" = 1 ]; } || return 77
+  node scripts/verify/dedupe-window.mjs
+}
 check_stripe-credit-grants() {
   [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || return 77
   build && node scripts/verify/stripe-credit-grants.mjs run
@@ -115,6 +122,7 @@ unit            -                             1 min    997+ tests: engine, reade
 e2e             Chromium                      2 min    the hub in a real browser
 coverage        -                             3 min    statement and branch coverage
 accuracy        -                             5 min    planted-fault benchmark (docs/accuracy.md), checked against docs/accuracy.json
+generated       -                             3 min    the tests that make up their own cases; KIRBEGE_RUNS and KIRBEGE_SEED run others
 mutation        -                             3 h      tests catch changed code (Stryker); MUTATION_PART=<part> runs one of seven
 release         -                             3 min    packed packages install in an empty folder and run the example
 source          git                           1 min    every "from source" provider fact, at its pinned commit
@@ -131,6 +139,7 @@ stripe-credit-notes  STRIPE_SECRET_KEY (test)     1 min    credit notes end to e
 stripe-windows  STRIPE_SECRET_KEY (test)      15 min   billing window edges: period end, mid-minute start, several and tiered price changes, another meter, cancellation
 stripe-credit-grants  STRIPE_SECRET_KEY (test)    6 min    billing credits end to end: which grants Stripe uses on an invoice, the reader's positions, assure's findings
 stripe-package-price  STRIPE_SECRET_KEY (test)    4 min    the quantity on a package price's invoice line, through scan
+dedupe-window   STRIPE_SECRET_KEY (test) and/or METRONOME_API_TOKEN + METRONOME_SANDBOX=1  2 min  how long an identifier is remembered: one day's sends and the day before's readings (in no group; scheduled daily)
 recorder-image  podman or docker              3 min    the recording server's image: token required, records, prices, 404 hints, pytest plugin
 cli-image       podman or docker              3 min    the command line's image: version, unprivileged, no port, assure on a mounted example
 Groups: offline = typecheck unit source release; sandbox = stripe stripe-drafts stripe-credit-notes stripe-windows stripe-credit-grants stripe-package-price metronome metronome-contracts lago; all = everything but mutation.

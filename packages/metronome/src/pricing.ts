@@ -11,7 +11,7 @@
  *   - POST /v1/contract-pricing/products/get gives the product's billable metric (`current.billable_metric_id`).
  * Not modelled: rates overridden in a customer's contract, commits and credits, and non-fiat credit types.
  */
-import { compareUsage, minorToMajor, type DriftResult, type PlanDrift, type TestFile } from '@kirbege/core';
+import { compareUsage, isZero, minorToMajor, type DriftResult, type PlanDrift, type TestFile } from '@kirbege/core';
 import type { PricingModel, Tier, UsagePrice } from '@kirbege/pricing-engine';
 import type { MetronomeClient } from './client.js';
 
@@ -95,7 +95,7 @@ export async function checkMetronomeDrift(client: MetronomeClient, file: TestFil
     try { usage = metronomeUsagePrice(row.rate); } catch (err) { usage = (err as Error).message; }
     if (typeof usage === 'string') { r.findings.push({ level: 'error', message: usage }); continue; }
     if (usage.currency !== plan.currency.toLowerCase()) { r.findings.push({ level: 'error', message: `currency: file says ${plan.currency.toUpperCase()}, the rate is in ${usage.currency.toUpperCase()}` }); continue; }
-    if (plan.baseFee !== undefined && Number(plan.baseFee) !== 0) r.findings.push({ level: 'note', message: 'baseFee is a subscription or recurring commit in Metronome; not checked' });
+    if (plan.baseFee !== undefined && !isZero(plan.baseFee)) r.findings.push({ level: 'note', message: 'baseFee is a subscription or recurring commit in Metronome; not checked' });
     if (plan.minimumCharge !== undefined) r.findings.push({ level: 'note', message: 'minimumCharge is not part of a rate; not checked' });
     r.findings.push({ level: 'note', message: 'rates overridden in a customer\'s contract are not read' });
     compareUsage(r, plan, usage);

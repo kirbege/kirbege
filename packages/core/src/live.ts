@@ -60,6 +60,7 @@ export function checkRecordedEvents(file: TestFile, events: RecordedEvent[], opt
     throw new ConfigError(`Unknown meter "${eventName}". The file's meters: ${meters.join(', ')}${meters.length === 1 ? ' (list more under dimension: { key: event_name, plans })' : ''}`);
   }
   const plan = opts.plan ?? (file.dimension?.key === 'event_name' ? file.dimension.plans[eventName] : undefined) ?? (plans.length === 1 ? plans[0]! : undefined);
+  if (plan === undefined && plans.length === 0) throw new ConfigError('The file defines no plan: add one under plans');
   if (plan === undefined) throw new ConfigError(`Several plans are defined (${plans.join(', ')}); say which one with plan`);
   if (!(plan in file.plans)) throw new ConfigError(`Unknown plan "${plan}". Defined plans: ${plans.join(', ')}`);
   const period = opts.period ?? OPEN_PERIOD;

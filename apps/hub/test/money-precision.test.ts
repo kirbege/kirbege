@@ -39,6 +39,19 @@ const upload = async (token: string, body: string) => {
 };
 const get = async (token: string, path: string) => { const res = await hub.api(token, path); return { status: res.status, text: await res.text() }; };
 
+describe('a cause with money in both directions', () => {
+  it('gives the charge to one customer and the credit to another as two amounts, and no single number for the two', async () => {
+    const s = await org('a@bothways.test');
+    const credit = disc('disc_00000000000000b2', -10_000, { customer: 'cus_y', impact: { amountMinor: -10_000, amount: '-100.00', currency: 'usd', direction: 'over_billed', method: 'm' } });
+    expect((await upload(s.token, report({}, [disc('disc_00000000000000b1', 10_000), credit]))).status).toBe(201);
+    const { data } = JSON.parse((await get(s.token, '/api/v1/causes')).text) as { data: Record<string, unknown>[] };
+    expect(data).toHaveLength(1);
+    expect(data[0]).toMatchObject({ findings: 2, confirmedUnderMinor: 10_000, confirmedOverMinor: 10_000, potentialUnderMinor: 0, potentialOverMinor: 0 });
+    // One taken from the other, 100.00 each way read 0: a cause with nothing confirmed (known issue 3, 2026-12-17).
+    expect(Object.keys(data[0]!).filter((k) => /Minor$/.test(k)).sort()).toEqual(['confirmedOverMinor', 'confirmedUnderMinor', 'investigateMinor', 'potentialOverMinor', 'potentialUnderMinor']);
+  });
+});
+
 describe('amounts at the limit of exact numbers', () => {
   it('Number.MAX_SAFE_INTEGER is taken, stored and returned to the last unit; negative too', async () => {
     const s = await org('a@max.test');
@@ -52,7 +65,7 @@ describe('amounts at the limit of exact numbers', () => {
     expect((JSON.parse(list.text) as { data: { impactMinor: number }[] }).data[0]!.impactMinor).toBe(MAX);
     const runs = JSON.parse((await get(s.token, '/api/v1/runs')).text) as { data: { summary: { confirmedUnderBilledMinor: number } }[] };
     expect(runs.data[0]!.summary.confirmedUnderBilledMinor).toBe(MAX);
-    expect((await get(s.token, '/api/v1/causes')).text).toContain('"confirmedMinor":9007199254740991');
+    expect((await get(s.token, '/api/v1/causes')).text).toContain('"confirmedUnderMinor":9007199254740991');
     expect((await get(s.token, '/api/v1/exposure')).text).toContain('"underMinor":9007199254740991');
     // Over-billing is a negative amount: the same limit on the other side.
     const o = await org('a@negative.test');

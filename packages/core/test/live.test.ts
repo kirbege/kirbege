@@ -29,6 +29,10 @@ describe('checkRecordedEvents', () => {
   it('needs a plan when there are several, and rejects unknown plans and bad expectations', () => {
     const two = file('  a: { currency: usd, usage: { type: per_unit, unitPrice: "1" } }\n  b: { currency: usd, usage: { type: per_unit, unitPrice: "2" } }');
     expect(() => checkRecordedEvents(two, [])).toThrow(/Several plans are defined \(a, b\)/);
+    // A file with no plans is valid (a drill or a recorder prices nothing): pricing with it says what is missing.
+    const none = parseTestFileText('version: 1\nmeter: { eventName: api }\n', 'billing.yml');
+    expect(none.plans).toEqual({});
+    expect(() => checkRecordedEvents(none, [])).toThrow('The file defines no plan: add one under plans');
     expect(checkRecordedEvents(two, [ev('x', 'c', '1')], { plan: 'b' }).customers.c!.total).toBe('2.00');
     expect(() => checkRecordedEvents(two, [], { plan: 'z' })).toThrow(/Unknown plan "z"/);
     expect(() => checkRecordedEvents(ONE, [], { expect: { totl: 1 } })).toThrow(/totl/);

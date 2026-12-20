@@ -165,6 +165,11 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'customer was billed for more usage than your records show',
     advice: 'The provider counted more than your records. It is an over-charge only if your records hold all of the customer\'s billable usage, which the inputs cannot show: an export that is filtered, cut at the period\'s edges or missing a second sender reads the same way. Compare the two by day, and export the identifier you send (or record a run) to see which events. Do not credit anyone before that.',
   },
+  non_billable_counted: {
+    label: 'customers look to have been billed for usage your records mark as not billable',
+    one: 'customer looks to have been billed for usage your records mark as not billable',
+    advice: 'The provider counted more than your billable records, by the same quantity your records mark as not billable (a failed job, internal or test traffic). That usage looks to have been sent and billed. It is potential and not confirmed, because two totals of the same size do not show that the same events were counted. Check what your sender leaves out, and export the identifier you send (or record a run) to see the events. If it was sent, credit it, and make the sender apply the same rule as your records.',
+  },
   count_disagrees: {
     label: 'customers have a count at the provider that neither their records nor their invoice bear out',
     one: 'customer has a count at the provider that neither their records nor their invoice bear out',
@@ -327,14 +332,14 @@ export function causeInfo(cause: string): CauseInfo {
     }
     const http = /^rejected:(?:http:(\d+)|send:(rejected|failed))$/.exec(rest);
     if (http) {
-      const what = http[1] ? `HTTP ${http[1]}` : http[2] === 'failed' ? 'a failed request' : 'refused';
+      const what = http[1] ? `HTTP ${http[1]}` : http[2] === 'failed' ? 'no answer' : 'refused';
       // A 429 says nothing was wrong with the event, and that it was not taken. A 5xx, a timeout or a conflict does not say.
       const status = http[1] ? Number(http[1]) : null;
       const notTheEvent = status === 429;
       const unsettled = status === null ? http[2] === 'failed' : status >= 500 || status === 408 || status === 409;
       if (unsettled) return {
-        label: `events were answered with an error when sent (${what})`,
-        one: `event was answered with an error when sent (${what})`,
+        label: status === null ? 'events got no answer when sent' : `events were answered with an error when sent (${what})`,
+        one: status === null ? 'event got no answer when sent' : `event was answered with an error when sent (${what})`,
         advice: 'Your send log records an error and no later send that got through, and an error like this does not say whether the event was counted: the provider may have taken it and failed to answer. Compare with what the provider counted before sending or billing anything: where its count is short by these events, the finding is confirmed, and they can be sent again under the same identifiers. Make the sender keep what failed and retry it under the same identifier, instead of only logging it.',
       };
       return {

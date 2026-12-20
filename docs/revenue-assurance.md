@@ -35,7 +35,7 @@ Put the sources in the config and a run needs no flags:
 assure:
   ledger: usage.csv                         # your export: customer, quantity, timestamp, id
   period: last-month                        # or closing, this-month, 2026-01, 2026-01-15, 2026-01-01..2026-02-01 (UTC)
-  usage: stripe                             # what the provider counted: any of the eight (lago, threescale, ...) or { file: ... }
+  usage: stripe                             # what the provider counted: any of the seven (lago, orb, ...) or { file: ... }
   invoices: stripe
   customers: { stripeMetadata: account_id } # your IDs → Stripe's (or { file: customers.csv })
   allowLiveRead: true                       # consent to read live data, read-only
@@ -236,8 +236,11 @@ const stripe = new Stripe(key, { httpClient: Stripe.createFetchHttpClient(create
 
 Each usage request appends one line with its identifier, customer, value, timestamp and the outcome
 (accepted, rejected, failed, unknown). It records no keys, no headers and no other fields. Pass the log as
-`--recording` (or `assure.recording`): refused and failed requests are left out, and every finding names its
-event. Apps in other languages can write the same JSON Lines format.
+`--recording` (or `assure.recording`): every finding names its event. A request the provider refused (`rejected`,
+a 4xx) is read as sent and not counted. One it failed (`failed`, a 5xx) or left unanswered (`unknown`: a timeout,
+a dropped connection) is read as sent with nothing known of what became of it, unless a later send of the same
+identifier was accepted: [what that means for a finding](#events-stripe-refused). Apps in other languages can
+write the same JSON Lines format.
 
 One run reads one history. A send log that holds requests for two providers (an app that reports to both during a
 migration) is read for the run's provider, the one `meter.profile` names, and a warning says the others were left
@@ -396,16 +399,15 @@ What this means for a run:
   for 200 units at no charge lacks 20.00 at 0.10, and a customer whose records hold 150 owes 15.00. What goes beyond it is
   `potential`, and its evidence gives both amounts.
 - **A provider nobody has run Kirbege against confirms nothing.** Stripe, Metronome and Lago were read from a real account.
-  The other readers are written from the provider's documentation, so nothing read from Orb, OpenMeter, Polar, Chargebee or
-  3scale is confirmed until one has. The same finding is reported as `potential`, with its amount and evidence, and its
+  The other readers are written from the provider's documentation, so nothing read from Orb, OpenMeter, Polar or
+  Chargebee is confirmed until one has. The same finding is reported as `potential`, with its amount and evidence, and its
   events are listed to check first instead of written to send again. Read from a file, the same data can confirm.
 - **Nor does pricing where a difference may not be worth what it looks like.** With `volume` tiers more units can cost less,
   so too few units billed can be too much money. In a run split by a property (a price per model, say) or at a price change,
   the parts share one invoice, with its discounts and credit. Everything found there is `potential`.
 - **With `failOn: confirmed`, such a run never fails.** It says so in its warnings. Set `failOn: potential`.
-- **What a provider's reader does not read is not known.** Credit notes on Metronome, Lago, OpenMeter and 3scale
-  invoices are not read, so over-billing found there is not confirmed. 3scale's invoices show neither discounts nor
-  prepaid credit, so a lost amount there is not confirmed either.
+- **What a provider's reader does not read is not known.** Credit notes on Metronome, Lago and OpenMeter
+  invoices are not read, so over-billing found there is not confirmed.
 - **Over-billing on a Stripe invoice is never confirmed.** The invoice can be wrong and the money back already: by a credit
   note or a refund, which are read and named, or by a balance credit, a credit on a later invoice or a dispute the customer
   won, which are not. The finding has its amount and evidence, is `potential`, and says to look for these before crediting
@@ -683,7 +685,7 @@ compared" with the plans it could be. Name theirs with `--customer-plans`.
 
 Where the plans are counted in different places (a meter each), each customer's count is read where their own plan says.
 
-**Several subscriptions.** Lago, Orb, Chargebee and 3scale count and price each subscription (or application) on its own,
+**Several subscriptions.** Lago, Orb and Chargebee count and price each subscription on its own,
 so tiers, an allowance, a minimum and a base fee start again on every one. A customer billed on several is priced that
 way where what each counted is known. Which of them a missing event belongs to is not known, so on a plan with tiers, an
 allowance or a minimum, a finding about units has no amount. On a plain price per unit it makes no difference.

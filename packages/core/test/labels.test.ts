@@ -4,7 +4,7 @@ import { evidenceLabel, formatMinor, formatMinorUnits, providerName, PROVIDER_NA
 
 describe('shared labels', () => {
   it('names providers, with a fallback for none or an unknown one', () => {
-    expect(Object.keys(PROVIDER_NAMES).sort()).toEqual(['chargebee', 'lago', 'metronome', 'openmeter', 'orb', 'polar', 'stripe', 'threescale']);
+    expect(Object.keys(PROVIDER_NAMES).sort()).toEqual(['chargebee', 'lago', 'metronome', 'openmeter', 'orb', 'polar', 'stripe']);
     expect([providerName('stripe'), providerName('openmeter'), providerName(undefined), providerName('acme'), providerName(null, 'The provider')]).toEqual(['Stripe', 'OpenMeter', 'the provider', 'the provider', 'The provider']);
     expect([evidenceLabel('provider_total'), evidenceLabel('weird')]).toEqual(["The provider's usage total", 'weird']);
   });

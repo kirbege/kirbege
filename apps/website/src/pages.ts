@@ -20,6 +20,7 @@ export const pages: Record<string, string> = {
   guides: here('guides/index.html'),
   guideQuickStripe: here('guides/quick-start-stripe/index.html'),
   guideQuickMetronome: here('guides/quick-start-metronome/index.html'),
+  guideQuickFiles: here('guides/quick-start-files/index.html'),
   guideExport: here('guides/export-your-usage/index.html'),
   guideTokens: here('guides/ai-token-billing/index.html'),
   guideOverBilling: here('guides/find-over-billing/index.html'),

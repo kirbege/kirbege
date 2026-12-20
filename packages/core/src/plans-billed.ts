@@ -1,3 +1,5 @@
+import { isZero } from './decimal.js';
+
 /** A plan as its link in the config names it: what its usage is billed under, its fee, and the provider's own code for it. */
 export interface PlanRef { plan: string; usage: string; fee?: string; code?: string }
 
@@ -19,7 +21,7 @@ export function plansBilled(provider: string, links: PlanRef[]) {
     has: (usage: string | null | undefined): boolean => usage !== null && usage !== undefined && all.has(usage),
     /** A usage line for the period. `codes`: the provider's code for the plan it is billed on, where it says (several: one of them). */
     bills(customer: string, usage: string, line: { quantity?: string | number | null; codes?: (string | null | undefined)[] } = {}) {
-      const units = line.quantity === null || line.quantity === undefined || Number(line.quantity) !== 0;
+      const units = line.quantity === null || line.quantity === undefined || !isZero(line.quantity);
       const entry = { usage, codes: (line.codes ?? []).filter((c): c is string => Boolean(c)), units };
       const list = seen.get(customer);
       if (list) list.push(entry); else seen.set(customer, [entry]);

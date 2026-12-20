@@ -6,7 +6,7 @@
  * they were invoiced, or will be (the fact `whole`, proof.ts). It was one reason at a time before, for each pair somebody had met.
  */
 import { calculateInvoice, type PricingModel } from '@kirbege/pricing-engine';
-import { addMinor } from '../minor.js';
+import { addMinor, exactMinor } from '../minor.js';
 import type { AppUsageRecord } from '../assurance.js';
 import { D, groupByCustomer, ledgerTime, type EngineContext } from './context.js';
 import { linesOfPlan, type InvoiceLayer } from './invoices.js';
@@ -49,11 +49,11 @@ export function wholeOf(ctx: EngineContext, ledger: Map<string, Decimal>, rows: 
     const of = (...kinds: string[]) => lines.filter((l) => kinds.includes(l.kind)).reduce((s, l) => addMinor(s, l.amountMinor), 0);
     const { model } = planFor(c);
     const finding = feeFound.get(c);
-    const fees = invoices.length === 0 ? [model.baseFee] : [...(finding ? [Number(finding.expected)] : []), ...(finding?.proof ? [] : [of('base_fee')])].map((x) => toMajor(Math.max(0, x)));
+    const fees = invoices.length === 0 ? [model.baseFee] : [...(finding ? [exactMinor(finding.expected)] : []), ...(finding?.proof ? [] : [of('base_fee')])].map((x) => toMajor(Math.max(0, x)));
     const priced = (units: Decimal, baseFee: PricingModel['baseFee']) => calculateInvoice({ ...model, ...(baseFee === undefined ? {} : { baseFee }) }, { usage: D.max(units, 0).toString() }).totalMinor;
     // A minimum on the usage alone (Lago's, of one charge) is not for the fee to make up.
     const apart = lines.some((l) => l.kind === 'minimum' && l.minimumOn === 'usage');
-    const at = (units: Decimal) => fees.map((fee) => (apart ? addMinor(priced(units, '0'), new D(fee ?? 0).times(new D(10).pow(digits)).toNumber()) : priced(units, fee)));
+    const at = (units: Decimal) => fees.map((fee) => (apart ? addMinor(priced(units, '0'), exactMinor(new D(fee ?? 0).times(new D(10).pow(digits)).toFixed())) : priced(units, fee)));
     const used = ledger.get(c) ?? new D(0);
     // While invoices are still to come, they will charge what was counted, or more if these do already.
     const toCome = inv.awaiting(c) !== null && counted.has(c) ? at(counted.get(c)!) : [];

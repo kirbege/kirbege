@@ -3,6 +3,9 @@
 Start with the [README](../README.md) for what Kirbege is and a five-minute quick start. Step-by-step guides
 are on [kirbege.com/guides](https://kirbege.com/guides/).
 
+Kirbege is in beta: a release may still change a command, a setting or a report's wording, and the
+[changelog](../CHANGELOG.md) says what changed. [What beta means](https://kirbege.com/roadmap/#beta).
+
 ## Start here
 
 Four commands cover what most people come for. Each has one page.
@@ -34,7 +37,7 @@ Four commands cover what most people come for. Each has one page.
 | [Cost report schema](cost-report.schema.json) | The cost report file (`costs -o`, `--json`) as JSON Schema, generated from the code |
 | [Causes](causes.md) | Every cause a report groups findings by, with the advice for each (generated from the engine) |
 | [Recorder](recorder-reference.md) | What the recorder records and answers for each provider, its control endpoints, injected failures, sessions, and what a passing test does not prove |
-| [Providers](providers.md) | What is read from Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee and 3scale, and how far each is verified. Each rule and its evidence: [provider-rules.yaml](provider-rules.yaml) |
+| [Providers](providers.md) | What is read from Stripe, Metronome, Lago, Orb, OpenMeter, Polar and Chargebee, and how far each is verified. Each rule and its evidence: [provider-rules.yaml](provider-rules.yaml) |
 
 ## How it is checked
 

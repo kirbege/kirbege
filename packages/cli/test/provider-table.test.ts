@@ -41,7 +41,7 @@ describe('the provider table', () => {
     expect(PROVIDER_SOURCES).toEqual(PROVIDER_IDS);
     expect(Object.keys(PROVIDER_NAMES)).toEqual([...PROVIDER_IDS]);
     // A plan can link to each of them, under its ID.
-    const planKeys = Object.keys(testFileSchema.shape.plans.valueType.shape);
+    const planKeys = Object.keys(testFileSchema.shape.plans.unwrap().valueType.shape);
     expect(PROVIDER_IDS.filter((id) => !planKeys.includes(id))).toEqual([]);
   });
 
@@ -49,11 +49,11 @@ describe('the provider table', () => {
     const plan = {
       currency: 'usd', usage: { type: 'per_unit', unitPrice: '1' },
       stripe: { price: 'price_1' }, metronome: { billableMetric: METRIC, product: PRODUCT }, lago: { billableMetric: 'tokens' }, orb: { billableMetric: 'orb_bm' },
-      openmeter: { meter: 'om_meter', feature: 'om_feature' }, polar: { meter: 'pm', price: 'pp' }, chargebee: { itemPrice: 'ip' }, threescale: { metric: 'hits' },
+      openmeter: { meter: 'om_meter', feature: 'om_feature' }, polar: { meter: 'pm', price: 'pp' }, chargebee: { itemPrice: 'ip' },
     };
     const file = parseTestFile({ version: 1, meter: { eventName: 'tokens' }, plans: { pro: plan } });
     expect(Object.fromEntries(PROVIDER_IDS.map((id) => [id, PROVIDERS[id].invoiceRef(file.plans.pro!)]))).toEqual({
-      stripe: 'price_1', metronome: PRODUCT, lago: 'tokens', orb: 'orb_bm', openmeter: 'om_feature', polar: 'pp', chargebee: 'ip', threescale: 'hits',
+      stripe: 'price_1', metronome: PRODUCT, lago: 'tokens', orb: 'orb_bm', openmeter: 'om_feature', polar: 'pp', chargebee: 'ip',
     });
     // The price handed to the engine carries none of the links.
     expect(resolvePlan(file, 'pro')).toEqual({ currency: 'usd', usage: { type: 'per_unit', unitPrice: '1' } });
@@ -72,7 +72,6 @@ describe('what each provider\'s readers can say, which decides what can be confi
       openmeter: [[], ['credit', 'discounts']],
       polar: [[], ['credit', 'discounts', 'givenBack']],
       chargebee: [['subscriptions'], ['credit', 'discounts', 'givenBack']],
-      threescale: [['subscriptions'], ['subscriptions']],
     });
   });
   it('gives a reason for each thing a reader does not say, and the docs name the providers it costs', () => {
@@ -111,6 +110,33 @@ describe('one spelling of where a run reads from', () => {
   it('refuses a provider it does not know, naming the ones it does', async () => {
     const r = await cli(['assure', '-c', 'kirbege.yml', '--period', '2026-01', '--usage-from', 'paddle']);
     expect(r.code).not.toBe(0);
-    expect(r.err).toContain('Allowed choices are stripe, metronome, lago, orb, openmeter, polar, chargebee, threescale');
+    expect(r.err).toContain('Allowed choices are stripe, metronome, lago, orb, openmeter, polar, chargebee.');
+  });
+
+  it('says of a provider it no longer reads that it was removed, wherever it is named', async () => {
+    const gone = 'Kirbege no longer reads 3scale';
+    for (const flag of ['--usage-from', '--invoices-from']) {
+      const r = await cli(['assure', '-c', 'kirbege.yml', '--period', '2026-01', flag, 'threescale']);
+      expect(r.code, flag).not.toBe(0);
+      expect(r.err, flag).toContain(gone);
+      expect(r.err, flag).not.toContain('Allowed choices');
+    }
+    const init = await cli(['init', '--provider', 'threescale', '--force']);
+    expect(init.code).not.toBe(0);
+    expect(init.err).toContain(gone);
+    const facts = await cli(['providers', 'threescale']);
+    expect(facts.code).not.toBe(0);
+    expect(facts.err).toContain(gone);
+    expect(facts.err).not.toContain('Unknown provider');
+    const migrate = await cli(['migrate', 'compare', '--from', 'threescale', '--to', 'stripe', '--period', '2026-01']);
+    expect(migrate.code).not.toBe(0);
+    expect(migrate.err).toContain(gone);
+    // In a config: as a source, and as a link on a plan.
+    const plan = { currency: 'usd', usage: { type: 'per_unit', unitPrice: '1' } };
+    expect(() => parseTestFile({ version: 1, meter: { eventName: 'hits' }, plans: { pro: plan }, assure: { usage: 'threescale' } })).toThrow(/assure\.usage is "threescale"\. Kirbege no longer reads 3scale/);
+    expect(() => parseTestFile({ version: 1, meter: { eventName: 'hits' }, plans: { pro: plan }, assure: { invoices: 'threescale' } })).toThrow(/assure\.invoices is "threescale"/);
+    expect(() => parseTestFile({ version: 1, meter: { eventName: 'hits' }, plans: { pro: { ...plan, threescale: { metric: 'hits' } } } })).toThrow(/plans\.pro has a "threescale" link\. Kirbege no longer reads 3scale.*Remove the link\./);
+    // Any other name is still a name it does not know.
+    expect(() => parseTestFile({ version: 1, meter: { eventName: 'hits' }, plans: { pro: plan }, assure: { usage: 'paddle' } })).toThrow(/Invalid config/);
   });
 });

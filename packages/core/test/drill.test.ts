@@ -121,6 +121,18 @@ describe('drillLedgerTotals and the printed result', () => {
     expect(text).toContain('A test result, not a measured loss.');
     expect(text).not.toMatch(/guarantee|100%|confirmed/i);
   });
+
+  it('says whose units were lost and whose billed twice when a run touches several customers', () => {
+    const d = (customer: string, lost: string, extra: string) => ({ customer, eventName: 'units', lost, lostLate: '0', extra, moved: '0', movedBack: '0' });
+    const text = formatDrill({ ...PERIOD, runs: [
+      { scenario: 'baseline', title: 'Nothing fails', passes: '', status: 'baseline', requests: 4, units: [] },
+      { scenario: 'request-faults', title: 'Single requests fail', passes: 'p', status: 'differs', differences: [d('cus_a', '120', '0'), d('cus_b', '0', '60')] },
+      { scenario: 'unanswered-run', title: 'No answer arrives', passes: 'p', status: 'differs', differences: [d('cus_a', '0', '60')] },
+    ] });
+    expect(text).toContain('  120 units not billed; 60 units billed beyond the reference, for 2 customers.\n  cus_a: 120 units not billed · cus_b: 60 units billed beyond the reference\n');
+    // One customer: the total is already theirs.
+    expect(text).toContain('  60 units billed beyond the reference, for 1 customer.\n  To pass: p');
+  });
 });
 
 describe('the scorecard: what a drill found, with nothing that names a customer', () => {
@@ -293,6 +305,19 @@ describe('Markdown for a pull request, and what got worse between two drills', (
     ],
     ledger: { source: 'ledger.csv', differences: [] },
   };
+
+  it('a check line under a run that bills the same is explained, and one under a run that differs is not', () => {
+    const note = 'The totals still match the baseline, so that usage was billed through other requests';
+    const same: DrillResult = { ...result, runs: result.runs.map((run, i) => (i === 1 ? { ...run, problems: [{ check: 'never_resent', title: '4 events failed or were refused and never reached Stripe afterwards: 72 units' }] } : run)) };
+    const lines = formatDrill(same).split('\n');
+    // Said on the check line itself: a reader who stops there does not take a ✓ run for a loss.
+    const at = lines.findIndex((l) => l.startsWith('  · check, billed anyway: 4 events failed'));
+    expect(lines[at - 1]).toBe('  Billed the same as the baseline (15 requests).');
+    expect(lines[at + 1]).toContain(note);
+    // Once only: the differing run's check line is the reason for its difference, and needs no note.
+    expect(formatDrill(same).split(note)).toHaveLength(2);
+    expect(formatDrill(result)).not.toContain(note);
+  });
 
   it('prints a drill as one table, a row a scenario, with the notice and no customer', () => {
     const md = formatDrillMarkdown(result, { runUrl: 'https://ci.example.test/run/7' });

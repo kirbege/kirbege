@@ -4,9 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { NormalizedInvoice } from '@kirbege/core';
-import { fetchLagoInvoices, fetchOrbInvoices, fetchPolarInvoices, fetchThreescaleInvoices, fetchThreescaleUsage, lagoClient, orbClient, polarClient, POLAR_SANDBOX, threescaleClient } from '../src/index.js';
+import { fetchLagoInvoices, fetchOrbInvoices, fetchPolarInvoices, lagoClient, orbClient, polarClient, POLAR_SANDBOX } from '../src/index.js';
 import { fakeApi } from './fake.js';
-import { fake3scale } from './fake3scale.js';
 import { reconcileRevenue } from '../../core/test/known.js';
 
 const JAN = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
@@ -106,32 +105,5 @@ describe('Polar', () => {
     const a = fakeApi({ '/orders/': () => ({ items: [order], pagination: { total_count: 1, max_page: 1 } }) }, KEY);
     const read = async (period: typeof JAN) => (await fetchPolarInvoices(polarClient(KEY, { fetch: a.fetch, baseUrl: POLAR_SANDBOX }), ['acme'], period, [{ plan: 'pro', meter: 'm', price: 'price_1' }])).invoices;
     expect([kinds((await read(JAN))[0]!), kinds((await read(FEB))[0]!)]).toEqual([[['usage', 10000], ['discount', -1000]], [['base_fee', 5000], ['discount', -500]]]);
-  });
-});
-
-describe('3scale', () => {
-  const routes = {
-    '/admin/api/services.json': () => ({ services: [{ service: { id: 1 } }, { service: { id: 2 } }] }),
-    '/admin/api/services/1/metrics.json': () => ({ metrics: [{ metric: { id: 5, system_name: 'hits' } }] }),
-    '/admin/api/services/2/metrics.json': () => ({ metrics: [{ metric: { id: 6, system_name: 'calls' } }] }),
-    '/admin/api/accounts/7/applications.json': () => ({ applications: [{ application: { id: 70, state: 'live', created_at: '2025-03-01T00:00:00Z', plan_id: 4, service_id: 1 } }, { application: { id: 71, state: 'live', created_at: '2025-03-01T00:00:00Z', plan_id: 4, service_id: 1 } }, { application: { id: 72, state: 'live', created_at: '2025-03-01T00:00:00Z', plan_id: 4, service_id: 2 } }] }),
-    '/admin/api/services/\\d+/application_plans/4.json': () => ({ application_plan: { id: 4, trial_period_days: 0 } }),
-    '/stats/applications/\\d+/usage.json': () => ({ total: 10, values: [] }),
-    '/api/accounts/7/invoices.json': (q: URLSearchParams) => ({ invoices: q.get('month') === '2026-01' ? [{ invoice: { id: 9, friendly_id: '2026-01-9', state: 'paid', currency: 'USD' } }] : [] }),
-    '/api/invoices/9/line_items.json': () => ({ line_items: [{ line_item: { id: 1, name: 'Hits', type: 'LineItem::VariableCost', cost: 1, quantity: 10, metric_id: 5, contract_id: 70 } }] }),
-  };
-  it('a period written in another time zone is the month it starts in, in UTC', async () => {
-    const a = fake3scale(routes);
-    const c = threescaleClient('tok_3scale', 'https://acme-admin.3scale.net', { fetch: a.fetch, allowLiveRead: true });
-    const january = { start: '2025-12-31T19:00:00-05:00', end: '2026-01-31T19:00:00-05:00' };
-    expect((await fetchThreescaleInvoices(c, ['7'], january, [{ plan: 'pro', metric: 'hits' }])).invoices).toHaveLength(1);
-    await fetchThreescaleUsage(c, 'hits', ['7'], january);
-    expect(a.calls.find((x) => x.path.endsWith('/usage.json'))!.query.get('since')).toBe('2026-01-01');
-  });
-  it('names the applications the metric is counted on, with and without a line, and no others', async () => {
-    const a = fake3scale(routes);
-    const r = await fetchThreescaleInvoices(threescaleClient('tok_3scale', 'https://acme-admin.3scale.net', { fetch: a.fetch, allowLiveRead: true }), ['7'], JAN, [{ plan: 'pro', metric: 'hits' }]);
-    expect(r.parts).toEqual({ 7: ['70', '71'] });
-    expect(r.invoices[0]!.lines[0]!.subscription).toBe('70');
   });
 });

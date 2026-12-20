@@ -66,7 +66,14 @@ describe('examples/over-billing: five ways a customer is billed for more than th
     expect(r.summary).toMatchObject({ confirmedOverBilledMinor: 600, potentialOverBilledMinor: 4700 });
     const detail = (c: string) => r.discrepancies.find((d) => d.customer === c && d.category === 'not_in_ledger')!.evidence.map((e) => e.detail).join('\n');
     expect(detail('cus_atlas')).toContain('the provider counted exactly 2 times the recorded total');
-    expect(detail('cus_birch')).toContain('your records mark 400000 tokens in the period as not billable, the size of the excess');
+    expect(detail('cus_birch')).toContain('your records mark 400000 tokens in the period as not billable, the same quantity as the excess');
+    // That match is a cause of its own, which says what it looks like and stays potential; the others keep the generic one.
+    const birch = r.discrepancies.find((d) => d.customer === 'cus_birch')!;
+    expect([birch.cause, birch.confidence]).toEqual(['non_billable_counted', 'potential']);
+    expect(birch.title).toContain('the quantity your records mark as not billable, which looks to have been sent and billed');
+    expect(birch.recovery!.action).toBe('investigate');
+    expect(birch.recovery!.text).toContain('that usage looks to have been sent to Stripe and billed. Check what your sender leaves out before crediting anyone');
+    expect(r.discrepancies.filter((d) => d.category === 'not_in_ledger').map((d) => [d.customer, d.cause])).toEqual([['cus_atlas', 'provider_excess'], ['cus_birch', 'non_billable_counted'], ['cus_dune', 'provider_excess'], ['cus_elm', 'provider_excess']]);
   });
 
   it('a default run fails on potential over-billing alone, and --fail-on confirmed does not', async () => {

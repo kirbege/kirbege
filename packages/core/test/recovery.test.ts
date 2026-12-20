@@ -62,7 +62,7 @@ describe('reports say how to recover, by when, in your words', () => {
     const d = r.discrepancies[0]!;
     expect(d).toMatchObject({ customerName: 'Acme Corp', recovery: { action: 'resend', deadline: '2026-02-01T00:00:00Z' } });
     const text = formatAssurance(r);
-    expect(text).toContain('Act before:\n  2026-02-01 00:00 UTC · Acme Corp (acct_1) · send the usage (5.00 USD)');
+    expect(text).toContain('Act before:\n  2026-02-01 00:00 UTC · Acme Corp (acct_1) · send the usage (5.00 USD not billed)');
     expect(text).toContain('Confirmed · Missing usage · Acme Corp (acct_1) · not billed 5.00 USD');
     expect(text).toContain('800 tokens recorded');
     expect(text).toContain('Compared: your records against what was sent, event by event; what the provider would count (predicted from what was sent).');

@@ -65,7 +65,7 @@ export interface ServerOptions {
   files?: string;
 }
 
-export function createServer(source: FindingSource | null, version = '0.2.2', options: ServerOptions = {}): McpServer {
+export function createServer(source: FindingSource | null, version = '0.2.3', options: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: 'kirbege', version }, { instructions: [SERVER_INSTRUCTIONS, ...(options.files ? TEST_RESULT_RULES : [])].join('\n') });
   if (options.files) registerTestTools(server, options.files);
   if (!source) return server;

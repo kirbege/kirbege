@@ -14,7 +14,7 @@
  * Both sides are priced by Kirbege's engine, so this finds CONFIGURATION drift. Whether Stripe's own
  * invoice arithmetic (rounding, flat fees at zero usage) matches the engine is a separate question.
  */
-import { compareUsage, formatDrift as formatDriftFor, minorToMajor, sampleQuantities, sameAmount, type DriftResult, type PlanDrift, type TestFile } from '@kirbege/core';
+import { compareUsage, formatDrift as formatDriftFor, isZero, minorToMajor, sampleQuantities, sameAmount, type DriftResult, type PlanDrift, type TestFile } from '@kirbege/core';
 export { minorToMajor, sampleQuantities };
 import { defaultMinorUnitDigits, type PricingModel, type Tier, type UsagePrice } from '@kirbege/pricing-engine';
 import type { StripeClient } from './client.js';
@@ -104,7 +104,7 @@ export function stripeUsagePrice(price: StripePrice): UsagePrice | string {
     const tiers: Tier[] = price.tiers.map((t) => ({
       upTo: t.up_to === null ? 'inf' : String(t.up_to),
       unitPrice: major(t.unit_amount_decimal),
-      ...(t.flat_amount_decimal && Number(t.flat_amount_decimal) !== 0 ? { flatFee: major(t.flat_amount_decimal) } : {}),
+      ...(t.flat_amount_decimal && !isZero(t.flat_amount_decimal) ? { flatFee: major(t.flat_amount_decimal) } : {}),
     }));
     return { type: price.tiers_mode === 'volume' ? 'volume' : 'graduated', tiers };
   }
@@ -204,7 +204,7 @@ export async function checkStripeDrift(client: StripeClient, file: TestFile, opt
           error(`base fee: file says ${money(String(plan.baseFee ?? '0'), plan.currency)}, Stripe price ${base.id} charges ${money(amount ?? '?', base.currency)}`);
         }
       }
-    } else if (plan.baseFee !== undefined && Number(plan.baseFee) !== 0) {
+    } else if (plan.baseFee !== undefined && !isZero(plan.baseFee)) {
       note(`baseFee ${money(String(plan.baseFee), plan.currency)} not checked (add stripe.basePrice)`);
     }
     if (plan.minimumCharge !== undefined) note('minimumCharge is not part of a Stripe price; not checked');

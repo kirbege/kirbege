@@ -1,8 +1,10 @@
 # Kirbege
 
 [![npm](https://img.shields.io/npm/v/kirbege)](https://www.npmjs.com/package/kirbege)
+[![Tests on each push](https://github.com/Kirbege/kirbege/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Kirbege/kirbege/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Node 22+](https://img.shields.io/badge/node-%3E%3D22-informational)
+![Status: beta](https://img.shields.io/badge/status-beta-orange)
 
 **Find the over-charge before your customer does.** Kirbege is an open-source tool for usage-based billing. It
 compares your own usage records with what your billing provider counted and invoiced, and shows each customer
@@ -15,14 +17,20 @@ gives each gap an amount, its evidence and what to do before the invoice closes.
 your data is. It reports what your data shows; it does not stop a charge, and what a customer owes stays your
 decision.
 
+**Status: beta.** Kirbege is published and usable today, and before version 1.0 a release may change a command, a
+setting or a report's wording; the [changelog](CHANGELOG.md) says what changed. It is checked against Stripe in test
+mode, a Metronome sandbox and a self-hosted Lago, and does not yet have a long record of use on production billing:
+treat a finding as a lead with its evidence, and check it before you bill or credit anyone. The hosted hub is in
+early access. [What beta means](https://kirbege.com/roadmap/#beta).
+
 **See it work in a minute:** [run the sample in your browser](https://kirbege.com/try/) with nothing installed, or
 run [the over-billing example](#quick-start) with one command. Website and guides:
 **[kirbege.com](https://kirbege.com)**.
 
 Kirbege is for engineering and finance teams that bill by usage (API calls, tokens, GPU-hours) on Stripe,
-Metronome or Lago, the three providers its readers are checked against. It also reads Orb, OpenMeter, Polar,
-Chargebee and 3scale, with readers built from each one's published API or source code and not yet run against a
-real account ([Supported providers](#supported-providers)).
+Metronome or Lago, the three providers its readers are checked against. It also reads Orb, OpenMeter, Polar and
+Chargebee, with readers built from each one's published API or source code and not yet run against a real account
+([Supported providers](#supported-providers)).
 
 ## Why Kirbege?
 
@@ -186,7 +194,6 @@ billing tests on every pull request ([GitLab example](examples/gitlab-ci/README.
 | Lago | ✓ | ✓ | self-hosted (v1.57) |
 | Orb, OpenMeter, Polar | ✓ | ✓ | not yet: built from the published API spec or SDK |
 | Chargebee | ✓ | — | not yet: built from the published API spec |
-| 3scale | ✓ | — | not yet: built from its source code (end of life in 2027) |
 
 Any other source can be given as files. What a reader marked "not yet" finds is at most potential, never confirmed:
 before relying on it, check it against your own sandbox. Details, keys and caveats: [Providers](docs/providers.md).
@@ -215,10 +222,12 @@ Kirbege states nothing more strongly than its evidence:
 - **Provider facts carry their basis.** Each rule (dedupe windows, age limits, invoice close) is marked as
   verified against the real provider, read in the provider's source, taken from its docs, or set per account.
   `kirbege providers` prints the matrix.
-- **Invariants.** Property tests over 150 generated billing months check, for example, that a consistent month has
-  no findings and that one customer's data never changes another's findings.
-- **Test coverage.** CI fails below 94% of lines or 80% of branches. Mutation testing and an accuracy benchmark
-  (planted faults, scored) guard the engine. The benchmark fails CI if detection gets worse.
+- **Invariants.** Tests over generated billing months (150 to 20,000 a test, the same ones in every pipeline) check,
+  for example, that a consistent month has no findings, that one customer's data never changes another's findings
+  and that nothing is confirmed past what is owed. `KIRBEGE_RUNS` and `KIRBEGE_SEED` run them on other cases.
+- **Test coverage.** CI fails below 94% of lines or 87% of branches, and below a floor of its own for each package
+  (`coverage-floors.json`: 99% of branches in the pricing engine, 96.8% in the reconciliation engine, from 77% to
+  91.7% elsewhere). Mutation testing and an accuracy benchmark (planted faults, scored) guard the engine. The benchmark fails CI if detection gets worse.
 - **Sandbox verification.** Provider rules are measured in Stripe test mode, the Metronome sandbox and a
   self-hosted Lago. Each check can be re-run with one command.
 
@@ -252,7 +261,7 @@ Corrections to a provider fact and pull requests are welcome too, and there are 
 report. Start with [CONTRIBUTING.md](CONTRIBUTING.md); `npm ci && npm test` runs the unit tests with no setup. Report security problems
 privately: [SECURITY.md](SECURITY.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
-Kirbege is pre-1.0: a minor version may change behaviour.
+Kirbege is in beta, before version 1.0: a minor version may change behaviour.
 
 ## Licence
 

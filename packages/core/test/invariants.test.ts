@@ -6,6 +6,7 @@
  * states what the report must then say. A seeded generator keeps every run reproducible: a failure prints its seed.
  */
 import { describe, expect, it } from 'vitest';
+import { seeds } from '../../../vitest.generated.js';
 import { exposureFromReport, type AppUsageRecord, type AssuranceInput, type AssuranceReport, type NormalizedInvoice, type SubmittedEvent } from '../src/index.js';
 import { reconcileRevenue } from './known.js';
 
@@ -68,7 +69,7 @@ function run(w: World, use: { sent?: boolean; counted?: boolean; invoices?: bool
   return reconcileRevenue(input);
 }
 
-const SEEDS = Array.from({ length: 150 }, (_, i) => i + 1);
+const SEEDS = seeds(150);
 const SOURCES = [
   { sent: true, counted: true, invoices: true },
   { sent: true, counted: true },

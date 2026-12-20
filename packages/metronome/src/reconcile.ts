@@ -7,7 +7,7 @@
  *     not compared, and a non-integer amount stops that invoice from being compared;
  *   - invoice listing order: every page is read, so order does not matter.
  */
-import { Decimal } from '@kirbege/core';
+import { Decimal, isZero } from '@kirbege/core';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@kirbege/core';
 import { addMinor, LONGEST_BILLING_PERIOD_DAYS, plansBilled } from '@kirbege/core';
 import { billsUnits, crossesEdge, heldInvoices, leftOutUsage, meterKind, type InvoiceRead, type MeterKind } from '@kirbege/providers';
@@ -125,6 +125,8 @@ export async function fetchMetronomeUsage(
   return Object.fromEntries([...totals].map(([c, v]) => [c, v.toString()]));
 }
 
+const GROUP_VALUES_PER_QUERY = 20;
+
 /**
  * Like fetchMetronomeUsage, for a billable metric grouped by a key (dimensional pricing): what it counted per
  * value of the key, per customer. Metronome returns `groups` (value → number, null when nothing matched). A customer
@@ -138,27 +140,32 @@ export async function fetchMetronomeUsageGrouped(
   groupKey: string,
   values: string[],
 ): Promise<Record<string, Record<string, string>>> {
-  if (values.length > 200) throw new MetronomeReconcileError('Metronome groups at most 200 values per query');
+  if (values.length > 200) throw new MetronomeReconcileError('At most 200 values of a group key are read from Metronome');
   const startingOn = midnight(period.start, '--start');
   const endingBefore = midnight(period.end, '--end');
   const byUuid = new Map(Object.entries(customers).map(([ledgerId, uuid]) => [uuid, ledgerId]));
   const out: Record<string, Record<string, Decimal>> = Object.fromEntries(values.map((v) => [v, {}]));
   const uuids = [...byUuid.keys()];
   for (let i = 0; i < uuids.length; i += 100) {
-    let next: string | null = null;
-    do {
-      const page: Page<{ customer_id: string; billable_metric_id: string; value: number | null; groups?: Record<string, number | null> }> = await client.postQuery('/v1/usage', { starting_on: startingOn, ending_before: endingBefore, window_size: 'none', customer_ids: uuids.slice(i, i + 100), billable_metrics: [{ id: billableMetric, group_by: { key: groupKey, values } }] }, next ? { next_page: next } : {});
-      for (const row of page.data) {
-        const ledgerId = byUuid.get(row.customer_id);
-        if (ledgerId === undefined || row.billable_metric_id !== billableMetric) continue;
-        for (const v of values) out[v]![ledgerId] ??= new Decimal(0);
-        for (const [v, n] of Object.entries(row.groups ?? {})) {
-          if (n === null) continue;
-          (out[v] ??= {})[ledgerId] = (out[v]![ledgerId] ?? new Decimal(0)).plus(String(n));
+    // Twenty values a query. Metronome's sandbox refuses more (400 "Please supply between 1 and 20 group_by.values",
+    // measured 2026-12-20, whatever the window), though its reference page says 200.
+    for (let j = 0; j < values.length; j += GROUP_VALUES_PER_QUERY) {
+      const asked = values.slice(j, j + GROUP_VALUES_PER_QUERY);
+      let next: string | null = null;
+      do {
+        const page: Page<{ customer_id: string; billable_metric_id: string; value: number | null; groups?: Record<string, number | null> }> = await client.postQuery('/v1/usage', { starting_on: startingOn, ending_before: endingBefore, window_size: 'none', customer_ids: uuids.slice(i, i + 100), billable_metrics: [{ id: billableMetric, group_by: { key: groupKey, values: asked } }] }, next ? { next_page: next } : {});
+        for (const row of page.data) {
+          const ledgerId = byUuid.get(row.customer_id);
+          if (ledgerId === undefined || row.billable_metric_id !== billableMetric) continue;
+          for (const v of asked) out[v]![ledgerId] ??= new Decimal(0);
+          for (const [v, n] of Object.entries(row.groups ?? {})) {
+            if (n === null) continue;
+            (out[v] ??= {})[ledgerId] = (out[v]![ledgerId] ?? new Decimal(0)).plus(String(n));
+          }
         }
-      }
-      next = page.next_page;
-    } while (next);
+        next = page.next_page;
+      } while (next);
+    }
   }
   return Object.fromEntries(Object.entries(out).map(([v, m]) => [v, Object.fromEntries(Object.entries(m).map(([c, d]) => [c, d.toString()]))]));
 }
@@ -266,7 +273,7 @@ export function normalizeMetronomeInvoice(inv: MetronomeInvoice, ledgerCustomer:
       kind = 'base_fee';
     }
     // Usage of a product no plan links: its line does not say which billable metric it counts.
-    const unmatched = isUsage && links.length > 0 && !link && Number(l.quantity ?? 1) !== 0;
+    const unmatched = isUsage && links.length > 0 && !link && !isZero(l.quantity ?? 1);
     return {
       id: `${i + 1}`,
       kind,

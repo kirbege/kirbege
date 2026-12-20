@@ -49,9 +49,11 @@ describe('production send log', () => {
     expect(lines.map((l) => [l.body.identifier, l.outcome])).toEqual([['e1', 'accepted'], ['e1', 'rejected'], ['e2', 'failed'], ['e3', 'unknown']]);
     expect(lines[0]!.body.payload).toEqual({ stripe_customer_id: 'cus_a', value: '5' });
 
-    // assure reads it like a recording: refused and failed requests never counted.
-    const events = parseRecording(text, 'log');
-    expect(events.map((e) => e.id)).toEqual(['e1', 'e3']);
+    // Read as what was sent and taken: a request that was refused, failed or got no answer is not among it.
+    expect(parseRecording(text, 'log').map((e) => e.id)).toEqual(['e1']);
+    // assure and check keep those, each with what the log says of it. No answer ("unknown") is a failed send with no status.
+    expect(parseRecording(text, 'log', { keepRefused: true }).map((e) => [e.id, e.refused?.outcome ?? 'sent', e.refused?.status ?? null]))
+      .toEqual([['e1', 'sent', null], ['e1', 'rejected', 400], ['e2', 'failed', 503], ['e3', 'failed', null]]);
   });
 
   it('keeps only the Metronome properties it is told to', async () => {

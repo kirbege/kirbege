@@ -27,7 +27,7 @@ import { z } from 'zod';
 import type { AssuranceReport } from './assurance.js';
 import { isStripeDashboardUrl } from './labels.js';
 import { parseTimestamp } from './meter.js';
-import { minorInDigits } from './minor.js';
+import { exactMinor, minorInDigits } from './minor.js';
 import { FACTS } from './proof.js';
 
 // ISO-8601 with a zone, read as the engine reads it: Date.parse also takes "January 1, 2026" or a zoneless time, which
@@ -225,7 +225,7 @@ export function reportInDigits(report: ReportData, digits: number): ReportData |
     return (v ?? 0) as T;
   };
   // Where what is measured is an amount, what was expected and found are minor units too (or a currency's code).
-  const measured = (v: string) => (/^-?\d+$/.test(v) ? String(to(Number(v))) : v);
+  const measured = (v: string) => (/^-?\d+$/.test(v) ? String(to(exactMinor(v))) : v);
   const out: ReportData = {
     ...report,
     minorUnitDigits: digits,

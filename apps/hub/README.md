@@ -190,7 +190,9 @@ with this hub's address.
   `countedRecoveredMinor` is what counts as recovered, and the one to add up (also the `recovered` column of
   `discrepancies.csv`).
 - `GET /api/v1/discrepancies/:id`
-- `GET /api/v1/causes` (one entry for each cause and currency, with `currency` and `minorUnitDigits`)
+- `GET /api/v1/causes` (one entry for each cause and currency, with `currency` and `minorUnitDigits`; usage not billed
+  and over-billing are separate amounts, `confirmedUnderMinor` and `confirmedOverMinor`, `potentialUnderMinor` and
+  `potentialOverMinor`, and are never taken from each other)
 - `GET /api/v1/exposure`
 - `GET /api/v1/drills` and `GET /api/v1/drills/:id` (reporting drills, below)
 

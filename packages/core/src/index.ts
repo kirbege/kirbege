@@ -2,7 +2,7 @@ export * from './browser.js';
 export * from './node.js';
 export * from './provenance.js';
 export * from './price-drift.js';
-export { mergePlans } from './merge-plans.js';
+export { dropPlaceholderPlans, droppedPlaceholderText, mergePlans } from './merge-plans.js';
 export { countShown, decide, FACTS, missingEvidence, NEEDS, nothingKnown, pricedByVolume, type Decision, type Fact, type Facts, type Proof } from './proof.js';
 export { plansBilled, type PlanRef } from './plans-billed.js';
 export { formatCustomerSuggestion, suggestCustomerMapping, type CustomerSuggestion, type FieldMatch, type ProviderCustomer } from './customer-suggest.js';

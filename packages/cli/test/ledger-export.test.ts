@@ -75,11 +75,34 @@ assure: { ledger: usage.csv, period: 2026-02 }
     const io = { stdout: () => {}, stderr: (s: string) => { err += s; }, color: false, env: {} as Record<string, string>, pg: pg.factory, now: () => new Date('2026-03-02T00:00:00Z') };
     expect(await main(['ledger', 'export', '--table', 'usage_events', '-c', join(dir, 'kirbege.yml')], io)).toBe(2);
     expect(err).toContain('Set KIRBEGE_DATABASE_URL');
+    expect(err).toContain('The string in another variable? Name it: --database-url-env <NAME>.');
+    // The variable most projects have: when it is set, the message names the flag that reads it, and never its value.
+    err = '';
+    io.env = { DATABASE_URL: 'postgres://reader:pw@db/app' };
+    expect(await main(['ledger', 'export', '--table', 'usage_events', '-c', join(dir, 'kirbege.yml')], io)).toBe(2);
+    expect(err).toContain('DATABASE_URL is set here: to read it, add --database-url-env DATABASE_URL.');
+    expect(err).not.toContain('reader:pw');
+    err = '';
     io.env = { KIRBEGE_DATABASE_URL: 'postgres://reader:pw@db/app' };
     expect(await main(['ledger', 'export', '--table', 'usage_events', '-c', join(dir, 'kirbege.yml')], io)).toBe(0);
     expect(readFileSync(join(dir, 'usage.csv'), 'utf8')).toBe('request_id,account_id,units,created_at\nr1,acme,120,2026-02-03T10:00:00.000Z\n');
     expect(pg.sent.find((q) => q.startsWith('DECLARE'))).toContain("u.created_at >= timestamptz '2026-02-01T00:00:00Z'");
     expect(err).toContain('Exported 1 row for 2026-02-01T00:00:00Z – 2026-03-01T00:00:00Z');
+    // The config names this file and this period, so the next step needs no arguments.
+    const out = join(dir, 'usage.csv');
+    expect(err).toContain(`Then: kirbege ledger check     (reads ${out}, the period from kirbege.yml)\n`);
+    // Another period, or another file, is not what the config names: the check is spelled out.
+    const again = async (...extra: string[]) => {
+      err = '';
+      const run = { ...io, pg: fakePg([[['r1', 'acme', '120', '2026-02-03T10:00:00.000Z']]]).factory };
+      expect(await main(['ledger', 'export', '--table', 'usage_events', '-c', join(dir, 'kirbege.yml'), ...extra], run)).toBe(0);
+      return err;
+    };
+    expect(await again('--period', '2026-01')).toContain(`Then: kirbege ledger check ${out} --period 2026-01\n`);
+    expect(await again('-o', join(dir, 'other.csv'))).toContain(`Then: kirbege ledger check ${join(dir, 'other.csv')} --period 2026-02\n`);
+    // With a customer map in the config, the check reads that too, and the line says so.
+    writeFileSync(join(dir, 'kirbege.yml'), readFileSync(join(dir, 'kirbege.yml'), 'utf8').replace('period: 2026-02 }', 'period: 2026-02, customers: { file: customers.csv } }'));
+    expect(await again()).toContain(`(reads ${out}, the period and the customer map from kirbege.yml)`);
   });
 
   it('an export that fails, at the start or half-way, leaves the last complete ledger as it was', async () => {

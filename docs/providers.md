@@ -11,15 +11,15 @@ by `npm run provenance`, and a test fails when the two disagree; `providerRules(
 same list. Scheduled jobs that re-check these rules against the providers' documentation are in
 [provider-checks/](provider-checks/README.md).
 
-| | Stripe | Metronome | Lago | Orb | OpenMeter | Polar | Chargebee | 3scale |
-|---|---|---|---|---|---|---|---|---|
-| `assure`: usage totals read from the API | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `assure`: invoices read from the API | ✓ | ✓ | ✓ | ✓ | ✓ (OpenMeter Billing) | ✓ (orders; no quantities) | ✓ | ✓ |
-| `assure`: prepaid credit read from the API | ✓ (credit grants) | ✓ (contract commits and credits) | — | — | — | — | — | — |
-| Test data recognised without consent | test keys | — | — | — | — | sandbox | `-test` sites | — |
-| Recorder and send log | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — |
-| Event rules (`meter.profile`) | ✓, confirmed in test mode | ✓, most confirmed in a sandbox | ✓, measured on a real Lago | ✓, from docs | ✓, from source | ✓, from source | — | — |
-| Verified against a real account | ✓ test mode | ✓ sandbox | ✓ self-hosted | — | — | — | — | — |
+| | Stripe | Metronome | Lago | Orb | OpenMeter | Polar | Chargebee |
+|---|---|---|---|---|---|---|---|
+| `assure`: usage totals read from the API | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `assure`: invoices read from the API | ✓ | ✓ | ✓ | ✓ | ✓ (OpenMeter Billing) | ✓ (orders; no quantities) | ✓ |
+| `assure`: prepaid credit read from the API | ✓ (credit grants) | ✓ (contract commits and credits) | — | — | — | — | — |
+| Test data recognised without consent | test keys | — | — | — | — | sandbox | `-test` sites |
+| Recorder and send log | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Event rules (`meter.profile`) | ✓, confirmed in test mode | ✓, most confirmed in a sandbox | ✓, measured on a real Lago | ✓, from docs | ✓, from source | ✓, from source | — |
+| Verified against a real account | ✓ test mode | ✓ sandbox | ✓ self-hosted | — | — | — | — |
 
 Set the source in the config (`assure: { usage: lago, invoices: lago }`) or with `--usage-from <provider>` and
 `--invoices-from <provider>`, and link each plan to where its usage is counted:
@@ -33,12 +33,11 @@ plans:
                                                    #     openmeter: { meter: tokens }
                                                    #     polar: { meter: <meter id>, price: <metered price id> }
                                                    #     chargebee: { itemPrice: tokens-USD-monthly }
-                                                   #     threescale: { metric: hits }
 ```
 
 Keys come from the environment: `LAGO_API_KEY` (+ `LAGO_API_URL` self-hosted), `ORB_API_KEY`,
 `OPENMETER_API_KEY` (+ `OPENMETER_URL` self-hosted), `POLAR_ACCESS_TOKEN` (`POLAR_API_URL=https://sandbox-api.polar.sh`
-for the sandbox), `CHARGEBEE_API_KEY` and `CHARGEBEE_SITE`, `THREESCALE_ACCESS_TOKEN` and `THREESCALE_ADMIN_URL`. All six readers send GET requests only, need
+for the sandbox), `CHARGEBEE_API_KEY` and `CHARGEBEE_SITE`. All five readers send GET requests only, need
 `allowLiveRead` unless the address proves test data, retry rate limits, and never print the key.
 `STRIPE_API_URL` and `METRONOME_API_URL` (and `ORB_API_URL`) send a provider's requests to another address, such as a
 proxy or a local stand-in; the CLI says so when one is set, by its host alone. Every provider address must use https
@@ -76,13 +75,6 @@ named. A customer who has such records from a time when another of their subscri
 records do not say which usage is which. With invoices and no usage read, a trial is not seen. From Chargebee's OpenAPI
 specification (read 2026-12-16), not run against a site.
 
-**3scale: free trials.** 3scale bills no usage of an application in a trial. The API does not say when a trial ends, so it is
-worked out as 3scale does it: the application's creation and the trial days of its plan. Usage before that day is left out
-and named; a customer with another application that was billed meanwhile is not compared, and neither is one whose plan
-cannot be read. An application moved to another plan keeps the trial of its first plan, which the API does not show: the
-plan it is on now is the one read, so check the dates of such a customer yourself. Read in 3scale's source (porta,
-0fb2ef9), not run against one.
-
 **Stripe: free trials.** Stripe does not bill usage recorded in a trial, though the meter counts it. Where a line charges
 nothing, the invoice is read once more with its subscription, for the trial's dates: such a customer's invoice is not
 compared, and usage missing from the trial is to investigate. A restricted key needs Read on Subscriptions for this;
@@ -104,13 +96,13 @@ inside one is not compared, unless the meter is an average or a unique count. Fr
 takes the largest value, or counts unique ones, gives a number those are not comparable with: 30 daily peaks of 100 GB add
 up to 3,000, and the meter says 100. So each run asks the provider how the meter counts (Stripe's
 `default_aggregation`, Lago's and Metronome's `aggregation_type`, OpenMeter's `aggregation`, Polar's `func`, Chargebee's
-`usage_calculation`; a 3scale metric always adds up). Orb does not say, so its days are read as well: where they do not add
+`usage_calculation`). Orb does not say, so its days are read as well: where they do not add
 up to its one figure, it is not a sum, and is not compared. Where they do, it may be a sum, a count or a number of unique
 values. A meter that counts in another way is named in a warning and its count
 is not compared; a Lago metric that is `recurring` is one of them. Where the provider does not say (a Metronome metric
 written in SQL, any Orb metric, a key that may not read the meter), the difference is `potential`.
 
-**Providers nobody has run Kirbege against.** Orb, OpenMeter, Polar, Chargebee and 3scale (the last row of the table
+**Providers nobody has run Kirbege against.** Orb, OpenMeter, Polar and Chargebee (the last row of the table
 above) are read as their documentation or source says. Until a reader has run against a real account, what it finds is at
 most `potential`, with the same amount and evidence, and nothing read there is written to a file to send again. So
 `failOn: confirmed` never fails a run that reads only from them, and the run says so.
@@ -118,7 +110,7 @@ most `potential`, with the same amount and evidence, and nothing read there is w
 **Credit notes made after an invoice** are read with Stripe's, Orb's and Chargebee's invoices, and refunds with Polar's
 orders: the report lists them to investigate, and an over-billing of that customer is left out of `charges.csv`, since it may be credited already. A
 Chargebee credit note that writes an unpaid invoice off is not one of them. Lago's invoices show only the credit used on
-them. Credit notes made for a Metronome, Lago, OpenMeter or 3scale invoice are not read, and the report says so: check for
+them. Credit notes made for a Metronome, Lago or OpenMeter invoice are not read, and the report says so: check for
 one before you credit. Over-billing found on those invoices is `potential` for that reason, never `confirmed`.
 
 **Money given back without a credit note.** On Stripe a payment can be refunded with nothing on the invoice to show it, and
@@ -136,10 +128,6 @@ amount makes the finding `potential`
 ([what a confirmed finding needs](revenue-assurance.md#what-a-confirmed-finding-needs)). Lago's and Metronome's are read
 from their documentation, and were not run against an account that has one.
 
-**3scale's deductions.** 3scale's
-invoices also show neither discounts nor prepaid credit, so a lost amount there is `potential` too
-([what a confirmed finding needs](revenue-assurance.md#what-a-confirmed-finding-needs)).
-
 **Deductions from a whole invoice.** A coupon, a discount or a credit note is often for an invoice that bills more than
 the period (usage of one month beside the next month's fee). Only its part for this period's lines counts here: as the
 provider gives it for each line (Stripe's `discount_amounts`, Lago's `precise_coupons_amount_cents`), or by the lines'
@@ -153,10 +141,10 @@ run against an account.
 key needs Read on billing credits, and without it the report says credit was not compared. With `invoices: metronome`,
 the prepaid commits and credits come from each customer's contract. For any provider, `--credits` gives the balances
 from a file instead, and the credit the invoices used is read from each line (Orb, OpenMeter, Chargebee) or from the
-invoice (Lago, where it bills nothing but this usage). Where an invoice does not say what credit paid for (Polar, 3scale,
+invoice (Lago, where it bills nothing but this usage). Where an invoice does not say what credit paid for (Polar,
 credit notes), the report says so and compares none. [What is compared](revenue-assurance.md#several-meters-price-changes-and-discounts).
 
-These six readers are built from each provider's published OpenAPI specification, official SDK or (3scale) source code and tested
+These five readers are built from each provider's published OpenAPI specification or official SDK and tested
 against fakes of those shapes; each file states what it inferred. Lago's has also been run against a self-hosted Lago
 ([open-source-verification.md](open-source-verification.md)). Verify any of the others against your own sandbox before
 relying on it. Polar orders show usage charges without quantities, so they are priced at what Polar's meter

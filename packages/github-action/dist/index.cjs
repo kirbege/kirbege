@@ -48,7 +48,7 @@ var require_identity = __commonJS({
     var isDocument = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === DOC;
     var isMap2 = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === MAP;
     var isPair = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === PAIR;
-    var isScalar = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === SCALAR;
+    var isScalar2 = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === SCALAR;
     var isSeq = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === SEQ;
     function isCollection(node2) {
       if (node2 && typeof node2 === "object")
@@ -70,7 +70,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    var hasAnchor = (node2) => (isScalar(node2) || isCollection(node2)) && !!node2.anchor;
+    var hasAnchor = (node2) => (isScalar2(node2) || isCollection(node2)) && !!node2.anchor;
     exports2.ALIAS = ALIAS;
     exports2.DOC = DOC;
     exports2.MAP = MAP;
@@ -85,7 +85,7 @@ var require_identity = __commonJS({
     exports2.isMap = isMap2;
     exports2.isNode = isNode;
     exports2.isPair = isPair;
-    exports2.isScalar = isScalar;
+    exports2.isScalar = isScalar2;
     exports2.isSeq = isSeq;
   }
 });
@@ -1503,7 +1503,7 @@ var require_stringify = __commonJS({
         props.push(doc.directives.tagString(tag2));
       return props.join(" ");
     }
-    function stringify2(item, ctx, onComment, onChompKeep) {
+    function stringify3(item, ctx, onComment, onChompKeep) {
       if (identity.isPair(item))
         return item.toString(ctx, onComment, onChompKeep);
       if (identity.isAlias(item)) {
@@ -1532,7 +1532,7 @@ var require_stringify = __commonJS({
 ${ctx.indent}${str2}`;
     }
     exports2.createStringifyContext = createStringifyContext;
-    exports2.stringify = stringify2;
+    exports2.stringify = stringify3;
   }
 });
 
@@ -1542,7 +1542,7 @@ var require_stringifyPair = __commonJS({
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyPair({ key, value }, ctx, onComment, onChompKeep) {
       const { allNullValues, doc, indent, indentStep, options: { commentString, indentSeq, simpleKeys } } = ctx;
@@ -1564,7 +1564,7 @@ var require_stringifyPair = __commonJS({
       });
       let keyCommentDone = false;
       let chompKeep = false;
-      let str2 = stringify2.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
+      let str2 = stringify3.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
       if (!explicitKey && !ctx.inFlow && str2.length > 1024) {
         if (simpleKeys)
           throw new Error("With simple keys, single line scalar must not span more than 1024 characters");
@@ -1616,7 +1616,7 @@ ${indent}:`;
         ctx.indent = ctx.indent.substring(2);
       }
       let valueCommentDone = false;
-      const valueStr = stringify2.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
+      const valueStr = stringify3.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
       let ws = " ";
       if (keyComment || vsb || vcb) {
         ws = vsb ? "\n" : "";
@@ -1757,7 +1757,7 @@ var require_addPairToJSMap = __commonJS({
     "use strict";
     var log3 = require_log();
     var merge2 = require_merge();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var identity = require_identity();
     var toJS = require_toJS();
     function addPairToJSMap(ctx, map2, { key, value }) {
@@ -1793,7 +1793,7 @@ var require_addPairToJSMap = __commonJS({
       if (typeof jsKey !== "object")
         return String(jsKey);
       if (identity.isNode(key) && ctx?.doc) {
-        const strCtx = stringify2.createStringifyContext(ctx.doc, {});
+        const strCtx = stringify3.createStringifyContext(ctx.doc, {});
         strCtx.anchors = /* @__PURE__ */ new Set();
         for (const node2 of ctx.anchors.keys())
           strCtx.anchors.add(node2.anchor);
@@ -1860,12 +1860,12 @@ var require_stringifyCollection = __commonJS({
   "../../node_modules/yaml/dist/stringify/stringifyCollection.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyCollection(collection, ctx, options) {
       const flow = ctx.inFlow ?? collection.flow;
-      const stringify3 = flow ? stringifyFlowCollection : stringifyBlockCollection;
-      return stringify3(collection, ctx, options);
+      const stringify4 = flow ? stringifyFlowCollection : stringifyBlockCollection;
+      return stringify4(collection, ctx, options);
     }
     function stringifyBlockCollection({ comment: comment2, items }, ctx, { blockItemPrefix, flowChars, itemIndent, onChompKeep, onComment }) {
       const { indent, options: { commentString } } = ctx;
@@ -1890,7 +1890,7 @@ var require_stringifyCollection = __commonJS({
           }
         }
         chompKeep = false;
-        let str3 = stringify2.stringify(item, itemCtx, () => comment3 = null, () => chompKeep = true);
+        let str3 = stringify3.stringify(item, itemCtx, () => comment3 = null, () => chompKeep = true);
         if (comment3)
           str3 += stringifyComment.lineComment(str3, itemIndent, commentString(comment3));
         if (chompKeep && comment3)
@@ -1957,7 +1957,7 @@ ${indent}${line}` : "\n";
         }
         if (comment2)
           reqNewline = true;
-        let str2 = stringify2.stringify(item, itemCtx, () => comment2 = null);
+        let str2 = stringify3.stringify(item, itemCtx, () => comment2 = null);
         reqNewline || (reqNewline = lines.length > linesAtValue || str2.includes("\n"));
         if (i < items.length - 1) {
           str2 += ",";
@@ -3318,7 +3318,7 @@ var require_stringifyDocument = __commonJS({
   "../../node_modules/yaml/dist/stringify/stringifyDocument.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyDocument(doc, options) {
       const lines = [];
@@ -3333,7 +3333,7 @@ var require_stringifyDocument = __commonJS({
       }
       if (hasDirectives)
         lines.push("---");
-      const ctx = stringify2.createStringifyContext(doc, options);
+      const ctx = stringify3.createStringifyContext(doc, options);
       const { commentString } = ctx.options;
       if (doc.commentBefore) {
         if (lines.length !== 1)
@@ -3355,7 +3355,7 @@ var require_stringifyDocument = __commonJS({
           contentComment = doc.contents.comment;
         }
         const onChompKeep = contentComment ? void 0 : () => chompKeep = true;
-        let body = stringify2.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
+        let body = stringify3.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
         if (contentComment)
           body += stringifyComment.lineComment(body, "", commentString(contentComment));
         if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
@@ -3363,7 +3363,7 @@ var require_stringifyDocument = __commonJS({
         } else
           lines.push(body);
       } else {
-        lines.push(stringify2.stringify(doc.contents, ctx));
+        lines.push(stringify3.stringify(doc.contents, ctx));
       }
       if (doc.directives?.docEnd) {
         if (doc.comment) {
@@ -3408,7 +3408,7 @@ var require_Document = __commonJS({
     var applyReviver = require_applyReviver();
     var createNode = require_createNode();
     var directives = require_directives();
-    var Document = class _Document {
+    var Document2 = class _Document {
       constructor(value, replacer, options) {
         this.commentBefore = null;
         this.comment = null;
@@ -3698,7 +3698,7 @@ var require_Document = __commonJS({
         return true;
       throw new Error("Expected a YAML collection as document contents");
     }
-    exports2.Document = Document;
+    exports2.Document = Document2;
   }
 });
 
@@ -5063,13 +5063,13 @@ var require_compose_node = __commonJS({
 var require_compose_doc = __commonJS({
   "../../node_modules/yaml/dist/compose/compose-doc.js"(exports2) {
     "use strict";
-    var Document = require_Document();
+    var Document2 = require_Document();
     var composeNode = require_compose_node();
     var resolveEnd = require_resolve_end();
     var resolveProps = require_resolve_props();
     function composeDoc(options, directives, { offset, start, value, end }, onError) {
       const opts = Object.assign({ _directives: directives }, options);
-      const doc = new Document.Document(void 0, opts);
+      const doc = new Document2.Document(void 0, opts);
       const ctx = {
         atKey: false,
         atRoot: true,
@@ -5108,7 +5108,7 @@ var require_composer = __commonJS({
     "use strict";
     var node_process = require("process");
     var directives = require_directives();
-    var Document = require_Document();
+    var Document2 = require_Document();
     var errors = require_errors();
     var identity = require_identity();
     var composeDoc = require_compose_doc();
@@ -5297,7 +5297,7 @@ ${end.comment}` : end.comment;
           this.doc = null;
         } else if (forceDoc) {
           const opts = Object.assign({ _directives: this.directives }, this.options);
-          const doc = new Document.Document(void 0, opts);
+          const doc = new Document2.Document(void 0, opts);
           if (this.atDirectives)
             this.onError(endOffset, "MISSING_CHAR", "Missing directives-end indicator line");
           doc.range = [0, endOffset, endOffset];
@@ -5499,7 +5499,7 @@ var require_cst_scalar = __commonJS({
 var require_cst_stringify = __commonJS({
   "../../node_modules/yaml/dist/parse/cst-stringify.js"(exports2) {
     "use strict";
-    var stringify2 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
+    var stringify3 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
     function stringifyToken(token) {
       switch (token.type) {
         case "block-scalar": {
@@ -5552,7 +5552,7 @@ var require_cst_stringify = __commonJS({
         res += stringifyToken(value);
       return res;
     }
-    exports2.stringify = stringify2;
+    exports2.stringify = stringify3;
   }
 });
 
@@ -5630,7 +5630,7 @@ var require_cst = __commonJS({
     var FLOW_END = "";
     var SCALAR = "";
     var isCollection = (token) => !!token && "items" in token;
-    var isScalar = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
+    var isScalar2 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
     function prettyToken(token) {
       switch (token) {
         case BOM:
@@ -5714,7 +5714,7 @@ var require_cst = __commonJS({
     exports2.FLOW_END = FLOW_END;
     exports2.SCALAR = SCALAR;
     exports2.isCollection = isCollection;
-    exports2.isScalar = isScalar;
+    exports2.isScalar = isScalar2;
     exports2.prettyToken = prettyToken;
     exports2.tokenType = tokenType;
   }
@@ -7219,7 +7219,7 @@ var require_public_api = __commonJS({
   "../../node_modules/yaml/dist/public-api.js"(exports2) {
     "use strict";
     var composer = require_composer();
-    var Document = require_Document();
+    var Document2 = require_Document();
     var errors = require_errors();
     var log3 = require_log();
     var identity = require_identity();
@@ -7282,7 +7282,7 @@ var require_public_api = __commonJS({
       }
       return doc.toJS(Object.assign({ reviver: _reviver }, options));
     }
-    function stringify2(value, replacer, options) {
+    function stringify3(value, replacer, options) {
       let _replacer = null;
       if (typeof replacer === "function" || Array.isArray(replacer)) {
         _replacer = replacer;
@@ -7302,12 +7302,12 @@ var require_public_api = __commonJS({
       }
       if (identity.isDocument(value) && !_replacer)
         return value.toString(options);
-      return new Document.Document(value, _replacer, options).toString(options);
+      return new Document2.Document(value, _replacer, options).toString(options);
     }
     exports2.parse = parse3;
     exports2.parseAllDocuments = parseAllDocuments;
     exports2.parseDocument = parseDocument2;
-    exports2.stringify = stringify2;
+    exports2.stringify = stringify3;
   }
 });
 
@@ -7316,7 +7316,7 @@ var require_dist = __commonJS({
   "../../node_modules/yaml/dist/index.js"(exports2) {
     "use strict";
     var composer = require_composer();
-    var Document = require_Document();
+    var Document2 = require_Document();
     var Schema = require_Schema();
     var errors = require_errors();
     var Alias = require_Alias();
@@ -7332,7 +7332,7 @@ var require_dist = __commonJS({
     var publicApi = require_public_api();
     var visit2 = require_visit();
     exports2.Composer = composer.Composer;
-    exports2.Document = Document.Document;
+    exports2.Document = Document2.Document;
     exports2.Schema = Schema.Schema;
     exports2.YAMLError = errors.YAMLError;
     exports2.YAMLParseError = errors.YAMLParseError;
@@ -9921,7 +9921,11 @@ function processEvents(meter, events, period) {
 }
 
 // ../core/dist/provider-registry.js
-var PROVIDER_IDS = ["stripe", "metronome", "lago", "orb", "openmeter", "polar", "chargebee", "threescale"];
+var PROVIDER_IDS = ["stripe", "metronome", "lago", "orb", "openmeter", "polar", "chargebee"];
+var REMOVED_PROVIDERS = {
+  threescale: "Kirbege no longer reads 3scale: Red Hat ends its maintenance in 2027, and the reader had never run against a real 3scale account. The changelog says which version removed it"
+};
+var removedProvider = (name3) => typeof name3 === "string" && Object.hasOwn(REMOVED_PROVIDERS, name3) ? REMOVED_PROVIDERS[name3] : void 0;
 
 // ../core/dist/labels.js
 var isStripeDashboardUrl = (url2) => typeof url2 === "string" && /^https:\/\/dashboard\.stripe\.com\/(test\/)?(invoices|customers|subscriptions)\/(in|cus|sub)_[A-Za-z0-9]+$/.test(url2);
@@ -29820,7 +29824,7 @@ function parseRecording(text3, source, opts = {}) {
         throw new RecordingError(`${where}: sentAt "${sentAt}" is not an ISO-8601 time with a timezone`);
     }
     const arrival = sentAt === void 0 ? {} : { receivedAt: sentAt };
-    const refusedOutcome = rec.outcome === "rejected" || rec.outcome === "failed" ? rec.outcome : void 0;
+    const refusedOutcome = rec.outcome === "rejected" ? "rejected" : rec.outcome === "failed" || rec.outcome === "unknown" ? "failed" : void 0;
     if (refusedOutcome && !opts.keepRefused)
       return;
     const before = out.length;
@@ -30290,8 +30294,6 @@ var plan = external_exports.strictObject({
   polar: external_exports.strictObject({ meter: external_exports.string().min(1).optional(), price: external_exports.string().min(1).optional() }).optional(),
   /** The Chargebee metered item price (ID) of this plan's usage. */
   chargebee: external_exports.strictObject({ itemPrice: external_exports.string().min(1).optional() }).optional(),
-  /** The 3scale metric (system name, e.g. "hits") whose variable cost is this plan's usage charge. */
-  threescale: external_exports.strictObject({ metric: external_exports.string().min(1).optional() }).optional(),
   /** The Stripe price(s) this plan describes, for `kirbege drift --from stripe`. Ignored when pricing scenarios. */
   stripe: external_exports.strictObject({
     /** The metered usage price, by ID (price_...)... */
@@ -30382,7 +30384,8 @@ var scenario = external_exports.strictObject({
 var testFileSchema = external_exports.strictObject({
   version: external_exports.literal(1),
   meter: meterOverrides.extend({ eventName: external_exports.string().min(1) }),
-  plans: external_exports.record(external_exports.string(), plan),
+  // Optional: a config for `drill`, `record` or `scan` prices nothing. A command that prices says which plan it lacks.
+  plans: external_exports.record(external_exports.string(), plan).default({}),
   /** Optional: a file may hold only the meter and plans, for `kirbege record --config` and `drift --from stripe`/`import`. */
   scenarios: external_exports.array(scenario).default([]),
   /**
@@ -30520,7 +30523,28 @@ ${external_exports.prettifyError(spec.error)}`);
   });
   return { ...raw, scenarios };
 }
+function refuseRemovedProviders(raw, sourceName) {
+  if (!raw || typeof raw !== "object")
+    return;
+  const { assure, plans } = raw;
+  if (assure && typeof assure === "object") {
+    for (const key of ["usage", "invoices"]) {
+      const named = assure[key];
+      const gone = removedProvider(named);
+      if (gone)
+        throw new ConfigError(`Invalid ${sourceName}: assure.${key} is "${String(named)}". ${gone}.`);
+    }
+  }
+  if (plans && typeof plans === "object") {
+    for (const [name3, plan2] of Object.entries(plans)) {
+      const link = plan2 && typeof plan2 === "object" ? Object.keys(plan2).find((key) => removedProvider(key)) : void 0;
+      if (link)
+        throw new ConfigError(`Invalid ${sourceName}: plans.${name3} has a "${link}" link. ${removedProvider(link)}. Remove the link.`);
+    }
+  }
+}
 function parseTestFile(raw, sourceName = "config", opts = {}) {
+  refuseRemovedProviders(raw, sourceName);
   const result = testFileSchema.safeParse(expandEventsFiles(raw, sourceName, opts));
   if (!result.success) {
     throw new ConfigError(`Invalid ${sourceName}:
@@ -31434,7 +31458,7 @@ var PROVIDER_MATRIX = [
     modelled: true,
     facts: {
       dedupeKey: { value: "The identifier, whichever customer or meter sends it; the first value is kept and a repeat gets HTTP 400", basis: "verified", checked: "2026-12-09", doc: "docs/stripe-verification.md", note: STRIPE_PROBE_2 },
-      identifierScope: { value: "Unique across the account: an identifier already used on another meter, by the same customer, gets HTTP 400 and is not counted there", basis: "verified", checked: "2026-12-09", doc: "docs/stripe-verification.md", note: `${STRIPE_PROBE_2}. Stripe's docs give no scope.`, ref: "https://docs.stripe.com/api/billing/meter-event/create", model: true },
+      identifierScope: { value: "Unique across the account: an identifier already used on another meter, by the same customer, gets HTTP 400 and is not counted there", basis: "verified", checked: "2026-12-09", doc: "docs/stripe-verification.md", note: `${STRIPE_PROBE_2}. Stripe's docs give no scope. The v1 and v2 endpoints share identifiers: one sent through either is refused as a repeat by the other (test mode, 20 December 2026).`, ref: "https://docs.stripe.com/api/billing/meter-event/create", model: true },
       dedupeWindow: { value: "At least 24 hours (rolling)", basis: "docs", checked: "2026-12-09", note: "The window's length is not measured: it needs two runs a day apart.", ref: "https://docs.stripe.com/api/billing/meter-event/create", model: 24 },
       maxAge: { value: "35 days before the send time, exactly", basis: "verified", checked: "2026-11-30", doc: "docs/stripe-verification.md", note: STRIPE_PROBE, model: 35 },
       futureSkew: { value: "5 minutes after the send time, exactly", basis: "verified", checked: "2026-11-30", doc: "docs/stripe-verification.md", note: STRIPE_PROBE, model: 5 },
@@ -31550,17 +31574,6 @@ var PROVIDER_MATRIX = [
       dedupeKey: { value: "Not modelled: Chargebee's ingest rules cannot be checked against its source", basis: "unknown" },
       lateEvents: { value: "Usage dated in a period already invoiced is stored but never invoiced, unless the invoice is regenerated", basis: "docs", ref: "https://apidocs.chargebee.com/docs/api/usages" },
       reads: { value: "Usages and invoices for an item price; GET only, live needs --allow-live-read", basis: "docs", note: "Built from Chargebee's published OpenAPI specification; not run against Chargebee." }
-    }
-  },
-  {
-    id: "threescale",
-    label: "3scale",
-    modelled: false,
-    facts: {
-      dedupeKey: { value: "Not modelled: 3scale counts reported hits in its own backend (apisonator), not read here", basis: "unknown" },
-      invoiceClose: { value: "Monthly: usage is billed as one variable-cost line per application and metric; lines that cost nothing are not written", basis: "source", ref: "https://github.com/3scale/porta (app/lib/finance/variable_cost.rb @ 0fb2ef9)" },
-      lateEvents: { value: "Variable costs are billed once per period (variable_cost_paid_until); usage counted after that is never billed. Applications in a trial are not billed for usage", basis: "source", ref: "https://github.com/3scale/porta (app/lib/finance/variable_cost.rb @ 0fb2ef9)" },
-      reads: { value: "Application usage stats and invoices with line items; GET only, live needs --allow-live-read", basis: "source", note: "Built from 3scale/porta @ 0fb2ef9 (API docs and representers); not run against 3scale. 3scale reaches end of life in 2027." }
     }
   }
 ];

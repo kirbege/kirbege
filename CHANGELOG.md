@@ -1,7 +1,194 @@
 # Changelog
 
 Changes that matter to someone using Kirbege: the CLI, the packages, the report format and the hub. Versions
-follow [semantic versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
+follow [semantic versioning](https://semver.org/). Kirbege is in beta: before 1.0, a minor version may change
+behaviour.
+
+## 0.2.3
+
+### Removed
+
+- **Kirbege no longer reads 3scale.** Red Hat ends 3scale's maintenance in 2027, and the reader, written from
+  3scale's source code, had never run against a real 3scale account, so nothing it found could be confirmed.
+  `--usage-from threescale`, `--invoices-from threescale`, `assure: { usage: threescale }` and a plan's
+  `threescale:` link are refused with a sentence that says so; so are `init --provider threescale`,
+  `providers threescale` and `migrate compare` with it on either side. `THREESCALE_ACCESS_TOKEN` and
+  `THREESCALE_ADMIN_URL` are no longer read. Usage and invoices exported from 3scale to files are compared as
+  before, with `--provider-usage` and `--invoices`: remove the plan's link and name the files.
+
+### Fixed
+
+- `ledger check` reads `period: closing` as `assure` and `ledger export` do: last month until the meter's grace
+  after its end has passed. Just after a month ended, it checked the new month and warned that no row fell inside it.
+- **A send that got no answer is no longer read as delivered.** A production send log writes
+  `"outcome":"unknown"` for a request that got no answer (a timeout, a dropped connection). `assure` read such a
+  line as accepted, so the event was reported only where the provider's count was read and came up short. It is
+  now read as [the docs describe](docs/revenue-assurance.md#events-stripe-refused): sent, with nothing known of
+  what became of it. The finding is **potential** until the provider's count or the invoice shows the event missing
+  (confirmed) or there (no finding), and there is none when a later send under the same identifier was accepted.
+  A run over such a log can now exit 1 where it passed before.
+- **`check` no longer says of a failed send that it never arrived.** A send that a real provider failed (a 5xx,
+  a 408, a 409) or left unanswered, with no later send of it accepted, is a finding of its own,
+  `failed_not_resent`: still a problem, and worded as what it is, usage that is counted only if the provider took
+  the event before failing. `never_resent` keeps what was refused, and what a recorder's fault kept out in a test
+  recording. A line with `"outcome":"unknown"` was counted among the accepted events and is now among these.
+- **A Metronome run split by more than 20 values of a group key no longer fails.** Metronome takes at most 20
+  values in one usage query (it answers more with a 400, "Please supply between 1 and 20 group_by.values"; measured
+  in a sandbox on 20 December 2026, though its reference page says 200). The reader asked for up to 200 at once, so
+  `assure` with `splitBy` and 21 or more values stopped on that answer. It now asks 20 at a time and adds the
+  answers up. The limit of 200 values in all is unchanged.
+- **Two price checks compared amounts as floating-point numbers.** `drift --from lago` compared the plan's base fee
+  and minimum charge with Lago's as JavaScript numbers, and `import --from stripe` decided the same way whether a
+  plan in the file had changed. Two amounts that differ past a number's sixteen digits were then the same amount:
+  no drift reported, and "unchanged" for a plan that was not. Both compare exact decimals now, as the Stripe drift
+  check did. A tier bound or an allowance goes into the plan file as a number only where that loses no digit, and
+  as text where it would.
+- **A quantity that is not a number is no longer read as zero.** Where a reader asks whether a line bills any units
+  or an amount is nothing, an empty field counted as 0 (as JavaScript converts it). It is now what a missing one
+  already was: not known to be zero.
+- **Hub: `GET /api/v1/causes` no longer returns `confirmedMinor` and `potentialMinor`.** Each was usage not billed
+  less over-billing, so a cause with 100.00 each way read 0: nothing confirmed. `confirmedUnderMinor`,
+  `confirmedOverMinor`, `potentialUnderMinor` and `potentialOverMinor` beside them were right and are what to read.
+- **An error about an amount too large to hold exactly names the amount.** Converting a report to another number of
+  decimals named the amount after it had been rounded (…992 for …993).
+
+### Changed
+
+- `init --provider metronome` writes the plan's `metronome:` lines (billable metric, product) to fill in, commented out
+  until they hold your IDs. A drill scenario that differs for several customers says which customer lost units and
+  which was billed beyond the reference.
+- `ledger export --totals` says how many lines of totals it wrote, one per customer, and that billable and not
+  billable usage (and a pricing dimension) are summed apart: it said "10 customer totals" for 8 customers.
+- **A drill's check line under a scenario that passed** now reads `· check, billed anyway:`, so the line itself
+  says it is not a loss: the totals match the baseline, and the usage was billed through other requests.
+- **`migrate compare`** prints a hint under a customer that one provider alone bills and that has no name: a
+  `name` column in the customer map shows who it is.
+- **A customer map reads your ID under the names your own files give it.** The map's column for your ID may now be
+  called `customer_id`, `org_id`, `team_id` or `tenant_id`, as a usage export's customer column may. A column named
+  plainly `id` is read as yours when no column has one of the known names, so an accounts table exported as it is
+  (`id,name,stripe_customer_id`) is a map already. A bare `id` is never read as the provider's ID. A file with no
+  header that is read is refused with the header it has.
+- **`scan` says what exit code 1 means.** A scan that finds a confirmed gap ends with 1. It now says so on standard
+  error ("Exit code 1: 2 confirmed findings. The scan itself completed"), as `assure` does, with `--json` too, where
+  nothing else on the screen said what had happened. Standard output is unchanged.
+- **`ledger export` names the flag for a connection string held in another variable.** When
+  `KIRBEGE_DATABASE_URL` is not set, the message names `--database-url-env`, and says so when `DATABASE_URL` is
+  set. `init` names the variable where it suggests the export, and the `billable` line for rows you do not bill.
+- **The report's first line names every plan customers were priced with.** With customers on several plans
+  (`customerPlans`, or plans read from the invoices) it read "plan starter", the plan of those not listed, as if
+  that plan had priced everyone. It now reads "plans by customer: scale (4), starter (5)". With one plan, and in the
+  report's JSON, nothing changes.
+- **`ledger check` says how many rows are marked not billable.** Its first line read "279 rows, 267 billable",
+  which left the other 12 to be taken for rows outside the period. It now reads "267 billable (12 marked not
+  billable)"; `--json` has the count as `notBillableRows`.
+- **`init` says that the customer map's file is yours to write.** With `--customers map:<file>` and no such file
+  yet, its next steps name the file and where its layout is described.
+- **"Check first" says which of its findings are not in its amount.** Under "What to do", the line for findings
+  that are not confirmed counts the potential ones and those to investigate, beside the money of the potential ones
+  alone: "24.00 USD over-billed · 3 findings" read as three over-charges. It now ends "(1 to investigate, not in the
+  amount)". No total changes.
+- **An amount's direction is written in words wherever the report gives one.** The list of causes and the "act
+  before" lines gave it as a sign ("confirmed +65.00 USD", "potential −1,379.00 USD") while the totals and each
+  finding gave it in words, so one report had three conventions. They now read "confirmed 65.00 USD not billed" and
+  "potential 1,379.00 USD over-billed". The Markdown report's tables read the same way ("15.00 USD over-billed"
+  in place of "−15.00 USD"), and so does each line of a scan ("not billed 6.00 USD", "over-billed 15.00 USD"). The
+  JSON is unchanged: amounts there stay signed.
+- **The totals line says how many records it leaves out.** With customers that have no billing customer, the
+  report's count of records is lower than `ledger check`'s for the same export. The line under it now reads "Not
+  in these totals: 1 customer with no billing customer, and their 39 records".
+- **`import` prints the plan it wrote.** After "plan standard: updated usage from price_…" come the plan's lines
+  as the file now has them, so the price that was read is on the screen. For Stripe, Metronome and Lago.
+- **`import` under another name removes the placeholder plan.** `init` writes a placeholder plan named `standard`.
+  Importing as `payg=price_…` left both in the file: `assure` then refused the config for the placeholder's mark,
+  and `drift` listed it as linked to nothing. The placeholder is now removed and the import says so. A plan
+  without the mark, one that `assure.plan` names, and any plan in a file with test scenarios are left alone.
+- **An excess the size of the usage you do not bill is a cause of its own.** When a provider counted more than
+  your billable records by the same quantity your records mark as not billable, the finding now says that this
+  usage looks to have been sent and billed, in its title, its evidence and its next step, and it is grouped under
+  its own cause (`non_billable_counted`) with its own advice. It was reported under "billed for more usage than
+  your records show", with the match as one evidence line. It stays potential: two totals of the same size do not
+  show that the same events were counted. No amount changes.
+- **The report lists the money by customer.** With findings for more than one customer, "By customer, largest
+  first" gives each customer's amounts by class and direction, ten at most, before the causes. The rows add up to
+  the totals above them.
+- **A wrong-price finding shows the plan's calculation.** "plan starter prices them at 260.00" is followed by
+  "(130000 requests × 0.002, after 50000 included)" when the plan's side is one rate or one tier. Several tiers
+  are in the finding's method, as before.
+- **A scan says that it does not check the price.** Under its amounts and in its closing paragraph: a scan
+  compares quantities and has no plan to compare a price with.
+- **`migrate compare` says why a charge differs where the numbers show it.** Usage charges that differ at the same
+  quantity read "the same quantity on both, so the price or a tier differs", and a base fee that one side does
+  not bill reads "Metronome bills no base fee".
+- **`customers --from --to` says why customers were left unpaired,** in counts: the paired field is empty on them,
+  holds a value nobody on the other side has, or holds a value several customers share. Field names and counts
+  only, as before.
+- **A drill explains a check line under a scenario that passes.** "4 events failed or were refused and never
+  reached Stripe afterwards" under "Billed the same as the baseline" read as a contradiction. A line now says that
+  the totals match, so that usage was billed through other requests.
+- **A config needs no `plans` when nothing is priced.** `drill -c`, `record --config` and the like refused a file
+  without the line. `assure` on a config with no plan says so, in place of "Several plans are defined ()".
+- **In a drill's "no answer arrives" scenarios, a client that is not a Stripe SDK gets no status line.** The
+  recorder let the answer begin with a 200 and broke it off, which Stripe's SDKs need so that they do not retry by
+  themselves. A job that calls the API with `fetch` and looks only at the status took the request for delivered
+  and passed the scenario untested. Its connection is now dropped with no answer, as a lost answer really arrives.
+  Stripe's SDKs are answered as before.
+- **`ledger export` suggests the check with no arguments** when the config already names the file and the period:
+  `kirbege ledger check` reads them, and the customer map, from the config.
+- **A scan's findings name the price on their lines.** In the JSON, `price` is the ID of the price the compared
+  lines bill at. The scan does not check a price; `import --from stripe --plan <name>=<that ID> --dry-run` prints
+  it as Stripe holds it.
+- **`assure`'s exit-code line says how many of the findings it counts.** With findings below `failOn` as well, it
+  reads "3 of the 4 open findings are of confirmed confidence" in place of "3 open findings", which read as one
+  gone missing under a headline of four.
+- **`migrate compare` says what exit code 1 means,** on standard error, as `assure` and `scan` do: the comparison
+  completed, and the report is written.
+- **`ledger check` says which of its counts are of billable rows.** With rows marked not billable, the period
+  and ID lines read "267 billable rows inside" and "283 distinct on 283 billable rows", under a first line that
+  counts every row.
+- **A duplicate invoice's evidence adds up to its amount.** Each invoice's line showed its usage lines alone
+  ("quantity 2100000, 880.00") under a finding of 1,379.00. It now adds "other lines 499.00".
+- **`init` names the settings that are yours beside the placeholders:** `assure.period`, written as `last-month`,
+  and `ledgerColumns` for usage under your own column names.
+- **`init`'s consent line reads true before and after you give it.** The comment beside `allowLiveRead` said
+  "uncomment to consent" and still said so once the line was uncommented. It now says that consent is given once
+  the line has no leading "#".
+
+### Added
+
+- **`init --period`** writes the month to check as `assure.period` (`2026-03`, `closing`, ...), checked as
+  `assure` reads it; without it, `last-month` as before. So a config for a past month needs no edit by hand.
+- **`scan -o scan.json`** writes the scan's result to a file as JSON and still prints the report, as `assure -o`
+  does. `scan --json > scan.json` works as before.
+
+### Documentation
+
+- **The site and the README say that Kirbege is in beta.** The status page says what that means: published and
+  usable, still changing before 1.0, checked against provider test environments more than production use. The
+  home page, the start page, pricing, security and support pages and every page's footer link to it.
+- **A script for Stripe's saved API answers.** The website serves `stripe-to-files.mjs`, which writes
+  `provider-usage.csv` and `invoices.json` from a saved invoice list and saved meter event summaries, by the rules
+  the reconcile page lists. Run with no price ID, it lists the prices on the invoices' lines. It reads the files
+  you name and sends nothing anywhere.
+- **Quick start: from exports, with no key.** A page of its own for a first run from files, with the steps in
+  order: the config, a plan with a fee, included units and tiers, the customer map, the usage from an export or a
+  database, the provider's two files, the check and the run. The reconcile page keeps the reference for the two
+  files. The start page says which route fits what you have, and the home page leads to it.
+- **The Stripe quick start shows what to edit after `init`.** Your own column names and the rows you do not bill,
+  another month than the last, the customer map's file, and consent to read a live account. It shows the export
+  of rows from a database, says that the scan compares quantities and not the price, and describes the scan's JSON.
+- **The drill guide shows how to wrap a job you already have,** the smallest config a drill takes, which of its
+  outputs a program should read, and what `lost`, `lostLate`, `extra` and `moved` mean in it. It has a variant for
+  a job that reads its settings from the environment, says where the wrapper and the fixture go and how much
+  usage the fixture needs, and shows an excerpt of `drill.json`.
+- **The start page's routes are a table:** what you have, where to go, and what that route answers, with a row
+  for saved answers from Stripe's API. It says that a scan cannot tell whether a customer was billed for more or
+  less than they used.
+- **The Stripe quick start has a whole `kirbege.yml`** as it stands after `init` and `import`, with the step that
+  wrote each part, and says how to read a price from Stripe with a key alone (`import --dry-run`).
+- **The quick start from exports shows an invoice in the file's layout,** a quantity worked out from two columns,
+  where the script's files go, and the steps from a potential over-billing finding to an answer.
+- **The migration guide shows a price difference and a missing base fee** as the report prints them, and says
+  what `--include-unpaired` adds to the map.
 
 ## 0.2.2
 

@@ -21,7 +21,15 @@ export interface CustomerPairing {
   pairs: { customer: string; from: string; to: string }[];
   unpairedFrom: string[];
   unpairedTo: string[];
+  /**
+   * Why each side's unpaired customers were left out, as counts: the paired field is empty on them (`noValue`), holds
+   * a value no customer on the other side has (`noMatch`), or holds a value several customers share (`shared`: which
+   * of them is meant cannot be told). Counts only, never a value.
+   */
+  unpairedWhy?: { from: UnpairedWhy; to: UnpairedWhy };
 }
+
+export interface UnpairedWhy { noValue: number; noMatch: number; shared: number }
 
 const WEAK = new Set(['name']);
 
@@ -75,11 +83,35 @@ export function pairCustomers(from: ProviderCustomer[], to: ProviderCustomer[], 
     }
   }
   const pairedFrom = new Set(pairs.map((p) => p.from)), pairedTo = new Set(pairs.map((p) => p.to));
+  const valuesOf = (c: ProviderCustomer, field: string) => (field === 'id' ? [c.id] : c.fields[field] ?? []).filter(Boolean);
+  const why = (list: ProviderCustomer[], paired: Set<string>, field: string, other: Map<string, string[]> | undefined): UnpairedWhy => {
+    const w: UnpairedWhy = { noValue: 0, noMatch: 0, shared: 0 };
+    for (const c of list) {
+      if (paired.has(c.id)) continue;
+      const values = valuesOf(c, field);
+      if (!values.length) w.noValue++;
+      else if (!values.some((v) => other?.has(v))) w.noMatch++;
+      else w.shared++;
+    }
+    return w;
+  };
   return {
     fromCustomers: from.length, toCustomers: to.length, candidates, best, pairs,
     unpairedFrom: from.map((c) => c.id).filter((id) => !pairedFrom.has(id)).sort(),
     unpairedTo: to.map((c) => c.id).filter((id) => !pairedTo.has(id)).sort(),
+    ...(best ? { unpairedWhy: { from: why(from, pairedFrom, best.fromField, b.get(best.toField)), to: why(to, pairedTo, best.toField, a.get(best.fromField)) } } : {}),
   };
+}
+
+/** "1 has no metadata.workspace_id; 2 have one that no Metronome customer has as ingest_alias": why customers were left unpaired. */
+function whyText(w: UnpairedWhy, field: string, otherLabel: string, otherField: string): string {
+  const has = (k: number) => (k === 1 ? 'has' : 'have');
+  const article = (f: string) => (/^[aeiou]/i.test(f) ? 'an' : 'a');
+  return [
+    w.noMatch ? `${w.noMatch} ${has(w.noMatch)} ${article(field)} ${field} that no ${otherLabel} customer has as ${otherField}` : '',
+    w.noValue ? `${w.noValue} ${has(w.noValue)} no ${field}` : '',
+    w.shared ? `${w.shared} ${has(w.shared)} ${article(field)} ${field} that several customers share, so which one is meant cannot be told` : '',
+  ].filter(Boolean).join('; ');
 }
 
 /** The map CSV `migrate compare --map` reads: customers on one side only get an empty cell on the other. */
@@ -104,6 +136,8 @@ export function formatPairing(p: CustomerPairing, fromLabel: string, toLabel: st
   for (const c of p.candidates.slice(0, 6)) out.push(`  ${c === p.best ? '→' : ' '} ${fromLabel} ${c.fromField} = ${toLabel} ${c.toField}: ${c.matched} matched${c.ambiguous ? `, ${c.ambiguous} ambiguous (on several customers, not paired)` : ''}`);
   out.push('', `${p.pairs.length === Math.min(p.fromCustomers, p.toCustomers) && p.unpairedFrom.length === 0 && p.unpairedTo.length === 0 ? '✓' : '!'} Paired ${n(p.pairs.length)} through ${p.best.fromField} = ${p.best.toField}.`);
   if (p.unpairedFrom.length) out.push(`  ${p.unpairedFrom.length} only on ${fromLabel}: ${p.unpairedFrom.slice(0, 5).join(', ')}${p.unpairedFrom.length > 5 ? ', …' : ''}`);
+  if (p.unpairedFrom.length && p.unpairedWhy) out.push(`      why: ${whyText(p.unpairedWhy.from, p.best.fromField, toLabel, p.best.toField)}`);
   if (p.unpairedTo.length) out.push(`  ${p.unpairedTo.length} only on ${toLabel}: ${p.unpairedTo.slice(0, 5).join(', ')}${p.unpairedTo.length > 5 ? ', …' : ''}`);
+  if (p.unpairedTo.length && p.unpairedWhy) out.push(`      why: ${whyText(p.unpairedWhy.to, p.best.toField, fromLabel, p.best.fromField)}`);
   return `${out.join('\n')}\n`;
 }

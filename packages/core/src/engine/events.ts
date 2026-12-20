@@ -743,7 +743,9 @@ function notCounted(m: Matching, r: AppUsageRecord, subs: SubmittedEvent[]): voi
     title: shifted
       ? `Event ${r.id} happened in this period (${r.timestamp ?? 'undated'}) and was sent dated ${dropped.timestamp}, in the next: ${providerWord(input.rules?.provider)} bills it there, not here`
       : reported && unsettled.length > 0
-      ? `Event ${r.id} was sent, and the provider answered with an error (${answer(dropped)}${subs.length > 1 ? `; ${subs.length} attempts, none accepted` : ''})`
+      ? dropped.reason === 'send:failed'
+        ? `Event ${r.id} was sent, and no answer came${subs.length > 1 ? ` (${subs.length} attempts, none accepted)` : ''}`
+        : `Event ${r.id} was sent, and the provider answered with an error (${answer(dropped)}${subs.length > 1 ? `; ${subs.length} attempts, none accepted` : ''})`
       : delayed
       ? `Event ${r.id} was sent but arrived outside the window the provider bills this period from (${statusWords(dropped)})`
       : reported
@@ -751,7 +753,7 @@ function notCounted(m: Matching, r: AppUsageRecord, subs: SubmittedEvent[]): voi
         : `Event ${r.id} was sent but the provider would not count it (${statusWords(dropped)})`,
     expected: fmt(q), actual: '0', measure: 'units', units: q, times: [rowTime(r)],
     evidence: [rowEv(r), ...subs.map(sentEv), reported
-      ? { kind: 'provider_rejected', ref: dropped.reportedBy!, detail: dropped.refusedOnSend ? `the provider answered the request with an error: ${dropped.message}` : 'the provider\'s own error report lists this identifier as invalid' }
+      ? { kind: 'provider_rejected', ref: dropped.reportedBy!, detail: !dropped.refusedOnSend ? 'the provider\'s own error report lists this identifier as invalid' : dropped.reason === 'send:failed' ? 'the request got no answer, as the send log records' : `the provider answered the request with an error: ${dropped.message}` }
       : MODEL_PREDICTED,
     ...(reported && unsettled.length > 0 ? [{ kind: 'model', ref: 'send log', detail: ANSWER_UNSETTLED } satisfies Evidence] : [])],
   };

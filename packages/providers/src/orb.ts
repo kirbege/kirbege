@@ -20,7 +20,7 @@
  *     compared (docs.withorb.com/invoicing/threshold-invoicing, read 2026-12-16; not run against an account with them).
  *   - A price can be in a currency of the account's own (credits): its quantity is compared, its amount is not money.
  */
-import { Decimal } from '@kirbege/core';
+import { Decimal, isZero } from '@kirbege/core';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@kirbege/core';
 import { ReadOnlyClient, billedAhead, creditLine, currencyDigits, billsUnits, crossesEdge, heldInvoices, leftOutUsage, ms, toMinor, type ClientOptions, type InvoiceRead, subscriptionOf, type UsageRead, refundedElsewhere, usageTally } from './http.js';
 import { LONGEST_BILLING_PERIOD_DAYS, addMinor, exactMinor, plansBilled } from '@kirbege/core';
@@ -167,7 +167,7 @@ export async function fetchOrbInvoices(
         const billed = (credit: boolean) => exactMinor(items.reduce((sum, l) => sum.plus(l.adjusted_subtotal ?? l.subtotal).minus(l.partially_invoiced_amount ?? 0).minus(credit ? l.credits_applied ?? 0 : 0), new Decimal(0))
           .times(new Decimal(10).pow(digits)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(), `Orb invoice ${name}`);
         ahead.invoice(name, billed(false), billed(true));
-        creditAhead ||= items.some((l) => Number(l.credits_applied ?? 0) !== 0);
+        creditAhead ||= items.some((l) => !isZero(l.credits_applied ?? 0));
         roundings += items.length;
         continue;
       }

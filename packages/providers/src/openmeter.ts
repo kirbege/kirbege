@@ -22,7 +22,7 @@
  *   - A commitment detail line puts its money in totals.chargesTotal and leaves totals.amount at zero
  *     (billing/rating/service/detailedline.go; stdinvoice/sanity/amounts.go rejects anything else).
  */
-import { Decimal } from '@kirbege/core';
+import { Decimal, isZero } from '@kirbege/core';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@kirbege/core';
 import { ReadOnlyClient, creditLine, currencyDigits, billsUnits, heldInvoices, leftOutUsage, ms, toMinor, type ClientOptions, type InvoiceRead, type UsageRead, usageTally, meterKind, type MeterKind } from './http.js';
 import { LONGEST_BILLING_PERIOD_DAYS, addMinor, plansBilled } from '@kirbege/core';
@@ -89,7 +89,7 @@ export async function fetchOpenMeterUsage(
       if (ms(r.windowStart) < ms(period.start) || ms(r.windowEnd) > ms(period.end)) {
         // A day that only partly falls in the period: its usage cannot be split, so the total would be short.
         const straddles = ms(r.windowStart) < ms(period.end) && ms(r.windowEnd) > ms(period.start);
-        if (straddles && Number(r.value) !== 0) tally.unknown(who, 'the period does not start and end on whole UTC days, which OpenMeter\'s daily windows need', short.has(who) ? undefined : `OpenMeter counts ${who}'s usage in whole UTC days, and one crosses the period's edge: not compared.`);
+        if (straddles && !isZero(r.value)) tally.unknown(who, 'the period does not start and end on whole UTC days, which OpenMeter\'s daily windows need', short.has(who) ? undefined : `OpenMeter counts ${who}'s usage in whole UTC days, and one crosses the period's edge: not compared.`);
         if (straddles) short.add(who);
         continue;
       }

@@ -1,0 +1,50 @@
+{
+  "packages/pricing-engine/src/**": {
+    "lines": 99,
+    "branches": 99
+  },
+  "packages/core/src/engine/**": {
+    "lines": 99,
+    "branches": 96.8
+  },
+  "packages/core/src/proof.ts": {
+    "lines": 99,
+    "branches": 99
+  },
+  "packages/core/src/minor.ts": {
+    "lines": 99,
+    "branches": 99
+  },
+  "packages/core/src/settled.ts": {
+    "lines": 99,
+    "branches": 99
+  },
+  "packages/core/src/**": {
+    "lines": 98.3,
+    "branches": 91.7
+  },
+  "packages/stripe/src/**": {
+    "lines": 97,
+    "branches": 88
+  },
+  "packages/metronome/src/**": {
+    "lines": 95.5,
+    "branches": 77
+  },
+  "packages/providers/src/**": {
+    "lines": 98,
+    "branches": 86.7
+  },
+  "packages/cli/src/**": {
+    "lines": 94.1,
+    "branches": 83.5
+  },
+  "packages/recorder/src/**": {
+    "lines": 96.6,
+    "branches": 85.1
+  },
+  "apps/hub/src/**": {
+    "lines": 96,
+    "branches": 85
+  }
+}

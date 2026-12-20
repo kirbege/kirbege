@@ -114,7 +114,7 @@ export function recoveryFor(cause: string, ctx: RecoveryContext): Recovery {
   if (cause === 'count_disagrees') return { action: 'investigate', text: `Nothing to bill or credit for this: find out why ${P}'s count for ${ctx.customer} is not what their invoice bills. Read it again for the period, and check for events counted or cancelled after the invoice was finalized.` };
   if (cause === 'systematic_difference') return { action: 'fix_setup', text: 'Check that both sides count the same thing before reading any amount: the unit, a multiplier at the provider, the column your records are read from, and filters on one side. Then reconcile again.' };
   if (cause === 'other_period_invoice') return { action: 'investigate', text: `Compare the same period on both sides before acting: run ${ctx.customer} on the period their invoice covers (\`--customer-periods invoices\`). Nothing here shows a wrong bill.` };
-  if (cause === 'provider_excess' || cause === 'not_in_ledger') {
+  if (cause === 'provider_excess' || cause === 'non_billable_counted' || cause === 'not_in_ledger') {
     // The provider's count is its own; what is unproven is that the records are complete. So the first step is to find
     // the usage, never to credit it.
     const closes = ctx.periodEnd + (ctx.rules?.lateArrivalGraceSeconds ?? 0) * 1000;
@@ -123,6 +123,9 @@ export function recoveryFor(cause: string, ctx: RecoveryContext): Recovery {
     const fix = open
       ? `correct the usage before the invoice closes on ${day(closes)}${negativeNote(ctx)}, or credit it after.`
       : `credit it (a credit note or a balance adjustment).${ctx.invoiceClosed ? closedNote(ctx.rules?.provider, 'over') : ''}`;
+    if (cause === 'non_billable_counted') {
+      return { action: 'investigate', text: `The excess is the same quantity your records mark as not billable, so that usage looks to have been sent to ${P} and billed. Check what your sender leaves out before crediting anyone: the identifiers you send, or a recorded run, show the events. If it was sent, ${ctx.customer} is over-charged${size}: ${fix} Then make the sender apply the same rule as your records. If it was not sent, the excess is other usage your records lack: compare the two by day to find it.` };
+    }
     return { action: 'investigate', text: `Find the usage ${P} counted that your records lack before crediting anyone: compare the two by day, and by event where you have the identifiers. If your records are complete, ${ctx.customer} is over-charged${size}: ${fix} If your records miss usage, fix the export: nothing is owed.` };
   }
   if (cause === 'sent_ahead_of_usage') {

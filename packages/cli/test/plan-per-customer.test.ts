@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AssuranceReport } from '@kirbege/core';
+import { formatAssurance, type AssuranceReport } from '@kirbege/core';
 import { main } from '../src/cli.js';
 
 const at = { date_from: 1767225600, date_to: 1769903999 };
@@ -52,6 +52,21 @@ describe('a config with several plans', () => {
     // Asked again only for who is on another plan than the run's.
     expect(asked).toEqual(['acme pro-USD', 'bolt pro-USD', 'acme basic-USD']);
     expect(report.sources.billed).toBe('Chargebee pro-USD, basic-USD, by the customer\'s plan');
+    // The report's first line names every plan a customer was priced with: "plan pro", the run's own, read as if it
+    // had priced acme too.
+    expect(formatAssurance(report).split('\n')[0]).toBe('Revenue assurance · 2026-01-01 to 2026-02-01 · plans by customer: basic (1), pro (1)');
+    // With everyone on one plan, the line is as it was.
+    expect(formatAssurance({ ...report, customers: report.customers.map((c) => ({ ...c, plan: 'pro' })) }).split('\n')[0]).toBe('Revenue assurance · 2026-01-01 to 2026-02-01 · plan pro');
+    // A report over several prices at once (pricing by model) names them itself, as its plan: that is kept. Its rows
+    // are one for each customer and model.
+    const byModel = report.customers.map((c, i) => ({ ...c, dimension: { key: 'model', value: i ? 'b' : 'a' } }));
+    expect(formatAssurance({ ...report, plan: 'by model: a → pro, b → basic', customers: byModel }).split('\n')[0]).toBe('Revenue assurance · 2026-01-01 to 2026-02-01 · plan by model: a → pro, b → basic');
+    // The run's own plan is the one for customers no list names. Where every customer is on another, it priced
+    // nobody and the line does not name it (found by the financial review of 0.2.3: it read "plan starter").
+    expect(formatAssurance({ ...report, plan: 'starter' }).split('\n')[0]).toBe('Revenue assurance · 2026-01-01 to 2026-02-01 · plans by customer: basic (1), pro (1)');
+    expect(formatAssurance({ ...report, plan: 'starter', customers: report.customers.map((c) => ({ ...c, plan: 'pro' })) }).split('\n')[0]).toBe('Revenue assurance · 2026-01-01 to 2026-02-01 · plan pro');
+    // With no customer at all, the run's plan is all there is to name.
+    expect(formatAssurance({ ...report, plan: 'starter', customers: [] }).split('\n')[0]).toBe('Revenue assurance · 2026-01-01 to 2026-02-01 · plan starter');
   });
 
   it('plans that share a reference are not guessed between: nothing is confirmed at a price, and the report says what to do', async () => {
@@ -87,6 +102,25 @@ assure: { ledger: ledger.csv, period: 2026-01, usage: { file: counted.csv }, fai
     const code = await main(['assure', '-c', join(dir, 'kirbege.yml')], io as never);
     return { code, err };
   }
+
+  it('a config with no plan at all says so, and not that there are several', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kirbege-plan-'));
+    // No `plans`: a file written for drill or record, which price nothing, is a valid config.
+    writeFileSync(join(dir, 'kirbege.yml'), 'version: 1\nmeter: { eventName: tokens }\nassure: { ledger: ledger.csv, period: 2026-01, usage: { file: counted.csv } }\n');
+    writeFileSync(join(dir, 'ledger.csv'), 'id,customer,quantity,timestamp\ne1,acme,1000,2026-01-10T00:00:00Z\n');
+    writeFileSync(join(dir, 'counted.csv'), 'customer,quantity\nacme,1000\n');
+    let err = '';
+    const io = { stdout: () => {}, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-02-20T09:00:00Z'), env: {} };
+    expect(await main(['assure', '-c', join(dir, 'kirbege.yml')], io as never)).toBe(2);
+    expect(err).toContain('kirbege.yml defines no plan, and assure prices usage with one. Add your price under plans (https://kirbege.com/guides/config-reference/)');
+    expect(err).not.toContain('Several plans');
+    expect(err).not.toContain('import it');
+    // Reading Stripe, the price can be imported: the message says how.
+    err = '';
+    writeFileSync(join(dir, 'kirbege.yml'), 'version: 1\nmeter: { eventName: tokens }\nassure: { ledger: ledger.csv, period: 2026-01, usage: stripe }\n');
+    expect(await main(['assure', '-c', join(dir, 'kirbege.yml')], io as never)).toBe(2);
+    expect(err).toContain(', or import it: kirbege import --from stripe --plan <name>=price_...');
+  });
 
   it('names the setting as well as the flag, and the file for customers on different plans', async () => {
     const { code, err } = await stopped('');

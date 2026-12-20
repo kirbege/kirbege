@@ -259,9 +259,6 @@ const CONNECT_PROVIDERS = {
     env: [['POLAR_ACCESS_TOKEN', 'POLAR_ACCESS_TOKEN', '...']], keyNote: html`an organization access token`, plans: html`Copy the price from your Polar product.` },
   chargebee: { label: 'Chargebee', profile: false, link: '    chargebee: { itemPrice: your_id }       # where Chargebee counts this plan\'s usage\n', customers: '',
     env: [['CHARGEBEE_API_KEY', 'CHARGEBEE_API_KEY', '...'], ['CHARGEBEE_SITE', 'CHARGEBEE_SITE', 'your-site']], keyNote: html`a read-only API key and your site name`, plans: html`Copy the price from your Chargebee item price.` },
-  threescale: { label: '3scale', profile: false, link: '    threescale: { metric: your_system_name } # where 3scale counts this plan\'s usage\n', customers: '',
-    env: [['THREESCALE_ACCESS_TOKEN', 'THREESCALE_ACCESS_TOKEN', '...'], ['THREESCALE_ADMIN_URL', 'THREESCALE_ADMIN_URL', 'https://your-admin.3scale.net']],
-    keyNote: html`an access token with read-only permission on the Account Management, Analytics and Billing APIs, and your admin portal address`, plans: html`Copy the price from your 3scale application plan.` },
 };
 export type ConnectProvider = keyof typeof CONNECT_PROVIDERS;
 export const isConnectProvider = (p: unknown): p is ConnectProvider => typeof p === 'string' && Object.hasOwn(CONNECT_PROVIDERS, p);

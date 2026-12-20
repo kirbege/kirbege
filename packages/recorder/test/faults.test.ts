@@ -139,7 +139,7 @@ describe('in-process faults', () => {
     const fast = await startRecordingServer({ file: tmp(), now: NOW, unanswered: window, noSdkRetryInOutage: true, loseResponses: [2] });
     try {
       expect(await seen(plain.port, '/v1/billing/meter_events', form('a'))).toBe('');
-      const cut = await seen(fast.port, '/v1/billing/meter_events', form('a'));
+      const cut = await seen(fast.port, '/v1/billing/meter_events', form('a'), 'Stripe/v1 PythonBindings/11.4.0');
       expect(cut).toMatch(/^HTTP\/1\.1 200 /);
       expect(cut.toLowerCase()).toContain('stripe-should-retry: false');
       // The body never completes: a chunked answer with no final chunk.
@@ -152,8 +152,11 @@ describe('in-process faults', () => {
       expect(whole.split('\r\n\r\n')[1]).toMatch(/^(\{|1\r\n\{\r\n0)$/);
       // Another provider's client is not told anything by a Stripe header: its connection is dropped as before.
       expect(await seen(fast.port, '/v1/ingest', '[]')).toBe('');
+      // A client that is no Stripe SDK (fetch, curl) retries nothing by itself and gets no status line, so a job that
+      // looks only at the status cannot take the request for delivered.
+      expect(await seen(fast.port, '/v1/billing/meter_events', form('f'), 'node')).toBe('');
       // Either way the provider has the event.
-      expect([plain.recorded, fast.recorded]).toEqual([1, 4]);
+      expect([plain.recorded, fast.recorded]).toEqual([1, 5]);
     } finally {
       await plain.close();
       await fast.close();

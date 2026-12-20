@@ -112,7 +112,10 @@ describe('kirbege scan (Stripe, read-only)', () => {
     const text = formatScan(r);
     expect(text).toContain('Counted by Stripe but not billed, confirmed: 10.00 USD');
     expect(text).toContain('potential: 10.00 USD (not added to the confirmed amount)');
-    expect(text).toContain('Usage your app never sent, or that Stripe rejected, is invisible to it');
+    expect(text).toContain('usage your app never sent, or that Stripe rejected, is invisible to it');
+    // The way of each amount is in words, and the scan says what it does not check.
+    expect(text).toContain('counted 1300, billed 1250 · not billed 10.00 USD · in_a');
+    expect(text).toContain('The price itself is not checked');
   });
 
   it('compares a metered proration line (the usage before a price change) over its own dates, and finds usage that arrived after the change', async () => {
@@ -334,6 +337,11 @@ describe('kirbege scan (Stripe, read-only)', () => {
     const r = await scanStripe(new StripeClient(KEY, { fetch: fake().fetch }), { now: NOW });
     expect(r.findings[0]!.invoiceUrl).toBe('https://dashboard.stripe.com/test/invoices/in_a');
     expect(formatScan(r)).toContain('https://dashboard.stripe.com/test/invoices/in_a');
+  });
+
+  it('names the price on the lines of each finding: the scan does not check it, and the ID is what reads it', async () => {
+    const r = await scanStripe(new StripeClient(KEY, { fetch: fake().fetch }), { now: NOW });
+    expect(r.findings[0]!.price).toMatch(/^price_/);
   });
 
   it('a meter that went silent: nothing counted or billed in the latest period, after two periods with usage; to investigate, never money', async () => {

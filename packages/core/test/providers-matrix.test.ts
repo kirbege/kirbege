@@ -10,7 +10,7 @@ describe('provider capability matrix', () => {
 
   it('lists every provider Kirbege reads, and marks exactly the profiled ones as modelled', () => {
     expect(PROVIDER_MATRIX.map((p) => p.id)).toEqual([...PROVIDER_IDS]);
-    for (const g of ['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale']) expect(PROVIDER_IDS).toContain(g);
+    expect([...PROVIDER_IDS]).toEqual(['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee']);
     expect(PROVIDER_MATRIX.filter((p) => p.modelled).map((p) => p.id).sort()).toEqual([...METER_PROFILE_NAMES].sort());
   });
 

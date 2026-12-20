@@ -65,7 +65,7 @@ assure:
   period: 2026-03
   usage: { file: provider-usage.csv }     # what the provider counted
   invoices: { file: invoices.json }       # its invoices
-  customers: { file: customers.csv }      # your IDs → the provider's; leave out when your export has the provider's IDs
+  customers: { file: customers.csv }      # your IDs → the provider's; an accounts file with id,name,stripe_customer_id columns is one already. Leave out when your export has the provider's IDs
 ```
 
 ## 2. Export the usage
@@ -135,7 +135,7 @@ invoices, over-billing is at most `potential`: no reader there sees every way mo
 A lost amount is `confirmed` only next to an invoice that charges that customer for usage, a draft included: the
 invoice is what shows that they are billed, and that no discount, prepaid credit or trial would have covered it. With
 counts and no invoices, the same findings are `potential`, and each says what is not known. Nothing read by the Orb,
-OpenMeter, Polar, Chargebee or 3scale readers is confirmed, nor anything under volume tiers or in a run split by a
+OpenMeter, Polar or Chargebee readers is confirmed, nor anything under volume tiers or in a run split by a
 property or at a price change: those findings are `potential`, with the same amount and evidence.
 [What a confirmed finding needs](revenue-assurance.md#what-a-confirmed-finding-needs).
 

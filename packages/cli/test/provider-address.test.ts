@@ -20,7 +20,6 @@ const PROVIDERS: Record<string, { address: string; link: string; env: Record<str
   openmeter: { address: 'OPENMETER_URL', link: 'openmeter: { meter: x }', env: { OPENMETER_API_KEY: 'k' } },
   polar: { address: 'POLAR_API_URL', link: 'polar: { meter: x, price: y }', env: { POLAR_ACCESS_TOKEN: 'k' } },
   chargebee: { address: 'CHARGEBEE_API_URL', link: 'chargebee: { itemPrice: x }', env: { CHARGEBEE_API_KEY: 'k', CHARGEBEE_SITE: 'acme-test' } },
-  threescale: { address: 'THREESCALE_ADMIN_URL', link: 'threescale: { metric: x }', env: { THREESCALE_ACCESS_TOKEN: 'k' } },
 };
 
 async function assure(provider: string, address: string) {

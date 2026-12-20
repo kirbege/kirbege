@@ -227,7 +227,7 @@ was sent loses, doubles or moves usage:
 
 | Level | What it finds |
 |---|---|
-| problem | A send repeated under an identifier the provider already held, with more units than the first (the growth is not counted). A send that failed or was refused and never arrived afterwards. An event dated in a billing period that arrived after its invoice closed. On a meter that keeps the last value: a running total that fell |
+| problem | A send repeated under an identifier the provider already held, with more units than the first (the growth is not counted). A send that was refused, or that a fault of the recorder kept out, and never arrived afterwards. In a production send log, a send the provider failed (a 5xx) or left unanswered, with no later send of it accepted: counted only if the provider took it before failing, which the log does not say. An event dated in a billing period that arrived after its invoice closed. On a meter that keeps the last value: a running total that fell |
 | risk | Events with no identifier, or no time of their own. An identifier reused for other usage. An identifier sent again three times or more after the provider held it (the application takes "already exists" for a failure). On a meter that keeps one event per hour or day: events replaced by another value |
 | note | Events that arrived after their period ended and inside the grace period, with the margin. Failed sends with no identifier |
 

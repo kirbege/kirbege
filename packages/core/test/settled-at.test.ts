@@ -74,6 +74,17 @@ describe('a finding settled at one amount and worth more now', () => {
   });
 });
 
+describe('a report in another number of decimals', () => {
+  it('what a finding expected and found, where they are amounts, are converted exactly or refused by name', () => {
+    const report = reportSchema.parse(JSON.parse(JSON.stringify(run({ acme: [1500, 1000] }))));
+    const finding = { ...report.discrepancies[0]!, measure: 'amount_minor' as const, expected: '15000', actual: 'usd' };
+    const converted = (expected: string) => reportInDigits({ ...report, discrepancies: [{ ...finding, expected }] }, 3).discrepancies[0]!;
+    expect([converted('15000').expected, converted('15000').actual]).toEqual(['150000', 'usd']);
+    // 2^53 + 1 is not a number JavaScript holds: read as one, it would come back as 2^53.
+    expect(() => converted('9007199254740993')).toThrow('9007199254740993 minor units is outside the range that can be held exactly');
+  });
+});
+
 describe('settledApart', () => {
   const d = (amountMinor: number | null, action = 'credit', confidence = 'confirmed') => ({
     id: 'disc_00000000000000aa', title: 't', confidence, status: 'open', impact: { amountMinor, amount: null, currency: 'usd', direction: 'x', method: 'm' }, evidence: [], recovery: { action, text: 'all of it', deadline: '2026-03-01T00:00:00Z' },
@@ -104,6 +115,31 @@ describe('settledApart', () => {
     expect(rest!.recovery.text).toContain('The opposite was settled here before, 100 USD over-billed (disc_00000000000000aa): check whether that has to be undone as well.');
   });
 
+  it('each settled part says what it was settled at and what the run finds now', () => {
+    const [turned] = settledApart([d(4_000, 'invoice_item')], at(-10_000), 2);
+    expect(turned!.recovery).toEqual({ action: 'invoice_item', text: `Settled at 100 USD over-billed. This run finds the opposite, 40 USD not billed: that is ${restId('disc_00000000000000aa')}.` });
+    expect(turned!.evidence.at(-1)).toEqual({ kind: 'model', ref: 'settled before', detail: turned!.recovery.text });
+    const [grew] = settledApart([d(15_000)], at(10_000), 2);
+    expect(grew!.recovery.text).toBe(`Settled at 100 USD. The difference is 150 USD now: the rest is ${restId('disc_00000000000000aa')}.`);
+  });
+
+  it('settled in two parts that make up all of it: both stand, in the order they were settled, and nothing is left open', () => {
+    const rest = restId('disc_00000000000000aa');
+    const known = (id: string) => (id === 'disc_00000000000000aa' ? { settledMinor: 10_000 } : id === rest ? { settledMinor: 5_000 } : undefined);
+    const parts = settledApart([d(15_000)], known, 2);
+    expect(parts.map((x) => [x.id, x.impact.amountMinor, x.recovery.text])).toEqual([
+      ['disc_00000000000000aa', 10_000, 'Settled at 100 USD. The difference is 150 USD now.'],
+      [rest, 5_000, 'Settled at 50 USD. The difference is 150 USD now.'],
+    ]);
+    // A third part is what nobody has decided about, and names the two before it.
+    const more = settledApart([d(18_000, 'invoice_item')], known, 2);
+    expect(more.map((x) => [x.id, x.impact.amountMinor])).toEqual([['disc_00000000000000aa', 10_000], [rest, 5_000], [restId(rest), 3_000]]);
+    expect(more[2]!.recovery.text).toBe(`Bill 30 USD by hand. 100 USD not billed (disc_00000000000000aa), 50 USD not billed (${rest}) was settled before: only what is left is still to correct.`);
+    // One of the two settled the other way: that is said of the rest, though the other part was not.
+    const mixed = (id: string) => (id === 'disc_00000000000000aa' ? { settledMinor: 10_000 } : id === rest ? { settledMinor: -5_000 } : undefined);
+    expect(settledApart([d(18_000, 'invoice_item')], mixed, 2)[2]!.recovery.text).toContain('The opposite was settled here before, 100 USD not billed (disc_00000000000000aa), 50 USD over-billed');
+  });
+
   it('usage to send or cancel is not sent or cancelled for the rest: that would correct the settled part again', () => {
     for (const action of ['resend', 'cancel', 'fix_setup']) expect(settledApart([d(15_000, action)], at(10_000), 2)[1]!.recovery).toEqual({ action: 'investigate', text: expect.stringContaining('the other 50 USD') });
   });
@@ -124,16 +160,16 @@ describe('what a report shows as still to decide', () => {
     const text = formatAssurance(r);
     expect(text).toContain('2 discrepancies: 2 confirmed, 0 potential, 0 to investigate. 1 settled or ignored, not in the amounts below.');
     expect(text).toContain('Confirmed, not billed     10.00 USD');
-    expect(text).toMatch(/Causes, largest first:\n {2}1\. \[\w+\] 1 .*\(b\).*: confirmed \+10\.00 USD/);
+    expect(text).toMatch(/Causes, largest first:\n {2}1\. \[\w+\] 1 .*\(b\).*: confirmed 10\.00 USD not billed/);
     expect(text).not.toContain('50.00 USD');
     const md = formatAssuranceMarkdown(r);
     expect(md).toContain('| **Confirmed** | **0.00 USD** | **10.00 USD** |');
-    expect(md).toMatch(/\| 1 \| \+10\.00 USD \|/);
+    expect(md).toMatch(/\| 1 \| 10\.00 USD not billed \|/);
     expect(md).not.toContain('50.00 USD');
   });
 
   it('with nothing settled, nothing is said of it', () => {
     const all = formatAssurance(run({ a: [1400, 1000], b: [1100, 1000] }));
-    expect([all.includes('settled or ignored'), all.includes('Confirmed, not billed     50.00 USD'), all.includes('confirmed +50.00 USD')]).toEqual([false, true, true]);
+    expect([all.includes('settled or ignored'), all.includes('Confirmed, not billed     50.00 USD'), all.includes('confirmed 50.00 USD not billed')]).toEqual([false, true, true]);
   });
 });

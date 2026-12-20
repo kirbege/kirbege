@@ -48,7 +48,7 @@ describe('plansBilled', () => {
   });
 });
 
-/** Subscriptions (3scale: applications) counted and priced one by one: tiers and allowances start again on each. */
+/** Subscriptions counted and priced one by one: tiers and allowances start again on each. */
 describe('a customer billed on several subscriptions', () => {
   const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
   const FREE_1000 = { currency: 'usd', includedUnits: '1000', usage: { type: 'per_unit' as const, unitPrice: '0.01' } };

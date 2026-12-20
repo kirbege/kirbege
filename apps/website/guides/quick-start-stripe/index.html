@@ -38,7 +38,7 @@
     <article class="prose">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Quick start</span></nav>
       <h1>Quick start: Stripe</h1>
-      <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
+      <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
 
       <p class="lede">At the end you will have a report of what your Stripe billing missed or charged twice last month, priced, with what to do about each finding. Nothing is sent to Kirbege: it runs on your machine.</p>
       <!-- ai-prompt: stripe -->
@@ -46,14 +46,14 @@
       <h2 id="need">What you need</h2>
       <p>For <a href="#scan">the five-minute scan</a>, Node.js and the restricted key are enough. The usage records are for the full check in the steps after it.</p>
       <ul>
-        <li><strong>Node.js 22 or later.</strong></li>
+        <li><strong>Node.js 22 or later.</strong> Every command here is <code>npx kirbege …</code>: the first one downloads the package (npm prints that it will be installed), and nothing is installed globally.</li>
         <li><strong>Your usage records</strong> for last month: one row per usage event with the customer, the quantity and when it happened. Ideally also the identifier your app sends to Stripe with each meter event. <a href="/guides/export-your-usage/">How to export it</a>.</li>
         <li><strong>A restricted Stripe key</strong> (Developers → API keys → Create restricted key) with <b>Read</b> on <em>Billing Meters</em>, <em>Invoices</em>, <em>Prices</em>, <em>Customers</em> and <em>Subscriptions</em> (to tell a free trial from a loss). It starts with <code>rk_live_</code>. If you like, add <b>Read</b> on <em>Balance transaction sources</em>, so refunds made without a credit note are named. Kirbege refuses full secret keys for live data, and only ever reads. If you grant prepaid credit in Stripe, add <b>Read</b> on billing credits (credit grants) so the credit on invoices is compared with the grants; without it the report says credit was not compared, and the rest runs.</li>
       </ul>
 
       <h2 id="scan">Before you start: a five-minute scan</h2>
       <!-- ai-prompt: scan -->
-      <p>With only the restricted key, and no config or export, <code>kirbege scan</code> checks one link of the chain: whether each metered line on the past year's invoices billed what its meter counted (<code>--days 35</code> for just the last month).</p>
+      <p>With only the restricted key, and no config or export, <code>kirbege scan</code> checks one link of the chain: whether each metered line on the past year's invoices billed what its meter counted (<code>--days 35</code> for just the last month). It compares quantities. Whether the unit price is the one you sell is checked by the full reconciliation in the steps below, not by the scan.</p>
       <p>It also lists meters that counted usage before and nothing in the latest period while still invoiced, to investigate. Each finding links to the invoice in your Stripe Dashboard. Usage that reached Stripe after an invoice was finalized is counted but never billed, and the scan prices it with your own Stripe prices.</p>
 <pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...
 $ npx kirbege scan --allow-live-read</span>
@@ -64,36 +64,101 @@ Counted by Stripe but not billed, confirmed:
   10.00 USD
 
   [confirmed] cus_a · 2026-01-01 to 2026-02-01
-    counted 1300, billed 1250 · 10.00 USD · in_a</pre>
+    counted 1300, billed 1250 · not billed 10.00 USD · in_a</pre>
       <p>A gap is <b>confirmed</b> only when the line's period starts and ends on whole minutes, because Stripe's meter totals can only be read by the minute, and nothing else on the invoice could change what it is worth. A discount or billing credit on the invoice, a line that charges nothing when the key cannot read the subscription, a volume price, or a one-off charge made since for the same amount keeps it potential. A line that bills more than its meter now counts is never confirmed. The scan can't see usage your app never sent, or that Stripe refused; the steps below check that too.</p>
-      <p>A scan that finds a confirmed gap ends with exit code 1, and with 0 otherwise. The 1 is the result, not an error: the scan ran to the end, and a scheduled job can fail on it.</p>
+      <p>A scan that finds a confirmed gap ends with exit code 1, and with 0 otherwise. The 1 is the result, not an error: the scan ran to the end, and a scheduled job can fail on it. To keep the result, <code>npx kirbege scan --allow-live-read -o scan.json</code> prints the report and writes it to the file as JSON. (<code>--json</code> prints the JSON instead: notices go to standard error, so <code>--json &gt; scan.json</code> is a file of JSON alone.)</p>
+      <p><strong>Only a key, and you know your price?</strong> The scan does not compare it. <code>npx kirbege import --from stripe --plan standard=price_... --allow-live-read --dry-run</code> prints the price as Stripe holds it (the rate, tiers and currency) and writes nothing, so you can read it against your price list. The price’s ID is <code>price</code> on each finding in the scan’s JSON (<code>npx kirbege scan -o scan.json</code>); with no findings, it is in Stripe under Product catalog, on the usage price.</p>
+      <p>In the JSON, <code>findings</code> has one entry per finding: its <code>confidence</code> (<code>confirmed</code>, <code>potential</code> or <code>investigate</code>), the <code>customer</code>, <code>invoice</code>, <code>meter</code> and <code>period</code>, what the meter <code>counted</code> and the line <code>invoiced</code>, a sentence saying <code>why</code>, the <code>price</code> on the lines (its ID) and <code>amountMinor</code>. Amounts are whole numbers in the currency’s smallest unit, so 1000 is 10.00 USD: positive for usage counted and not billed, negative for more billed than counted, and <code>null</code> when it could not be priced. <code>totals</code> holds the sums for each currency, confirmed and potential apart, and <code>invoices</code>, <code>lines</code> and <code>compared</code> say how much was read.</p>
       <p>Trying it in test mode with a test clock? Stripe leaves test-clock invoices out of its invoice list, so pass the clock: <code>npx kirbege scan --test-clock clock_...</code> scans that clock's customers at the clock's time.</p>
+
+      <h2 id="in-order">The whole run, in order</h2>
+      <p>For the most common case: usage in a Postgres table under your own account IDs, an accounts table that holds each account’s Stripe customer ID, and a restricted live key. Steps 1 to 4 below explain each command; this is the order to run them in. Replace the table and column names with yours.</p>
+<pre class="code"><span class="c"># 1. The config, for March 2026 (the default is last month)</span>
+<span class="c">$ npx kirbege init --provider stripe --ledger usage.csv --unit tokens --customers map:customers.csv --period 2026-03</span>
+<span class="c"># the map: your ID beside Stripe's (an account with no Stripe ID is left out; its usage is then listed to investigate)</span>
+<span class="c">$ psql "$DATABASE_URL" -c "copy (select id as account_id, stripe_customer_id, name from accounts where stripe_customer_id is not null) to stdout with csv header" &gt; customers.csv</span>
+<span class="c"># 2. Your price, from Stripe</span>
+<span class="c">$ export STRIPE_SECRET_KEY=rk_live_...</span>
+<span class="c">$ npx kirbege import --from stripe --plan standard=price_... --allow-live-read</span>
+<span class="c"># now edit kirbege.yml: ledgerColumns (your usage table's columns, and billable for rows you do not bill),</span>
+<span class="c"># and remove the "#" before allowLiveRead. ledger export reads both, so edit before it runs.</span>
+<span class="c"># 3. Your usage, summed per customer in the database (read-only)</span>
+<span class="c">$ npx kirbege ledger export --table usage_events --totals --database-url-env DATABASE_URL</span>
+<span class="c">$ npx kirbege ledger check</span>
+<span class="c"># 4. The report</span>
+<span class="c">$ npx kirbege assure -o report.json</span></pre>
+      <p>Every command takes its answers as flags, so the whole run works in a script or an agent with no terminal. <code>assure</code> ends with exit code 1 when it has findings at <code>failOn</code>: the run completed, and the 1 is its result. Your usage already in a CSV? Skip <code>ledger export</code>, and put the file where <code>--ledger</code> says. Your Stripe customers carry your ID in their metadata? Use <code>--customers stripe-metadata:account_id</code> and skip the map.</p>
 
       <h2 id="init">1. Create the config</h2>
 <pre class="code"><span class="c">$ npx kirbege init</span>
-Billing provider (stripe, metronome, lago, orb, openmeter, polar, chargebee, threescale)? [stripe]
+Billing provider (stripe, metronome, lago, orb, openmeter, polar, chargebee)? [stripe]
 Your usage export (CSV or JSON Lines)? [usage.csv]
 What do you meter (tokens, API requests, GPU-hours...)? [units] <b>tokens</b>
 How does your export name customers: provider (cus_...), map:&lt;file.csv&gt;, or stripe-metadata:&lt;key&gt;? [provider]</pre>
       <p>For the last question: if your records use Stripe's <code>cus_...</code> IDs, keep <code>provider</code>. If they use your own IDs, see <a href="/guides/map-customer-ids/">Map your customer IDs</a>; the quickest is usually <code>stripe-metadata:account_id</code> when your Stripe customers carry your ID in their metadata.</p>
-      <p>This writes <code>kirbege.yml</code>. In a script or CI, pass the answers as flags instead: <code>npx kirbege init --provider stripe --ledger usage.csv --unit tokens --customers stripe-metadata:account_id</code>.</p>
+      <p>This writes <code>kirbege.yml</code>. In a script, CI or an agent with no terminal, pass the answers as flags instead, with the month if it is not last month:</p>
+<pre class="code"><span class="c">$ npx kirbege init --provider stripe --ledger usage.csv --unit tokens --customers map:customers.csv --period 2026-03</span></pre>
+      <p><code>--period</code> takes a month (<code>2026-03</code>), <code>last-month</code> (what <code>init</code> writes without it), or <code>closing</code> for a job that runs every day (<a href="/guides/run-it-every-day/">Run it every day</a>).</p>
+      <p>Your records use your own IDs and you will map them with a file? Write the map before or after <code>init</code>, as you like: <code>init</code> puts the file’s name in the config and does not read or write the file.</p>
+      <p><code>init</code> asks nothing else. The rest is in the file it wrote, for you to edit when your data needs it: your usage table’s own column names and the rows you do not bill, another month than the last, the customer map’s file, and your consent to read a live account.</p>
+<pre class="code"><span class="k">ledgerColumns:</span>
+  <span class="k">customer:</span> account_id
+  <span class="k">quantity:</span> tokens
+  <span class="k">timestamp:</span> created_at
+  <span class="k">id:</span> event_id
+  <span class="k">billable:</span> not(is_internal)           <span class="c"># a true/false column that marks usage you do not bill</span>
+<span class="k">assure:</span>
+  <span class="k">period:</span> 2026-03                      <span class="c"># init --period 2026-03 writes this; without it, last-month; for a daily run, closing (<a href="/guides/run-it-every-day/">Run it every day</a>)</span>
+  <span class="k">customers:</span> { file: customers.csv }   <span class="c"># init --customers map:customers.csv writes this line; the file is yours to write</span>
+  <span class="k">allowLiveRead:</span> true                  <span class="c"># init writes it commented out: remove the "#" to read a live account, read-only</span></pre>
+      <p>These are parts of the file, not all of it. <a href="#whole-file">The whole file</a>, as it stands after step 2, is at the end of that step.</p>
+      <p>The customer map is a CSV with your ID and Stripe’s: <a href="/guides/map-customer-ids/#file">a mapping file</a> has its headers and an export from Postgres. With a restricted live key, <code>assure</code> needs <code>allowLiveRead</code> in the file or <code>--allow-live-read</code> on the command; a test-mode key needs neither.</p>
 
       <h2 id="price">2. Bring in your price</h2>
       <p>Find your metered price's ID in Stripe (Product catalog → your product → the usage price, <code>price_...</code>) and import it:</p>
 <pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...
 $ npx kirbege import --from stripe --plan standard=price_1Qx... --allow-live-read</span></pre>
-      <p>This replaces the placeholder plan with your real price (tiers, packages and all) and sets <code>meter.eventName</code> from the price's meter. Use <code>--plan standard=my_lookup_key</code> if you use lookup keys, and add <code>--base-price standard=price_...</code> if the plan has a flat monthly fee. Later, check the two still agree:</p>
+      <p>This replaces the placeholder plan with your real price (tiers, packages and all), prints the plan it wrote, and sets <code>meter.eventName</code> from the price's meter. Import under another name than <code>standard</code> if you like, such as <code>--plan payg=price_...</code>: the placeholder <code>init</code> wrote is then removed, so the file holds one plan. Use <code>--plan standard=my_lookup_key</code> if you use lookup keys, and add <code>--base-price standard=price_...</code> if the plan has a flat monthly fee. Later, check the two still agree:</p>
 <pre class="code"><span class="c">$ npx kirbege drift --from stripe --allow-live-read</span>
 ✓ standard → price_1Qx... (meter mtr_...)
     usage charges match at 6 quantities (0 to 100000)
 
 No drift: the Stripe catalog matches the config.</pre>
+      <p id="whole-file">After these two steps, a whole <code>kirbege.yml</code> for usage in a database table, your own customer IDs mapped by a file, and a live key looks like this. The comments say which step wrote each part:</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span>
+  <span class="k">eventName:</span> tokens                    <span class="c"># import set it, from the price's meter</span>
+  <span class="k">profile:</span> stripe
+  <span class="k">unit:</span> tokens
+<span class="k">plans:</span>
+  <span class="k">standard:</span>                            <span class="c"># import wrote the plan</span>
+    <span class="k">currency:</span> usd
+    <span class="k">usage:</span> { type: per_unit, unitPrice: "0.00001" }
+    <span class="k">stripe:</span> { price: price_1Qx... }
+<span class="k">ledgerColumns:</span>                         <span class="c"># yours: your usage table's columns</span>
+  <span class="k">customer:</span> account_id
+  <span class="k">quantity:</span> tokens
+  <span class="k">timestamp:</span> created_at
+  <span class="k">id:</span> event_id
+  <span class="k">billable:</span> not(is_internal)           <span class="c"># leave the line out if you bill every row</span>
+<span class="k">assure:</span>
+  <span class="k">ledger:</span> usage.csv                    <span class="c"># init; ledger export writes this file in step 3</span>
+  <span class="k">period:</span> 2026-03                      <span class="c"># yours: init writes last-month</span>
+  <span class="k">usage:</span> stripe                        <span class="c"># init: what Stripe counted, read with the key</span>
+  <span class="k">invoices:</span> stripe
+  <span class="k">customers:</span> { file: customers.csv }   <span class="c"># init --customers map:customers.csv</span>
+  <span class="k">allowLiveRead:</span> true                  <span class="c"># yours: consent to read the live account, read-only</span>
+  <span class="k">failOn:</span> confirmed</pre>
+      <p>Without <code>billable</code>, every row counts as usage you bill, internal and test traffic included.</p>
 
       <h2 id="export">3. Check your usage export</h2>
-      <p><strong>No export yet?</strong> For a first run, one total per customer is enough. Name your usage table’s columns in <code>kirbege.yml</code> (<code>ledgerColumns: { customer: account_id, quantity: tokens, timestamp: created_at, id: event_id }</code>) and <code>npx kirbege ledger export --table usage_events --totals</code> sums the month in Postgres, BigQuery or Snowflake, read-only, and writes the file: one line per customer, and the rows stay in your database. <a href="/guides/export-your-usage/#export">Export your usage</a> has the details.</p>
-      <p>With an export of rows, put last month's where the config points (<code>usage.csv</code>) and check it:</p>
+      <p><strong>No export yet?</strong> For a first run, one total per customer is enough. Name your usage table’s columns in <code>kirbege.yml</code> (<code>ledgerColumns: { customer: account_id, quantity: tokens, timestamp: created_at, id: event_id }</code>) and <code>npx kirbege ledger export --table usage_events --totals</code> sums the month in Postgres, BigQuery or Snowflake, read-only, and writes the file: one line per customer, and the rows stay in your database. A <code>billable</code> rule in <code>ledgerColumns</code> holds for totals too: usage it marks not billable is summed apart, and is not counted as billable. The Postgres connection string is read from <code>KIRBEGE_DATABASE_URL</code>, or from the variable <code>--database-url-env</code> names. <a href="/guides/export-your-usage/#export">Export your usage</a> has the details.</p>
+      <p>Set <code>ledgerColumns</code> and <code>assure.period</code> before the export: it reads both, and an export run before they are set reads the wrong columns or month.</p>
+      <p>For the rows themselves, which is what lets events be matched one by one, leave <code>--totals</code> out. The command reads the columns <code>ledgerColumns</code> names, for the month <code>assure.period</code> names, and writes the file <code>assure.ledger</code> names, so it needs no <code>--period</code> and no <code>-o</code>:</p>
+<pre class="code"><span class="c">$ npx kirbege ledger export --table usage_events --database-url-env DATABASE_URL</span></pre>
+      <p>With an export of rows, from that command or your own, put the month's where the config points (<code>usage.csv</code>) and check it:</p>
 <pre class="code"><span class="c">$ npx kirbege ledger check</span>
-usage.csv: 48210 rows (CSV), 48102 billable, 312 customers, 9120443 units
+usage.csv: 48210 rows (CSV), 48102 billable (108 marked not billable), 312 customers, 9120443 units
 Columns: customer ← customer, quantity ← tokens, timestamp ← created_at, id ← request_id
 Period 2026-01-01T00:00:00Z – 2026-02-01T00:00:00Z: 48102 rows inside, 0 before, 0 after
 
@@ -110,8 +175,9 @@ Compared: what Stripe counted; invoices: quantities, usage prices and base fees.
   Confirmed, not billed     1,284.50 USD
 
 Causes, largest first:
-  1. [critical] 1 customer was billed for less usage than your records show (acct_88): confirmed +1,212.00 USD
+  1. [critical] 1 customer was billed for less usage than your records show (acct_88): confirmed 1,212.00 USD not billed
      → ...</pre>
+      <p>To keep the whole report as JSON, for a program or for <code>npx kirbege explain</code>, run <code>npx kirbege assure -o report.json</code>. With a live key the run first says that it reads live data, read-only. It ends with exit code 1 when it has findings at or above <code>failOn</code>: the run completed, and the 1 is its result.</p>
       <p>Each finding has a <b>How to recover</b> line: send the usage again before a deadline, bill it by hand, or credit the customer. <a href="/guides/how-discrepancies-work/">How discrepancies work</a> explains confirmed, potential and investigate, and how amounts are calculated.</p>
       <p>The report ends with its <b>chain coverage</b>: which of the four links it checked (recorded → sent, sent → counted, counted → invoiced, and the invoice close), and what would check the rest.</p>
       <p>The command exits 1 when there are confirmed findings (<code>failOn: confirmed</code>, which <code>init</code> writes), which is what a scheduled job needs: it fails on missing usage your data proves, which can be found before the invoice closes. Over-billing read from Stripe is never confirmed, so set <code>failOn: potential</code> to hear of it too.</p>
@@ -168,7 +234,7 @@ Causes, largest first:
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

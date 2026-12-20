@@ -123,11 +123,17 @@ billing side. The applications' records, and so Kirbege's ledger, are the same i
 - its own pricing (`pricing.ts`)
 - the billing contract's rules (`oracle.ts`)
 
-`test/independence.test.ts` fails if the oracle or anything that produces expectations imports `@kirbege/*`,
-`decimal.js` or a file outside that set. The oracle's prices are checked against amounts worked out by hand
-(`test/oracle.test.ts`). The contract itself (`src/contract.ts`) is data: the oracle prices it, the simulated
-provider builds its prices from it, and the Kirbege config is rendered from it, just as a user writes a plan from
-their price sheet.
+`test/independence.test.ts` fails if the oracle or anything that produces expectations brings in `@kirbege/*`,
+`decimal.js` or a file outside that set, by an import, a re-export, `import()` or `require()`; it reads each file's
+syntax tree, so quotes and line breaks make no difference, and a module named only when the code runs fails too. The
+oracle's prices are checked against amounts worked out by hand (`test/oracle.test.ts`). The contract itself
+(`src/contract.ts`) is data: the oracle prices it, the simulated provider builds its prices from it, and the Kirbege
+config is rendered from it, just as a user writes a plan from their price sheet.
+
+**What that independence covers.** The simulated provider bills with the oracle's own pricing (`stripe-sim.ts`
+imports `oracle/pricing.ts`). So the suite sets Kirbege against a second, separately written calculation of the
+same contract, and says nothing about how Stripe itself rounds or prices: that is measured against Stripe in test
+mode ([stripe-verification.md](../stripe-verification.md)), and listed there where it is not.
 
 ### The usage event
 
@@ -196,7 +202,7 @@ For each injected fault, `assess.ts` checks five things:
 |---|---|
 | **Detected** | A finding on the right meter has an expected category, is for an affected customer and names what the fault touched: one of its usage keys, or the invoice. |
 | **Customer** | Every customer with a non-zero expected impact has such a finding. |
-| **Amount** | Per customer, the findings' impacts add up to the oracle's figure within one cent per finding, since each finding is rounded on its own. The oracle's figure is what should have been billed minus what was billed: the oracle prices the correct usage and the faulted usage itself. |
+| **Amount** | Per customer, the findings' impacts add up to the oracle's figure to the minor unit, however many findings there are. (Until 19 December 2026 a cent was allowed for each finding, on the reasoning that each is rounded on its own. Measured that day, none of the 42 amounts in the suite used it: every one was exact.) The oracle's figure is what should have been billed minus what was billed: the oracle prices the correct usage and the faulted usage itself. |
 | **Confidence** | Every matching finding has an acceptable confidence. |
 | **Evidence** | Every matching finding has evidence, and the evidence names the touched events or invoice. |
 

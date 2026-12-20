@@ -14,11 +14,11 @@ import { maxOf, minOf } from './extent.js';
 import { parseRecording, type RecordedEvent, type RecordingOptions } from './recorded.js';
 
 export type SendCheckName =
-  | 'resend_grew' | 'never_resent' | 'after_invoice_closed' | 'total_fell'
+  | 'resend_grew' | 'never_resent' | 'failed_not_resent' | 'after_invoice_closed' | 'total_fell'
   | 'window_replaced' | 'no_identifier' | 'no_timestamp' | 'identifier_reused' | 'refused_repeatedly'
   | 'arrived_in_grace' | 'failed_without_identifier' | 'window_repeated' | 'counted_again';
 
-/** problem: usage the provider did not count, by its answer or its rules. risk: a way of sending that loses or doubles usage when something fails. */
+/** problem: usage the provider did not count, by its answer or its rules, or whose send failed and was not repeated. risk: a way of sending that loses or doubles usage when something fails. */
 export type SendCheckLevel = 'problem' | 'risk' | 'note';
 
 export interface SendFinding {
@@ -75,8 +75,16 @@ interface Sent {
   /** The event's own time; null when it has none the provider can read. */
   ts: number | null;
   q: Decimal | null;
-  /** A fault or an error kept it from the provider. */
+  /** A fault or an error kept it from the provider, or no answer came. */
   failed: boolean;
+  /**
+   * Failed, and the log does not say whether the provider took it: a real provider's 5xx, or no answer at all, can
+   * come after the event was counted. Not so in a recording: there the recorder is the provider and names the fault
+   * that kept the request from it.
+   */
+  open: boolean;
+  /** The answer, for an example's line: "HTTP 503", "no answer". */
+  answered: string;
   /** The provider answered it with a refusal. */
   refused: boolean;
   hasId: boolean;
@@ -111,19 +119,23 @@ function read(text: string, source: string, opts: RecordingOptions): { sessions:
     // One line at a time: the line number is kept, and a file with several sessions is read session by session.
     const { session: _only, ...lineOpts } = opts;
     const events = parseRecording(line, source, { ...lineOpts, keepRefused: true }).map((e) => ({ ...e, ...(e.refused ? { refused: { ...e.refused, ref: `${source}:${idx + 1}` } } : {}) }));
-    const rec = JSON.parse(line) as { session?: unknown; status?: unknown; outcome?: unknown; sentAt?: unknown; provider?: unknown };
+    const rec = JSON.parse(line) as { session?: unknown; status?: unknown; outcome?: unknown; sentAt?: unknown; provider?: unknown; fault?: unknown };
     if (opts.session !== undefined && String(rec.session ?? '') !== opts.session) return;
     requests++;
     if (typeof rec.provider === 'string' && provider === undefined) provider = rec.provider;
     const status = typeof rec.status === 'number' ? rec.status : undefined;
-    const failed = rec.outcome === 'failed';
+    // "unknown" is what a send log writes when no answer came: a failed send with no status.
+    const failed = rec.outcome === 'failed' || rec.outcome === 'unknown';
     const refused = !failed && (rec.outcome === 'rejected' || (status !== undefined && status >= 400));
+    // A 5xx, a timeout (408), a conflict (409) or no answer does not say whether the event was taken; a 429 says it was not.
+    const open = failed && typeof rec.fault !== 'string' && (status === undefined || status >= 500 || status === 408 || status === 409);
+    const answered = status !== undefined ? `HTTP ${status}` : 'no answer';
     if (failed) failedLines++;
     const at = typeof rec.sentAt === 'string' ? (parseTimestamp(rec.sentAt) ?? NaN) : NaN;
     const session = rec.session === undefined || rec.session === null ? '' : String(rec.session);
     const list = sessions.get(session) ?? [];
     for (const e of events) {
-      list.push({ e, line: idx + 1, at, ts: e.timeAssumed ? null : parseTimestamp(e.timestamp), q: quantityOf(e.quantity), failed, refused, hasId: !/^(auto|unreadable|missing-[a-z-]+):/.test(e.id), lacksRequiredId: /^missing-[a-z-]+:/.test(e.id) });
+      list.push({ e, line: idx + 1, at, ts: e.timeAssumed ? null : parseTimestamp(e.timestamp), q: quantityOf(e.quantity), failed, refused, open, answered, hasId: !/^(auto|unreadable|missing-[a-z-]+):/.test(e.id), lacksRequiredId: /^missing-[a-z-]+:/.test(e.id) });
     }
     sessions.set(session, list);
   });
@@ -238,6 +250,8 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
     const grown = new Map<string, Sent>();
     const repeats = new Map<string, { n: number; s: Sent }>();
     const unsettled = new Map<string, Sent>();
+    // Of those, the attempt whose answer leaves open whether the provider took the event, where one did.
+    const openAttempt = new Map<string, Sent>();
     // Refused for want of the identifier the provider requires: the same event sent again is refused again, and no
     // identifier ties a later send to it. It never arrived, unless the same usage (customer, event name, quantity
     // and time) is sent later with its identifier and taken: the application put the request right.
@@ -250,7 +264,11 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
       }
       const id = s.e.idempotencyKey ?? s.e.id;
       const prior = held.get(id);
-      if (s.failed || (s.refused && !prior)) { unsettled.set(id, s); continue; }
+      if (s.failed || (s.refused && !prior)) {
+        unsettled.set(id, s);
+        if (s.open) openAttempt.set(id, s);
+        continue;
+      }
       const forgotten = prior && dedupe !== null && !Number.isNaN(s.at) && !Number.isNaN(prior.at) && s.at - prior.at > dedupe * HOUR;
       if (!prior || forgotten) {
         if (!s.refused) {
@@ -340,8 +358,15 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
       const units = replaces ? leftOut([s], holds) : new Map([[s, s.q!.minus(before.q!)]]);
       if (units.has(s)) tally('resend_grew', s, units.get(s) ?? null, `${before.e.quantity} were counted under it (line ${before.line})`);
     }
-    const never = [...[...unsettled].filter(([id]) => !held.has(id)).map(([, s]) => s), ...notSentAgain(refusedWithoutId, items)];
-    for (const [s, units] of leftOut(never, holds)) tally('never_resent', s, units, s.failed ? 'failed' : 'refused');
+    const dropped = [...unsettled].filter(([id]) => !held.has(id));
+    const never = [...dropped.map(([, s]) => s), ...notSentAgain(refusedWithoutId, items)];
+    // What a real provider failed or left unanswered may have been taken all the same: told apart from what was refused.
+    const open = new Map(dropped.flatMap(([id, s]) => (openAttempt.has(id) ? [[s, openAttempt.get(id)!] as const] : [])));
+    for (const [s, units] of leftOut(never, holds)) {
+      const o = open.get(s);
+      if (o) tally('failed_not_resent', o, units, o.answered);
+      else tally('never_resent', s, units, s.failed ? 'failed' : 'refused');
+    }
 
     // Usage dated in a period that arrived after the period ended.
     // It belongs to one period, the one that ends first after its time: later ends are not asked about it again.
@@ -424,6 +449,11 @@ export function checkRecording(text: string, source: string, opts: SendCheckOpti
       title: (t) => `${plural(t.events, 'event')} failed or ${t.events === 1 ? 'was' : 'were'} refused and never reached ${providerWord} afterwards: ${units(t)}`,
       advice: 'Each was sent, got an error, and its identifier is not in the log again. Keep a failed send until it is accepted, for longer than the provider\'s worst outage, and alert on what is left over.',
     },
+    failed_not_resent: {
+      level: 'problem',
+      title: (t) => `${plural(t.events, 'event')} got a server error or no answer from ${providerWord}, and no later send of ${t.events === 1 ? 'it' : 'them'} was accepted: ${units(t)}, counted only if ${providerWord} took ${t.events === 1 ? 'it' : 'them'} before failing`,
+      advice: 'A 5xx or a timeout can come after the provider took the event, so the log does not say whether it was counted. The provider\'s count does: `kirbege assure` compares it with your ledger. Keep a failed send until it is accepted, under the same identifier, for longer than the provider\'s worst outage, and alert on what is left over.',
+    },
     after_invoice_closed: {
       level: 'problem',
       title: (t) => `${plural(t.events, 'event')} dated in a billing period reached ${providerWord} more than ${span(grace || 60_000)} after it ended: ${units(t, 'is', 'are')} not on that period's invoice`,
@@ -504,7 +534,7 @@ export function formatSendCheck(r: SendCheckResult): string {
   out.push('');
   const count = (l: SendCheckLevel) => r.findings.filter((f) => f.level === l).length;
   if (r.findings.length === 0) out.push('Nothing found in how the usage was sent.');
-  else out.push(`${plural(count('problem'), 'problem')}, ${plural(count('risk'), 'risk')}, ${plural(count('note'), 'note')}. Problems are usage the provider did not count, or counted twice, by its answer in the log or by its rules as Kirbege models them; nothing here is a measured loss.`);
+  else out.push(`${plural(count('problem'), 'problem')}, ${plural(count('risk'), 'risk')}, ${plural(count('note'), 'note')}. Problems are usage the provider did not count, or counted twice, by its answer in the log or by its rules as Kirbege models them, and usage whose send failed and was not repeated; nothing here is a measured loss.`);
   for (const f of r.findings) {
     out.push('');
     out.push(`${MARK[f.level]} ${f.title}`);

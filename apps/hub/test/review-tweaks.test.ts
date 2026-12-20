@@ -86,8 +86,9 @@ describe('the integrations page', () => {
     expect([stripe, lago].every((t) => t.includes(' failOn: confirmed upload:'))).toBe(true);
     // Nothing read from Orb is confirmed yet: a job set to fail on that would stay green.
     expect(text((await b.get(`${org.base}/connect?provider=orb`)).text)).toContain('failOn: potential # nothing read from Orb is confirmed yet upload:');
-    expect(text((await b.get(`${org.base}/connect?provider=threescale`)).text)).toContain('THREESCALE_ADMIN_URL');
-    // Anything else falls back to Stripe.
+    expect(text((await b.get(`${org.base}/connect?provider=chargebee`)).text)).toContain('CHARGEBEE_SITE');
+    // Anything else falls back to Stripe, a provider no longer read among them.
+    expect(text((await b.get(`${org.base}/connect?provider=threescale`)).text)).toContain('usage: stripe');
     expect(text((await b.get(`${org.base}/connect?provider=__proto__`)).text)).toContain('usage: stripe');
   });
 });

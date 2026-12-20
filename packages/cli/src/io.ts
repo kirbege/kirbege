@@ -7,7 +7,7 @@ import type { FetchLike } from '@kirbege/stripe';
 import type { HubFetch } from './hub-client.js';
 import type { PgFactory } from './ledger-export.js';
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.2.3';
 export const EXIT = { ok: 0, failed: 1, usage: 2 } as const;
 
 export interface Io {

@@ -55,6 +55,31 @@ describe('import --from stripe', () => {
     expect(await one('ugx', '500')).toEqual({ currency: 'ugx', usage: { type: 'per_unit', unitPrice: '5' }, stripe: { price: 'price_usage' } });
   });
 
+  it('removes the placeholder plan init wrote when the price is imported under another name', async () => {
+    const init = `version: 1
+meter:
+  eventName: your_event_name          # PLACEHOLDER: the meter event name
+  profile: stripe
+plans:
+  # Your price. Import it instead: npx kirbege import --from stripe --plan standard=price_...
+  standard:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.01" }   # PLACEHOLDER: your price
+assure:
+  ledger: usage.csv
+`;
+    const imported = await importStripePlans(client(), [{ plan: 'payg', price: 'price_usage' }]);
+    const { text, changes } = mergeImport(init, imported, 'kirbege.yml');
+    expect(changes.at(-1)).toBe('plan standard: removed (the placeholder `kirbege init` wrote; payg takes its place)');
+    // One plan is left, with no mark for assure to refuse and no stale note about importing "standard".
+    expect(Object.keys(parseTestFileText(text, 'kirbege.yml', 'yaml').plans)).toEqual(['payg']);
+    expect(text).not.toMatch(/PLACEHOLDER|standard/);
+    // Under its own name the placeholder is replaced, as before, and nothing is said to be removed.
+    const same = mergeImport(init, await importStripePlans(client(), [{ plan: 'standard', price: 'price_usage' }]), 'kirbege.yml');
+    expect(same.changes.some((c) => c.includes('removed'))).toBe(false);
+    expect(Object.keys(parseTestFileText(same.text, 'kirbege.yml', 'yaml').plans)).toEqual(['standard']);
+  });
+
   it('writes an allowance price the way people say it, and the result has no drift', async () => {
     const imported = await importStripePlans(client(), [{ plan: 'api', price: 'price_usage', basePrice: 'price_base' }]);
     expect(imported.plans[0]!.plan).toEqual({
@@ -82,11 +107,24 @@ describe('import --from stripe', () => {
       'meter.eventName: "old_name" → "api_requests" (from meter mtr_1)',
       'plan api: updated includedUnits, usage, stripe from price_usage',
       '  kept from the file (not part of a Stripe price): minimumCharge',
+      // The plan as the file now has it, so the price that was read is on the screen.
+      '    currency: usd',
+      '    includedUnits: 1000',
+      '    minimumCharge: "5"',
+      '    usage:',
+      '      type: per_unit',
+      '      unitPrice: "0.005"',
+      '    stripe:',
+      '      price: price_usage',
     ]);
     // Importing again changes nothing.
     const again = mergeImport(text, imported, 'billing-tests.yml');
     expect(again.text).toBe(text);
     expect(again.changes).toEqual(['plan api: unchanged (price_usage)']);
+    // The same price written another way is unchanged; one that differs past a float's sixteen digits is not.
+    const written = (price: string) => mergeImport(text.replace('unitPrice: "0.005"', `unitPrice: "${price}"`), imported, 'billing-tests.yml').changes[0];
+    expect(written('0.0050')).toBe('plan api: unchanged (price_usage)');
+    expect(written('0.0050000000000000001')).toBe('plan api: updated usage from price_usage');
   });
 
   it('writes tiers in flow style and finds prices by lookup key', async () => {

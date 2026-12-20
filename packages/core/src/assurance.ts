@@ -742,11 +742,13 @@ export function submittedFromRecording(file: TestFile, recorded: RecordedEvent[]
   const unsettled = (r: NonNullable<RecordedEvent['refused']>) => (r.status === undefined ? r.outcome === 'failed' : r.status >= 500 || r.status === 408 || r.status === 409);
   const outcomes = recorded.map((e) => {
     if (!e.refused) return modelled[next++]!;
-    const code = e.refused.status !== undefined ? `HTTP ${e.refused.status}` : e.refused.outcome === 'failed' ? 'a failed request' : 'refused';
+    const failed = e.refused.outcome === 'failed';
     return {
       status: 'rejected' as const,
       reason: e.refused.status !== undefined ? `http:${e.refused.status}` : `send:${e.refused.outcome}`,
-      message: `sent, and the provider ${e.refused.outcome === 'failed' ? 'failed it' : 'refused it'} (${code}), as your send log records`,
+      // A failed send with no status is one that got no answer (a timeout, a dropped connection).
+      message: failed && e.refused.status === undefined ? 'sent, and no answer came, as your send log records'
+        : `sent, and the provider ${failed ? 'failed it' : 'refused it'} (${e.refused.status !== undefined ? `HTTP ${e.refused.status}` : 'refused'}), as your send log records`,
     };
   });
   // Lago deduplicates a transaction_id within a subscription and OpenMeter an id within a source, so the model's key
@@ -1196,6 +1198,21 @@ function correctionVerdict(report: AssuranceReport, d: Discrepancy): { kind: 'un
 const amountAndWay = (d: Discrepancy, m: (minor: number) => string) =>
   `${m(Math.abs(d.impact.amountMinor!))} ${d.impact.amountMinor! > 0 ? 'not billed' : 'over-billed'}${d.confidence === 'confirmed' ? '' : d.confidence === 'potential' ? ', potential' : ', to investigate'}`;
 
+/**
+ * The plan customers were priced with: "plan pro", or with customers on several plans (customerPlans, or plans read
+ * from the invoices) each plan with how many customers it prices. The run's own plan is the one for customers no list
+ * names: "plan starter" alone read as if it priced everyone, and where it priced nobody it is not named at all. A run
+ * split by a property of its usage (dimensions.ts) names its plans itself, "by model: a → pro, b → basic", and has a
+ * row for each customer and value: that name is kept.
+ */
+function planLabel(r: AssuranceReport): string {
+  const priced = new Map<string, number>();
+  for (const c of r.customers) if (c.plan) priced.set(c.plan, (priced.get(c.plan) ?? 0) + 1);
+  if (priced.size === 0 || r.customers.some((c) => c.dimension)) return `plan ${r.plan}`;
+  if (priced.size === 1) return `plan ${[...priced.keys()][0]}`;
+  return `plans by customer: ${[...priced].sort(([a], [b]) => a.localeCompare(b)).map(([plan, n]) => `${plan} (${n})`).join(', ')}`;
+}
+
 const PATH_LABEL: Record<RecoveryPath, string> = {
   before_close: 'Before the invoice closes, the normal way',
   investigate: 'Not confirmed: check first',
@@ -1241,7 +1258,10 @@ function exposureLines(e: Exposure, m: (minor: number) => string, md: boolean): 
       ...has.map((p) => `| ${PATH_LABEL[p]} | ${money(e.paths[p])} | ${e.paths[p].count} | ${e.paths[p].nextDeadline ? day(e.paths[p].nextDeadline!) : ''} |`), '', ...(settled ? [settled, ''] : [])];
   }
   const w = Math.max(...has.map((p) => PATH_LABEL[p].length));
-  return [...open, 'What to do:', ...has.map((p) => `  ${PATH_LABEL[p].padEnd(w)}  ${money(e.paths[p])} · ${n(e.paths[p].count)}${e.paths[p].nextDeadline ? ` · first deadline ${day(e.paths[p].nextDeadline!)}` : ''}`), ...(settled ? [settled] : [])];
+  // "Check first" holds the potential findings and those to investigate, and only the potential ones' money (a finding
+  // to investigate is never part of a total): said, or "24.00 over-billed · 3 findings" reads as a third over-charge.
+  const apart = (p: RecoveryPath) => (p === 'investigate' && e.investigateCount && e.investigateCount < e.paths[p].count ? ` (${e.investigateCount} to investigate, not in the amount)` : '');
+  return [...open, 'What to do:', ...has.map((p) => `  ${PATH_LABEL[p].padEnd(w)}  ${money(e.paths[p])} · ${n(e.paths[p].count)}${apart(p)}${e.paths[p].nextDeadline ? ` · first deadline ${day(e.paths[p].nextDeadline!)}` : ''}`), ...(settled ? [settled] : [])];
 }
 
 /** How much of a report the terminal shows. Files, uploads and the exit code always cover the whole report. */
@@ -1264,7 +1284,7 @@ export function formatAssurance(r: AssuranceReport, view: AssuranceView = {}): s
   const day = (iso: string) => iso.slice(0, 16).replace('T', ' ') + ' UTC';
   const s = r.summary;
   const out: string[] = [];
-  out.push(`Revenue assurance · ${r.period.start.slice(0, 10)} to ${r.period.end.slice(0, 10)} · plan ${r.plan}`);
+  out.push(`Revenue assurance · ${r.period.start.slice(0, 10)} to ${r.period.end.slice(0, 10)} · ${planLabel(r)}`);
   if (r.compared?.length) out.push(`Compared: ${r.compared.join('; ')}.`);
   if (r.notChecked.length) out.push('Not compared:', ...r.notChecked.map((n) => `  - ${n}`));
   if (r.coverage) out.push(...formatCoverage(r.coverage));
@@ -1272,8 +1292,13 @@ export function formatAssurance(r: AssuranceReport, view: AssuranceView = {}): s
   out.push(`${s.customers} ${s.customers === 1 ? 'customer' : 'customers'} · ${s.ledgerRecords} ${s.ledgerRecords === 1 ? 'record' : 'records'} · ${s.ledgerUnits} ${unit} recorded${s.billedUnits === null ? '' : ` · ${s.billedUnits} billed`}`);
   // A customer with no billing customer is in none of these totals, while a check of the export counts them: said
   // here, so that the two counts are not read as a loss of records.
-  const apart = new Set(r.discrepancies.filter((d) => d.category === 'unmapped_customer').map((d) => d.customer)).size;
-  if (apart) out.push(`  Not in these totals: ${apart} ${apart === 1 ? 'customer' : 'customers'} with no billing customer (to investigate, below).`);
+  const unmapped = r.discrepancies.filter((d) => d.category === 'unmapped_customer');
+  const apart = new Set(unmapped.map((d) => d.customer)).size;
+  // Their records too, where every such finding states them (its ledger evidence, "39 rows, …"): the count above is
+  // lower than a check of the export by exactly these.
+  const rowsOf = unmapped.map((d) => /^(\d+) rows?,/.exec(d.evidence.find((e) => e.kind === 'ledger')?.detail ?? '')?.[1]);
+  const apartRows = rowsOf.every((n) => n !== undefined) ? rowsOf.reduce((n, x) => n + Number(x), 0) : 0;
+  if (apart) out.push(`  Not in these totals: ${apart} ${apart === 1 ? 'customer' : 'customers'} with no billing customer${apartRows ? `, and their ${apartRows} ${apartRows === 1 ? 'record' : 'records'}` : ''} (to investigate, below).`);
   const open = r.discrepancies.filter((d) => d.status === 'open' || d.status === 'investigating');
   if (s.discrepancies === 0) {
     out.push('No discrepancies found.');
@@ -1302,17 +1327,42 @@ export function formatAssurance(r: AssuranceReport, view: AssuranceView = {}): s
   if (due.length) {
     out.push('', 'Act before:');
     for (const d of due.slice(0, 5)) {
-      const amount = d.impact.amountMinor ? ` (${d.impact.amountMinor > 0 ? '' : '−'}${m(Math.abs(d.impact.amountMinor))}${d.confidence === 'confirmed' ? '' : d.confidence === 'potential' ? ', potential' : ', to investigate'})` : '';
+      const amount = d.impact.amountMinor ? ` (${m(Math.abs(d.impact.amountMinor))} ${d.impact.amountMinor > 0 ? 'not billed' : 'over-billed'}${d.confidence === 'confirmed' ? '' : d.confidence === 'potential' ? ', potential' : ', to investigate'})` : '';
       out.push(`  ${day(d.recovery.deadline!)} · ${who(d)} · ${d.recovery.action === 'cancel' ? 'cancel the duplicate' : 'send the usage'}${amount}`);
     }
     if (due.length > 5) out.push(`  …and ${due.length - 5} more`);
+  }
+  // The same money by customer and by way: the question finance asks first ("who was billed too much, who too
+  // little, and how sure is each"), which the totals above and the causes below answer only between them.
+  const byCustomer = new Map<string, { who: string; confirmedUnder: number; confirmedOver: number; potentialUnder: number; potentialOver: number; investigate: number }>();
+  for (const d of open) {
+    const minor = d.impact.amountMinor;
+    if (!minor) continue;
+    const c = byCustomer.get(d.customer) ?? { who: who(d), confirmedUnder: 0, confirmedOver: 0, potentialUnder: 0, potentialOver: 0, investigate: 0 };
+    if (d.confidence === 'investigate') c.investigate = addMinor(c.investigate, Math.abs(minor));
+    else if (d.confidence === 'confirmed') { if (minor > 0) c.confirmedUnder = addMinor(c.confirmedUnder, minor); else c.confirmedOver = addMinor(c.confirmedOver, -minor); }
+    else if (minor > 0) c.potentialUnder = addMinor(c.potentialUnder, minor);
+    else c.potentialOver = addMinor(c.potentialOver, -minor);
+    byCustomer.set(d.customer, c);
+  }
+  if (byCustomer.size > 1) {
+    const size = (c: { confirmedUnder: number; confirmedOver: number; potentialUnder: number; potentialOver: number; investigate: number }) => c.confirmedUnder + c.confirmedOver + c.potentialUnder + c.potentialOver + c.investigate;
+    const rows = [...byCustomer.values()].sort((x, y) => size(y) - size(x) || (x.who < y.who ? -1 : 1));
+    const width = Math.min(40, Math.max(...rows.slice(0, 10).map((c) => c.who.length)));
+    out.push('', 'By customer, largest first:');
+    for (const c of rows.slice(0, 10)) {
+      const parts = [c.confirmedOver ? `confirmed ${m(c.confirmedOver)} over-billed` : '', c.confirmedUnder ? `confirmed ${m(c.confirmedUnder)} not billed` : '', c.potentialOver ? `potential ${m(c.potentialOver)} over-billed` : '', c.potentialUnder ? `potential ${m(c.potentialUnder)} not billed` : '', c.investigate ? `to investigate ${m(c.investigate)}` : ''].filter(Boolean);
+      out.push(`  ${c.who.padEnd(width)}  ${parts.join(', ')}`);
+    }
+    if (rows.length > 10) out.push(`  …and ${rows.length - 10} more: --markdown <file> lists every finding in a table`);
   }
   const groups = openGroups(r, open);
   if (groups.length > 0) {
     out.push('', 'Causes, largest first:');
     groups.forEach((g, i) => {
       const x = groupMoney(r.discrepancies, g.id);
-      const money = [x.confirmedUnder ? `confirmed +${m(x.confirmedUnder)}` : '', x.confirmedOver ? `confirmed −${m(x.confirmedOver)}` : '', x.potentialUnder ? `potential +${m(x.potentialUnder)}` : '', x.potentialOver ? `potential −${m(x.potentialOver)}` : '', g.investigateMinor ? `to investigate ${m(g.investigateMinor)}` : '']
+      // The way in words, as the totals and each finding have it: a sign here read as a third convention.
+      const money = [x.confirmedUnder ? `confirmed ${m(x.confirmedUnder)} not billed` : '', x.confirmedOver ? `confirmed ${m(x.confirmedOver)} over-billed` : '', x.potentialUnder ? `potential ${m(x.potentialUnder)} not billed` : '', x.potentialOver ? `potential ${m(x.potentialOver)} over-billed` : '', g.investigateMinor ? `to investigate ${m(g.investigateMinor)}` : '']
         .filter(Boolean).join(', ') || 'no money impact';
       out.push(`  ${i + 1}. [${g.severity}] ${g.title}: ${money}`);
       if (g.advice) out.push(`     → ${g.advice}`);
@@ -1454,7 +1504,7 @@ export function formatAssuranceMarkdown(r: AssuranceReport, opts: { maxRows?: nu
       out.push('**Causes**', '');
       out.push('| Cause | Findings | Confirmed | Potential |');
       out.push('|---|---:|---:|---:|');
-      const both = (under: number, over: number) => [under ? `+${m(under)}` : '', over ? `−${m(over)}` : ''].filter(Boolean).join(', ');
+      const both = (under: number, over: number) => [under ? `${m(under)} not billed` : '', over ? `${m(over)} over-billed` : ''].filter(Boolean).join(', ');
       for (const g of groups) {
         const x = groupMoney(r.discrepancies, g.id);
         out.push(`| ${cell(g.title)}<br><sub>${cell(g.advice)}</sub> | ${g.findings} | ${both(x.confirmedUnder, x.confirmedOver)} | ${both(x.potentialUnder, x.potentialOver)} |`);
@@ -1465,13 +1515,13 @@ export function formatAssuranceMarkdown(r: AssuranceReport, opts: { maxRows?: nu
     out.push('|---|---|---|---|---:|---|---|---|');
     const rows = [...open].sort((a, b) => Math.abs(b.impact.amountMinor ?? 0) - Math.abs(a.impact.amountMinor ?? 0));
     for (const d of rows.slice(0, opts.maxRows ?? 50)) {
-      const impact = d.impact.amountMinor === null ? 'n/a' : d.impact.amountMinor === 0 ? '0' : `${d.impact.amountMinor > 0 ? '+' : '−'}${m(Math.abs(d.impact.amountMinor))}`;
+      // The direction in words, as everywhere else in the report: a sign is easy to read the wrong way round.
+      const impact = d.impact.amountMinor === null ? 'n/a' : d.impact.amountMinor === 0 ? '0' : `${m(Math.abs(d.impact.amountMinor))} ${d.impact.amountMinor > 0 ? 'not billed' : 'over-billed'}`;
       const next = d.recovery ? `${({ resend: 'Send again', cancel: 'Cancel duplicate', invoice_item: 'Bill by hand', credit: 'Credit', fix_setup: 'Fix setup', investigate: 'Investigate', none: '—' } as Record<string, string>)[d.recovery.action] ?? d.recovery.action}${d.recovery.deadline ? ` by ${d.recovery.deadline.slice(0, 10)}` : ''}` : '';
       const link = d.evidence.find((e) => isStripeDashboardUrl(e.url))?.url;
       out.push(`| ${d.severity} | ${d.confidence} | ${categoryLabel(d.category)} | ${cell(d.customerName ? `${d.customerName} (${d.customer})` : d.customer)}${d.dimension ? ` (${cell(`${d.dimension.key}=${d.dimension.value}`)})` : ''} | ${impact} | ${d.reopened ? '🔁 ' : fresh.has(d.id) ? '🆕 ' : ''}${cell(d.title)} | ${next}${link ? `${next ? ' · ' : ''}[invoice](${link})` : ''} | \`${d.id}\` |`);
     }
     if (rows.length > (opts.maxRows ?? 50)) out.push('', `…and ${rows.length - (opts.maxRows ?? 50)} more in the JSON report.`);
-    out.push('', '+ is revenue not billed; − is billed in excess.');
   }
   if (r.noLongerDetected.length) out.push('', `No longer detected: ${r.noLongerDetected.map((id) => `\`${id}\``).join(', ')}`);
   if (r.warnings.length) out.push('', '<details><summary>Warnings</summary>', '', ...r.warnings.map((w) => `- ${cell(w)}`), '', '</details>');

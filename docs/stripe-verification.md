@@ -43,12 +43,29 @@ The meter's summary showed the cancellation within about 70 seconds of it being 
 processes" meter events, and a cancellation is no faster: reading the summary straight after cancelling still shows
 the event.
 
+### 20 December 2026: one identifier through both endpoints
+
+The first run of the `dedupe-window` check ([verification.md](verification.md)), in test mode, sent one identifier
+through `POST /v1/billing/meter_events` and, within the minute, through `POST /v2/billing/meter_events`, and another
+the other way round. Both second sends were refused as repeats (HTTP 400): **the two endpoints share one list of
+identifiers.** In the same run:
+
+- The v2 endpoint takes a test-mode key.
+- Both refuse a timestamp more than 35 days old: v1 with "The event timestamp cannot be more than 35 days in past",
+  v2 with `invalid_fields`, "Timestamp must be no more than 35 days in the past".
+- A session opened and the stream answered 200 for 32 valid events. Whether it counted them is read by the runs of
+  the days after.
+
 **Still unverified for Stripe:**
-- The **length** of the identifier window (documented as at least 24 hours; testing it needs two runs a day apart).
+- The **length** of the identifier window (documented as "at least 24 hours" for the v1 endpoint and "a rolling 24
+  hour period" for v2). One run cannot show it. The `dedupe-window` check ([verification.md](verification.md)) sends
+  each identifier a second time 1 to 36 days later, every day; it has no result yet.
 - The **24-hour limit on cancelling** ("You can only cancel events sent to Stripe within the last 24 hours"): the
   probe cancels within two minutes. It needs an event a day old.
-- The **v2 stream** (up to 100 events per request, validated after the request returns): the probe uses the v1
-  endpoint, one event per request, and the stream works in live mode only, which Kirbege never writes to.
+- The **v2 stream** with valid events. A test-mode key opens a session, and the stream takes events and reports the
+  invalid ones afterwards (measured 3 December 2026, below). Stripe's page says "This works in live mode only" where
+  it gives the stream's rate limit. Not measured: that a valid event sent through it in test mode is counted, and
+  the limit of 100 events a request. The `dedupe-window` check sends valid events through it and reads the count.
 - Invoice-level rounding.
 
 Late usage against invoice finalization, which the first run left open, was measured on 3 and 5 December (below).

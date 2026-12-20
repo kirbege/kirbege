@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Status and roadmap · Kirbege</title>
-  <meta name="description" content="What Kirbege does today, what is experimental, what is not supported yet, and how priorities are set. Pre-1.0, open source, built in the open.">
+  <meta name="description" content="Kirbege is in beta. What that means, what it does today, what is experimental, what is not supported yet, and how priorities are set.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -41,8 +41,18 @@
       <h1>Status and roadmap</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
-      <p class="lede">Where each part of Kirbege stands today, so you can decide what to rely on. Kirbege is before 1.0: a minor version may change behaviour, and the <a href="/changelog/">changelog</a> says when one does.</p>
+      <p class="lede">Kirbege is in beta. This page says what that means and where each part stands today, so you can decide what to rely on.</p>
       <!-- on-this-page -->
+
+      <h2 id="beta">What beta means</h2>
+      <ul>
+        <li><strong>It is published and usable today.</strong> The command line and the packages are on npm, free to run yourself, with tests and an accuracy benchmark that run on every change.</li>
+        <li><strong>It can still change.</strong> Kirbege is before version 1.0: a release may change a command, a setting or a report’s wording, and the <a href="/changelog/">changelog</a> says what changed. In a scheduled job, name the version you tested (<code>npx kirbege@&lt;version&gt;</code>) and read the changelog before moving to the next.</li>
+        <li><strong>What it has been checked against.</strong> Stripe in test mode, a Metronome sandbox, a self-hosted Lago, and public reference integrations. It does not yet have a long record of use on production billing, so treat a finding as a lead with its evidence, and check it before you bill or credit anyone.</li>
+        <li><strong>What does not change in a beta.</strong> It only reads live billing data, and nothing leaves your machine unless you upload a report.</li>
+        <li><strong>Who is behind it.</strong> One developer builds and supports it. <a href="/support/">Questions</a> get an answer within two business days; there is no service-level agreement.</li>
+      </ul>
+      <p>Two parts are a step earlier than beta: the hosted hub is in <a href="#early-access">early access</a>, and four provider readers are <a href="#experimental">experimental</a>.</p>
 
       <h2 id="available">Available now</h2>
       <p>Documented, with tests and an accuracy benchmark that run on every change:</p>
@@ -64,7 +74,7 @@
 
       <h2 id="experimental">Experimental</h2>
       <ul>
-        <li><strong>Orb, OpenMeter, Polar, Chargebee and 3scale readers.</strong> Built from each provider’s published API specification, SDK or source, and not yet run against the provider, so nothing found in what they read is confirmed: it is reported as potential. Check one against your own sandbox before relying on it; the <a href="/providers/">provider matrix</a> gives the basis of each fact.</li>
+        <li><strong>Orb, OpenMeter, Polar and Chargebee readers.</strong> Built from each provider’s published API specification, SDK or source, and not yet run against the provider, so nothing found in what they read is confirmed: it is reported as potential. Check one against your own sandbox before relying on it; the <a href="/providers/">provider matrix</a> gives the basis of each fact.</li>
       </ul>
 
       <h2 id="early-access">In early access</h2>
@@ -135,7 +145,7 @@
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

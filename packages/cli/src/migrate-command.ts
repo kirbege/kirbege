@@ -3,7 +3,7 @@
  * from the old provider and the new one (or from saved files), compares them customer by customer, and writes a
  * report finance can sign off. Read-only on both providers. Exit code 1 when the gate fails.
  */
-import { PROVIDER_IDS, PROVIDER_NAMES } from '@kirbege/core';
+import { PROVIDER_IDS, PROVIDER_NAMES, removedProvider } from '@kirbege/core';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Command } from 'commander';
@@ -86,6 +86,8 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
     .option('--allow-live-read', 'consent to read live accounts, read-only')
     .action(async (opts: Opts) => {
       if (!['text', 'markdown', 'json', 'csv'].includes(opts.format)) throw new ConfigError('--format must be text, markdown, json or csv');
+      // A provider that was removed would otherwise be taken for the name of a file.
+      for (const side of [opts.from, opts.to]) if (removedProvider(side)) throw new ConfigError(`${removedProvider(side)}.`);
       const sideKind = (s: string) => (NAMED.includes(s) ? s : 'file');
       const fromKind = sideKind(opts.from), toKind = sideKind(opts.to);
       if (fromKind !== 'file' && fromKind === toKind) throw new ConfigError(`--from and --to are both ${fromKind}: credentials come from one environment, so read one side first and pass it as a file (--save-invoices, then --from <file>)`);
@@ -171,6 +173,8 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
         io.stdout(`Report written to ${opts.output}.\n`);
       } else io.stdout(body);
       if (drills && parity.summary.pass !== drillsPass) io.stdout(parity.summary.pass ? 'The invoices match; the reporting under failure does not.\n' : 'The reporting under failure passes; the invoices do not match.\n');
+      // Said in words, on standard error, as assure and scan say it: the 1 is the comparison's result, not a crash.
+      if (!(parity.summary.pass && drillsPass)) io.stderr(`Exit code 1: ${parity.summary.pass ? 'the reporting under failure does not pass' : 'the invoice comparison did not pass (the verdict above says why)'}. The comparison itself completed${opts.output ? `, and ${opts.output} is written` : ''}.\n`);
       setCode(parity.summary.pass && drillsPass ? EXIT.ok : EXIT.failed);
     });
 

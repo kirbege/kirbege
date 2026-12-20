@@ -74,8 +74,8 @@ export interface RecordingOptions {
   /** Keep the Stripe payload / Metronome properties as `metadata` (as strings), e.g. to price by a dimension. */
   keepProperties?: boolean;
   /**
-   * Keep requests the send log marks as refused (outcome "rejected" or "failed") as events carrying `refused`,
-   * instead of dropping them, so a report can say "sent, refused" rather than "never sent".
+   * Keep requests the send log marks as refused, failed or unanswered (outcome "rejected", "failed" or "unknown") as
+   * events carrying `refused`, instead of dropping them, so a report can say "sent, refused" rather than "never sent".
    */
   keepRefused?: boolean;
   /**
@@ -107,7 +107,11 @@ export interface RecordedEvent {
   cancels?: string;
   /** The provider whose request this event came from (absent for Kirbege-format lines). Its rules judge it. */
   provider?: string;
-  /** With keepRefused: the send log says the provider refused (4xx) or failed (5xx) this request. Never counted. */
+  /**
+   * With keepRefused: the send log says the provider refused this request (4xx), failed it (5xx) or gave no answer
+   * (`failed` with no status). A refusal was never counted. A failure or no answer may have come after the event was
+   * taken: the provider's count says, not the log.
+   */
   refused?: { outcome: 'rejected' | 'failed'; status?: number; ref: string };
   /** With keepProperties: the event's payload (Stripe) or properties (Metronome), as strings. */
   metadata?: Record<string, string>;
@@ -183,8 +187,9 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
     }
     const arrival = sentAt === undefined ? {} : { receivedAt: sentAt };
 
-    // A production send log says what the provider did: refused (4xx) or failed (5xx) requests never counted.
-    const refusedOutcome = rec.outcome === 'rejected' || rec.outcome === 'failed' ? (rec.outcome as 'rejected' | 'failed') : undefined;
+    // A production send log says what the provider did: it refused the request (4xx), failed it (5xx), or gave no
+    // answer ("unknown": a timeout, a dropped connection), which is a failed send with no status. None is read as sent.
+    const refusedOutcome = rec.outcome === 'rejected' ? 'rejected' as const : rec.outcome === 'failed' || rec.outcome === 'unknown' ? 'failed' as const : undefined;
     if (refusedOutcome && !opts.keepRefused) return;
     const before = out.length;
     if (typeof rec.unreadable === 'string') {

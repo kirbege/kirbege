@@ -40,6 +40,8 @@ describe('the AI prompts', () => {
         const [path, anchor] = url.slice(SITE.length).split('#') as [string, string | undefined];
         seen.push(path);
         if (path === '/llms.txt') continue; // written by the build (seo.ts), tested below
+        // A file the site serves as it is (public/): the script a prompt has the agent download.
+        if (!anchor && /\.[a-z]+$/.test(path)) { expect(existsSync(join(__dirname, '..', 'public', path)), `${name}: ${url}`).toBe(true); continue; }
         const file = sources.find((f) => pathOf(f) === path);
         expect(file, `${name}: ${url}`).toBeDefined();
         // A section's id may come from a marker the build fills in, so the filled page is what is read.

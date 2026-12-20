@@ -3,7 +3,7 @@
  * can do, and how to read usage and invoices for a run. `assure` picks its source from this table and nothing else,
  * so adding a provider is an ID in core's registry, an entry here and its reader.
  *
- * Stripe has a client of its own (test-mode keys). The other seven are read through @kirbege/providers' read-only
+ * Stripe has a client of its own (test-mode keys). The other six are read through @kirbege/providers' read-only
  * client; Metronome's is that client with its read-only POST queries, and its customers are looked up by ingest
  * alias first. The table hides that: each entry opens a reader for the run.
  */
@@ -13,12 +13,12 @@ import { fetchMetronomeInvoices, fetchMetronomeMetricKind, fetchMetronomeUsage, 
 import {
   chargebeeClient, chargebeePlanLinks, fetchChargebeeInvoices, fetchChargebeeMeterKind, fetchChargebeeUsage, fetchLagoInvoices, fetchLagoMeterKind, fetchLagoUsage, fetchOpenMeterInvoices,
   fetchOpenMeterMeterKind, fetchOpenMeterUsage, fetchOrbInvoices, fetchOrbUsage, fetchPolarInvoices, fetchPolarMeterKind, fetchPolarUsage, lagoClient, lagoPlanLinks, meterKind, openmeterClient,
-  openmeterPlanLinks, orbClient, orbPlanLinks, polarClient, polarPlanLinks, fetchThreescaleInvoices, fetchThreescaleUsage, threescaleClient, threescalePlanLinks, type ClientOptions, type InvoiceRead, type MeterKind, type ReadOnlyClient, type UsageRead,
+  openmeterPlanLinks, orbClient, orbPlanLinks, polarClient, polarPlanLinks, type ClientOptions, type InvoiceRead, type MeterKind, type ReadOnlyClient, type UsageRead,
 } from '@kirbege/providers';
 import { fetchStripeCredits, fetchStripeInvoices, fetchStripeMeterFormula, fetchStripeMeterUsage, meterOfPlan, resolvePlanLinks, stripeMinorDigits, stripeScaleWarnings, unknownStripeCustomer, type CreditInvoice, type StripeClient } from '@kirbege/stripe';
 
 /** The providers whose client is made from an environment key alone: every provider but Stripe and Metronome. */
-export const GENERIC_PROVIDERS = ['lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'] as const satisfies readonly ProviderId[];
+export const GENERIC_PROVIDERS = ['lago', 'orb', 'openmeter', 'polar', 'chargebee'] as const satisfies readonly ProviderId[];
 export type GenericProvider = (typeof GENERIC_PROVIDERS)[number];
 
 type Env = Record<string, string | undefined>;
@@ -355,16 +355,6 @@ export const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     counts: fetchChargebeeMeterKind,
     usage: (c, link, customers, period) => fetchChargebeeUsage(c, link, customers, period),
     invoices: (c, customers, period, file) => fetchChargebeeInvoices(c, customers, period, chargebeePlanLinks(file)),
-  }),
-  threescale: readOnly('threescale', {
-    says: { usage: { tried: readerTried('threescale'), subscriptions: true, ...COUNT_ONLY }, invoices: { tried: readerTried('threescale'), subscriptions: true, givenBack: 'credit notes on 3scale invoices are not read', discounts: '3scale does not show discounts on its invoices', credit: '3scale does not show prepaid credit on its invoices' } },
-    groupsUsage: false,
-    env: 'THREESCALE_ACCESS_TOKEN and THREESCALE_ADMIN_URL', linkName: 'threescale: { metric: <system name> }',
-    client: (env, o) => threescaleClient(env.THREESCALE_ACCESS_TOKEN, env.THREESCALE_ADMIN_URL, o),
-    usageLink: (p) => p.threescale?.metric,
-    counts: async () => meterKind('sum'),
-    usage: (c, link, customers, period) => fetchThreescaleUsage(c, link, customers, period),
-    invoices: (c, customers, period, file) => fetchThreescaleInvoices(c, customers, period, threescalePlanLinks(file)),
   }),
 };
 

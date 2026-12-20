@@ -2,7 +2,7 @@ import { runChild } from './child.js';
 import { existsSync, writeFileSync } from 'node:fs';
 import { Command, CommanderError, Option } from 'commander';
 import { calculateInvoice, PricingError } from '@kirbege/pricing-engine';
-import { compareBaseline, ConfigError, readerTried, createBaseline, formatBaselineText, formatInvoice, formatJson, formatJunit, formatMarkdown, formatText, loadBaseline, loadTestFile, resolvePlan, runTestFile, serializeBaseline, STARTER_TEMPLATE, METER_PROFILE_NAMES, PROVIDER_IDS, formatProviderMatrix, type ProviderId, type Baseline, type BaselineComparison } from '@kirbege/core';
+import { compareBaseline, ConfigError, readerTried, removedProvider, createBaseline, formatBaselineText, formatInvoice, formatJson, formatJunit, formatMarkdown, formatText, loadBaseline, loadTestFile, resolvePeriod, resolvePlan, runTestFile, serializeBaseline, STARTER_TEMPLATE, METER_PROFILE_NAMES, PROVIDER_IDS, formatProviderMatrix, type ProviderId, type Baseline, type BaselineComparison } from '@kirbege/core';
 import { FAULT_PRESET_NAMES, isLoopbackHost, RecorderExposureError, startRecordingServer, type FaultPreset, type Outage } from '@kirbege/recorder';
 import { runAssure, type AssureCliOptions } from './assure.js';
 import { assureCommanderOptions } from './assure-options.js';
@@ -82,8 +82,9 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
     .option('--ledger <file>', 'your usage export')
     .option('--unit <name>', 'what you meter: tokens, API requests, GPU-hours...')
     .option('--customers <how>', 'how your usage names customers: provider (their IDs), map:<file.csv>, or stripe-metadata:<key>')
+    .option('--period <period>', 'the month to check: 2026-03, last-month (the default), closing, ... (written as assure.period)')
     .option('--force', 'overwrite an existing file')
-    .action(async (fileArg: string | undefined, opts: { tests?: boolean; provider?: string; ledger?: string; unit?: string; customers?: string; force?: boolean }) => {
+    .action(async (fileArg: string | undefined, opts: { tests?: boolean; provider?: string; ledger?: string; unit?: string; customers?: string; period?: string; force?: boolean }) => {
       if (fileArg || opts.tests) {
         const file = fileArg ?? 'billing-tests.yml';
         if (existsSync(file) && !opts.force) throw new ConfigError(`${file} already exists (use --force to overwrite)`);
@@ -93,6 +94,9 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
       }
       const file = 'kirbege.yml';
       if (existsSync(file) && !opts.force) throw new ConfigError(`${file} already exists (use --force to overwrite)`);
+      // Checked as assure reads it, so a month init writes is one assure runs: a mistyped one stops here.
+      const period = opts.period?.trim() || 'last-month';
+      resolvePeriod(period);
       const ask = async (question: string, fallback: string, valid?: (a: string) => boolean): Promise<string> => {
         if (!io.prompt) return fallback;
         for (;;) {
@@ -103,6 +107,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
       };
       const choices: string[] = [...PROVIDER_IDS];
       const provider = opts.provider ?? await ask(`Billing provider (${choices.join(', ')})?`, 'stripe', (a) => choices.includes(a));
+      if (removedProvider(provider)) throw new ConfigError(`${removedProvider(provider)}.`);
       if (!choices.includes(provider)) throw new ConfigError(`--provider must be one of ${choices.join(', ')}`);
       const generic = isGenericProvider(provider) ? PROVIDERS[provider] : null;
       // Event rules (deduplication, age limits) are known for these; the others use Kirbege's defaults.
@@ -114,12 +119,20 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
       const customersLine = customers.startsWith('map:') ? `  customers: { file: ${customers.slice(4)} }\n`
         : customers.startsWith('stripe-metadata:') ? `  customers: { stripeMetadata: ${customers.slice('stripe-metadata:'.length)} }\n` : '';
       const label = generic?.label ?? (provider === 'stripe' ? 'Stripe' : 'Metronome');
-      // Consent to read live data is the user's to give: it is written commented out, and they uncomment it.
+      // Consent to read live data is the user's to give: it is written commented out, and they remove the mark. The
+      // comment beside it reads true before and after that.
       const liveLine = provider === 'stripe'
-        ? '  # allowLiveRead: true               # uncomment to consent to reading live data, read-only; test mode needs none\n'
-        : `  # allowLiveRead: true               # uncomment to consent to reading ${generic?.label ?? 'Metronome'}, read-only: every token needs it\n`;
+        ? '  # allowLiveRead: true               # your consent to reading live data, read-only: given once this line has no leading "#"; test mode needs none\n'
+        : `  # allowLiveRead: true               # your consent to reading ${generic?.label ?? 'Metronome'}, read-only: given once this line has no leading "#"; every token needs it\n`;
       // Where the plan's usage is counted, e.g. "lago: { billableMetric: <code> }" → "lago: { billableMetric: your_code }".
       const planLink = generic ? `    ${generic.linkName.replace(/<([a-z]+)>/g, 'your_$1')}   # PLACEHOLDER: where ${label} counts this plan's usage\n` : '';
+      // Metronome's links are IDs that must be UUIDs, so a placeholder value would not load: the lines go in commented.
+      const metronomeLink = provider === 'metronome'
+        ? '    # Where Metronome counts and invoices this plan: put in its IDs, then remove the "#" from the three lines.\n'
+          + '    # metronome:\n'
+          + '    #   billableMetric: 00000000-0000-0000-0000-000000000000   # Offering → Billable metrics → your metric\n'
+          + '    #   product: 00000000-0000-0000-0000-000000000000          # the product on your rate card, to check invoices\n'
+        : '';
       writeFileSync(file, `# Kirbege: reconcile your usage with the bill. Docs: https://kirbege.com/docs/reconcile/
 version: 1
 meter:
@@ -131,12 +144,14 @@ plans:
   standard:
     currency: usd
     usage: { type: per_unit, unitPrice: "0.01" }   # PLACEHOLDER: your price
-${planLink}# No export yet? Name your usage table's columns here, and \`npx kirbege ledger export --table <table> --totals\` sums
+${planLink}${metronomeLink}# No export yet? Name your usage table's columns here, and \`npx kirbege ledger export --table <table> --totals\` sums
 # the period per customer in your database (Postgres, BigQuery or Snowflake, read-only) and writes ${ledger}:
 # ledgerColumns: { customer: customer_id, quantity: quantity, timestamp: created_at, id: event_id }
+# A true/false column that marks usage you do not bill is read with one more line there: billable: not(is_internal)
+# The connection string is read from KIRBEGE_DATABASE_URL, or from the variable --database-url-env names.
 assure:
   ledger: ${ledger}
-  period: last-month
+  period: ${period}
   usage: ${provider.padEnd(28)} # what ${label} counted (read-only)
   invoices: ${provider}
 ${liveLine}${customersLine}${readerTried(provider as ProviderId) === true ? `  # confirmed fails on usage your data proves was not billed. Over-billing read from ${label} is at most potential:\n  # set failOn: potential to fail on that too.\n` : ''}  failOn: ${readerTried(provider as ProviderId) === true ? 'confirmed' : `potential                   # nothing read from ${label} is confirmed yet: docs/providers.md`}
@@ -145,12 +160,18 @@ ${liveLine}${customersLine}${readerTried(provider as ProviderId) === true ? `  #
         `Created ${file}. Next:`,
         '  1. Replace every line marked PLACEHOLDER: meter.eventName and your plan' + (provider === 'stripe' ? ' (npx kirbege import --from stripe --plan standard=price_...)' : ''),
         ...(generic ? [`     and where ${label} counts its usage: ${generic.linkName}`] : []),
+        // init names the map's file and never writes it: said when the file is not there yet.
+        ...(customers.startsWith('map:') && !existsSync(customers.slice(4)) ? [`     and write ${customers.slice(4)}, which init does not: your customer IDs beside ${label}'s. https://kirbege.com/guides/map-customer-ids/#file`] : []),
+        opts.period
+          ? `     Also yours to set in ${file}: ledgerColumns when your usage has its own column names (assure.period is ${period})`
+          : `     Also yours to set in ${file}: assure.period (written as last-month; init --period 2026-03 writes another), and ledgerColumns when your usage has its own column names`,
         `  2. npx kirbege ledger check     # is ${ledger} ready?`,
-        `     No export yet? Fill in ledgerColumns in ${file}, then: npx kirbege ledger export --table <table> --totals`,
+        `     No export yet? Fill in ledgerColumns in ${file} (and assure.period: the export reads both), then: npx kirbege ledger export --table <table> --totals`,
+        '     (the connection string is read from KIRBEGE_DATABASE_URL; held in another variable: --database-url-env DATABASE_URL)',
         `  3. ${provider === 'stripe' ? 'STRIPE_SECRET_KEY=rk_test_... npx kirbege assure     # test mode first' : provider === 'metronome' ? 'METRONOME_API_TOKEN=... npx kirbege assure' : `set ${generic!.env}, then: npx kirbege assure`}`,
         provider === 'stripe'
-          ? `     Live data: a restricted read-only key (rk_live_), and uncomment allowLiveRead in ${file}`
-          : `     Uncomment allowLiveRead in ${file} first: it is your consent to read ${label}, read-only`,
+          ? `     Live data: a restricted read-only key (rk_live_), and remove the "#" before allowLiveRead in ${file}`
+          : `     Remove the "#" before allowLiveRead in ${file} first: it is your consent to read ${label}, read-only`,
         '     No key? assure also reads what the provider counted and invoiced from files: https://kirbege.com/docs/reconcile/#files',
         '',
       ].join('\n'));
@@ -235,7 +256,7 @@ Start with \`kirbege init\`, then \`kirbege ledger check\`.`)
     .description('What Kirbege knows about each provider (duplicates, time limits, batches, invoice close, what it reads), and whether each fact is verified, from source, from docs, set per account or unknown')
     .action((name?: string) => {
       if (name && !(PROVIDER_IDS as readonly string[]).includes(name)) {
-        io.stderr(`Unknown provider "${name}". One of: ${PROVIDER_IDS.join(', ')}\n`);
+        io.stderr(removedProvider(name) ? `${removedProvider(name)}.\n` : `Unknown provider "${name}". One of: ${PROVIDER_IDS.join(', ')}\n`);
         code = EXIT.usage;
         return;
       }

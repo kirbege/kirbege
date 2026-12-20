@@ -11,6 +11,7 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage --testTimeout=180000",
     "test:live": "vitest run -c vitest.live.config.ts",
+    "test:generated": "vitest run --testTimeout=14400000 packages/pricing-engine/test/properties.test.ts packages/core/test/invariants.test.ts packages/core/test/invariants-corrections.test.ts packages/core/test/made-up-months.test.ts packages/core/test/owed-limit.test.ts packages/core/test/count-shows.test.ts packages/core/test/financial-review.test.ts packages/core/test/meter-edge.test.ts packages/cli/test/right-bill-every-reader.test.ts apps/hub/test/counted-once.test.ts apps/hub/test/made-up-decisions.test.ts",
     "kirbege": "node packages/cli/dist/bin.js",
     "site": "npm run dev -w @kirbege/website",
     "site:build": "npm run build -w @kirbege/pricing-engine -w @kirbege/core && npm run build -w @kirbege/website",

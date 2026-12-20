@@ -5,4 +5,4 @@
  * "0.1" by hand and stayed there through later releases, so a provider's support could not tell which release sent
  * a request. A test (version.test.ts) fails when this, a package's package.json and the CLI's VERSION disagree.
  */
-export const KIRBEGE_VERSION = '0.2.2';
+export const KIRBEGE_VERSION = '0.2.3';

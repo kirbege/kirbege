@@ -1,6 +1,6 @@
 {
   "name": "@kirbege/core",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Usage event semantics, billing scenarios and reports for Kirbege.",
   "license": "MIT",
   "repository": {
@@ -34,7 +34,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@kirbege/pricing-engine": "0.2.2",
+    "@kirbege/pricing-engine": "0.2.3",
     "decimal.js": "^10.6.0",
     "yaml": "^2.9.0",
     "zod": "^4.1.0"

@@ -27,7 +27,7 @@ describe('before the invoice closes', () => {
     const text = formatAssurance(r);
     expect(text).toContain("Stripe closes this period's invoice at 2026-03-01 01:00 UTC, in 40m (grace 1h; the period has ended).");
     expect(text).toContain('Fix before then, the normal way (1): 50.00 USD not billed, confirmed:');
-    expect(text).toContain('2026-03-01 01:00 UTC · acme · send the usage (50.00 USD)');
+    expect(text).toContain('2026-03-01 01:00 UTC · acme · send the usage (50.00 USD not billed)');
     expect(formatAssuranceMarkdown(r)).toContain("**Stripe closes this period's invoice at 2026-03-01 01:00 UTC.** 1 finding can still be fixed the normal way before then (50.00 USD not billed, confirmed).");
     // After the close, the same finding is billed by hand: nothing is left to fix the normal way.
     const after = run('e1,acme,100,2026-02-10T10:00:00Z\ne2,acme,500,2026-02-11T10:00:00Z\n', [sent('e1', '2026-02-10T10:00:00Z', '2026-02-10T10:00:02Z')], '2026-03-01T02:00:00Z');

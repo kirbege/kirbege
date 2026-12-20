@@ -13,8 +13,8 @@ folder. A person reviews each change and makes it.
 | [stripe.yaml](stripe.yaml) | event time limits, identifier uniqueness, cancel window, invoice grace period, currency minor units, API changelog, open questions |
 | [metronome.yaml](metronome.yaml) | send-usage guide, ingest API, invoice grace period, changelog, open questions |
 | [orb.yaml](orb.yaml) | ingest API, open questions |
-| [others.yaml](others.yaml) | Chargebee usages, Polar ingest docs, open questions for Lago, OpenMeter, Polar, Chargebee and 3scale |
-| [source.yaml](source.yaml) | Lago, OpenMeter, Polar and 3scale source at the pinned commit compared with the default branch |
+| [others.yaml](others.yaml) | Chargebee usages, Polar ingest docs, open questions for Lago, OpenMeter, Polar and Chargebee |
+| [source.yaml](source.yaml) | Lago, OpenMeter and Polar source at the pinned commit compared with the default branch |
 
 ## Recommended schedule
 

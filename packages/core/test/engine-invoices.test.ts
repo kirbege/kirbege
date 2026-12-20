@@ -164,7 +164,7 @@ describe('checkInvoices: quantities and prices', () => {
     const plan = calculateInvoice(perUnit.model, { usage: '10' }).lines.filter((l) => l.kind === 'usage').map((l) => `${l.description} = ${l.amount}`).join(' + ');
     expect(ctx.drafts.map(plain)).toEqual([{
       category: 'pricing', confidence: 'confirmed', customer: 'a', key: 'usage-amount', cause: 'usage_price',
-      title: 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00', expected: '100', actual: '80', measure: 'amount_minor', amountMinor: 20,
+      title: 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00 (10 units × 0.1)', expected: '100', actual: '80', measure: 'amount_minor', amountMinor: 20,
       method: `plan pu applied to the invoice's own quantity (10): ${plan}; minus the invoiced usage amount`, evidence: [{ kind: 'invoice', ref: 'in_1/il_1', detail: 'usage: quantity 10, 0.80 USD' }],
     }]);
   });
@@ -433,20 +433,20 @@ describe('checkInvoices: a usage charge that differs from the plan', () => {
     // The plan's lines as they were priced: for each invoice's 8, or for the 16 together.
     const method = (how: string, lines: string) => `plan inc applied to ${how}: ${lines}; minus the invoiced usage amount`;
     expect(usageAt(two(30, 45), 16)).toEqual([['usage_price', 'potential', `The invoice charges 0.75 for 16 units; plan inc prices them at 0.60${why}`, -15, method("each invoice's own quantity (2 invoices)", `${planLines(inc.model, '8')} + ${planLines(inc.model, '8')}`)]]);
-    expect(usageAt(two(30, 70), 16)).toEqual([['usage_price', 'potential', `The invoice charges 1.00 for 16 units; plan inc prices them at 1.10${why}`, 10, method("the invoice's own quantity (16)", planLines(inc.model, '16'))]]);
+    expect(usageAt(two(30, 70), 16)).toEqual([['usage_price', 'potential', `The invoice charges 1.00 for 16 units; plan inc prices them at 1.10 (11 units × 0.1, after 5 included; ${why.slice(2)}`, 10, method("the invoice's own quantity (16)", planLines(inc.model, '16'))]]);
   });
 
   it('lines for different parts of the period may hold a price change: potential; lines for the same part do not', () => {
     const part = (id: string, from: string, to: string) => line({ id, quantity: '5', amountMinor: 40, period: { start: `2026-01-${from}T00:00:00Z`, end: `2026-01-${to}T00:00:00Z` } });
     const at = (second: NormalizedInvoiceLine) => usageAt({ invoices: [inv({ lines: [part('1', '01', '15'), second] })] }, 10).map((d) => d.slice(0, 4));
-    expect(at(part('2', '15', '31'))).toEqual([['usage_price', 'potential', 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00 (billed on 2 lines for different parts of the period: a price change or a second subscription may explain it)', 20]]);
-    expect(at(part('2', '01', '15'))).toEqual([['usage_price', 'confirmed', 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00', 20]]);
+    expect(at(part('2', '15', '31'))).toEqual([['usage_price', 'potential', 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00 (10 units × 0.1; billed on 2 lines for different parts of the period: a price change or a second subscription may explain it)', 20]]);
+    expect(at(part('2', '01', '15'))).toEqual([['usage_price', 'confirmed', 'The invoice charges 0.80 for 10 units; plan pu prices them at 1.00 (10 units × 0.1)', 20]]);
   });
 
   it('a cent for each price line is how a provider rounds: potential, and said so; one more is a price', () => {
     const at = (...amounts: number[]) => usageAt({ invoices: [inv({ lines: amounts.map((amountMinor, i) => line({ id: String(i), quantity: String(10 / amounts.length), amountMinor })) })] }, 10).map((d) => d.slice(0, 4));
-    expect(at(99)).toEqual([['rounding', 'potential', 'The invoice charges 0.99 for 10 units; plan pu prices them at 1.00 (a rounding difference)', 1]]);
-    expect(at(98)).toEqual([['usage_price', 'confirmed', 'The invoice charges 0.98 for 10 units; plan pu prices them at 1.00', 2]]);
+    expect(at(99)).toEqual([['rounding', 'potential', 'The invoice charges 0.99 for 10 units; plan pu prices them at 1.00 (10 units × 0.1; a rounding difference)', 1]]);
+    expect(at(98)).toEqual([['usage_price', 'confirmed', 'The invoice charges 0.98 for 10 units; plan pu prices them at 1.00 (10 units × 0.1)', 2]]);
     expect(at(49, 49).map((d) => d[0])).toEqual(['rounding']);
     expect(at(48, 49).map((d) => d[0])).toEqual(['usage_price']);
     // No charge at all is not rounding, even when it should have been one cent.

@@ -30,7 +30,7 @@ export function renderProviderMatrix(): string {
   }).join('')}</tr>`).join('');
   const grid = `<div class="table-scroll"><table class="matrix"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
   const evidence = (f: Fact) => [f.note, f.ref].filter(Boolean).map((s) => linkOrText(s!)).join('<br>');
-  // One provider's facts each, closed until asked for: a reader needs their own provider's, not all eight.
+  // One provider's facts each, closed until asked for: a reader needs their own provider's, not all seven.
   const known = (p: Provider) => {
     const n: Partial<Record<Basis, number>> = {};
     for (const f of Object.values(p.facts)) n[f!.basis] = (n[f!.basis] ?? 0) + 1;

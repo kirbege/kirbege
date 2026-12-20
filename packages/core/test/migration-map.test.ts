@@ -24,6 +24,22 @@ describe('pairing customers between providers', () => {
     expect(pairingCsv(p, { includeUnpaired: true })).toBe('customer,from,to\nacme,cus_A,m-1\nbolt,cus_B,m-2\ncus_C,cus_C,\ncus_D,cus_D,\nm-9,,m-9\n');
   });
 
+  it('says why customers were left unpaired, in counts and field names only', () => {
+    const p = pairCustomers(stripe, metronome);
+    // cus_C has an account id nobody on the other side has; cus_D has none. m-9's alias is on no Stripe customer.
+    expect(p.unpairedWhy).toEqual({ from: { noValue: 1, noMatch: 1, shared: 0 }, to: { noValue: 0, noMatch: 1, shared: 0 } });
+    const text = formatPairing(p, 'Stripe', 'Metronome');
+    expect(text).toContain('  2 only on Stripe: cus_C, cus_D\n      why: 1 has a metadata.account_id that no Metronome customer has as ingest_alias; 1 has no metadata.account_id\n');
+    expect(text).toContain('  1 only on Metronome: m-9\n      why: 1 has an ingest_alias that no Stripe customer has as metadata.account_id\n');
+    expect(text).not.toMatch(/cove|newco/);
+    // A value two customers share is never paired, and both are counted as such.
+    const twins = pairCustomers([...stripe, { id: 'cus_E', fields: { 'metadata.account_id': ['bolt'] } }], metronome);
+    expect(twins.unpairedFrom).toEqual(['cus_B', 'cus_C', 'cus_D', 'cus_E']);
+    expect(twins.unpairedWhy!.from).toEqual({ noValue: 1, noMatch: 1, shared: 2 });
+    expect(formatPairing(twins, 'Stripe', 'Metronome')).toContain('2 have a metadata.account_id that several customers share, so which one is meant cannot be told');
+    expect(pairCustomers([{ id: 'x', fields: {} }], [{ id: 'y', fields: {} }]).unpairedWhy).toBeUndefined();
+  });
+
   it('never pairs by name unless asked, and never pairs an ambiguous value', () => {
     expect(pairCustomers(stripe, metronome).candidates.some((c) => c.fromField === 'name')).toBe(false);
     const byName = pairCustomers(stripe, metronome, { fromField: 'name', toField: 'name' });

@@ -4,6 +4,7 @@
  * proves none of them on its own. Each case is worked by hand: 0.10 a unit, January.
  */
 import { describe, expect, it } from 'vitest';
+import { again, cases, startAt } from '../../../vitest.generated.js';
 import { parseLedger, parseTestFile, submittedFromRecording, type AssuranceInput, type AssuranceReport, type NormalizedInvoice, type RecordedEvent } from '../src/index.js';
 import { reconcileRevenue } from './known.js';
 
@@ -81,13 +82,13 @@ describe('with an invoice and no count, the invoice is what shows it', () => {
 });
 
 it('whatever the faults are, what is confirmed stays inside the difference between the records and what was billed', () => {
-  let seed = 11;
+  let seed = startAt(11);
   const r = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
   const pick = <X>(xs: readonly X[]): X => xs[Math.floor(r() * xs.length)]!;
   const faults = ['none', 'low', 'high', 'repeat', 'unsent', 'after', 'dropped', 'stranger', 'unknown', 'twice', 'free', 'late', 'correction'] as const;
   let mixed = 0;
   let proven = 0;
-  for (let n = 0; n < 4000; n++) {
+  for (let n = 0; n < cases(4000); n++) {
     const rows: string[] = [];
     const sent: RecordedEvent[] = [];
     const freebies: AssuranceInput['usage'] = [];
@@ -123,7 +124,7 @@ it('whatever the faults are, what is confirmed stays inside the difference betwe
     const own = report.discrepancies.filter((d) => d.customer === 'a' && d.confidence === 'confirmed').map((d) => d.impact.amountMinor ?? 0);
     const under = own.filter((x) => x > 0).reduce((s, x) => s + x, 0);
     const over = -own.filter((x) => x < 0).reduce((s, x) => s + x, 0);
-    const where = `${planted.join('+')}: ${used} used, ${total} billed, against the ${against}; ${JSON.stringify(of(report))}`;
+    const where = `case ${n} (${again}), ${planted.join('+')}: ${used} used, ${total} billed, against the ${against}; ${JSON.stringify(of(report))}`;
     expect(under, where).toBeLessThanOrEqual(Math.max(0, used - total) * 10);
     expect(over, where).toBeLessThanOrEqual(Math.max(0, total - used) * 10);
     if (new Set(planted.filter((f) => f !== 'none')).size > 1) mixed++;

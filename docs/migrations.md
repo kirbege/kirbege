@@ -16,7 +16,7 @@ That is all: no usage export and no plans. Both sides are read from the provider
 first answer on your own data.
 
 **Between Stripe and Metronome no `kirbege.yml` is needed either:** their invoices say which lines bill usage. On Lago,
-Orb, OpenMeter, Polar, Chargebee and 3scale only a plan's link tells a usage line from the others
+Orb, OpenMeter, Polar and Chargebee only a plan's link tells a usage line from the others
 (`lago: { billableMetric: api_calls }`; [providers.md](providers.md) has each one). Without it the totals are compared
 all the same and decide the result, but usage, base fees and other lines are compared as one amount, quantities are
 not compared, and the report says so. Polar's orders give no quantities, so there only amounts are compared.

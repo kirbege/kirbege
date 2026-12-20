@@ -50,7 +50,7 @@
         <tbody>
           <tr><td><b>1. Recorded</b></td><td>Your application's usage export (<code>--ledger</code>)</td><td>What should be billed</td></tr>
           <tr><td><b>2. Sent</b></td><td>A recording of the requests your app made (<code>--recording</code>)</td><td>Did the usage leave your system, and in what shape?</td></tr>
-          <tr><td><b>3. Counted</b></td><td>The provider's own totals (<code>--usage-from</code> with Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale, or a file)</td><td>What the provider will bill</td></tr>
+          <tr><td><b>3. Counted</b></td><td>The provider's own totals (<code>--usage-from</code> with Stripe, Metronome, Lago, Orb, OpenMeter, Polar or Chargebee, or a file)</td><td>What the provider will bill</td></tr>
           <tr><td><b>4. Invoiced</b></td><td>The invoices (<code>--invoices-from</code> with the same providers, or a file)</td><td>What the customer was charged</td></tr>
         </tbody>
       </table></div>
@@ -114,7 +114,7 @@
         </tbody>
       </table></div>
       <p>Every finding starts as potential. It becomes confirmed only when everything its amount depends on is known: that both sides mean the same customer and count in the same unit, that the customer was billed at the time, and that no discount, prepaid credit, trial or other charge covered the usage. For lost usage, that takes an invoice that charges the customer for usage. A draft is enough, so missing usage can be confirmed before the invoice closes. A draft or pending invoice can still change, so a wrong quantity or price on it, in either direction, stays potential. Where something is not known, the finding stays potential and its evidence says what.</p>
-      <p>Some runs confirm nothing, on purpose. Nothing is confirmed from Orb, OpenMeter, Polar, Chargebee or 3scale, whose readers have not yet run against a real account. Nothing is confirmed under volume tiers, where more units can cost less, or in a run split by a property (per model) or at a price change, and nothing for a customer whose usage is charged in credits or another unit that is not money, where what a difference is worth to them is not known. Those findings are reported as potential, with the same amounts and evidence.</p>
+      <p>Some runs confirm nothing, on purpose. Nothing is confirmed from Orb, OpenMeter, Polar or Chargebee, whose readers have not yet run against a real account. Nothing is confirmed under volume tiers, where more units can cost less, or in a run split by a property (per model) or at a price change, and nothing for a customer whose usage is charged in credits or another unit that is not money, where what a difference is worth to them is not known. Those findings are reported as potential, with the same amounts and evidence.</p>
       <p>What Kirbege predicts from its model of the provider has to be shown by the provider's own totals too. For example, when Kirbege predicts that Stripe dropped an event and Stripe's meter total is short by that much, the drop is shown, and the evidence says the provider's total backs it up. Investigate findings are sized so you can see how big they are, but are never added to the money totals.</p>
       <p>The other direction is stricter. A row your records lack is weak evidence that the usage did not happen: an export can be filtered, cut at the edges of the period, or fed by a second sender. So a provider total above the ledger is potential, and says it is an over-charge only if your records are complete. Your own data can show why, such as one identifier sent twice after the provider's duplicate window, with the provider's total above the ledger by those units. Even then, over-billing read from a provider is at most potential: Kirbege cannot see all that was given back since (credit notes, refunds, a balance credit). Only an invoice file that states <code>creditNotesMinor</code> on every invoice (0 when nothing was credited) can confirm it. When the provider's total shows no excess, a repeat the send log reads as counted is withdrawn with a warning. <a href="/docs/report/#over-billing">What each class rests on, by direction</a>.</p>
 
@@ -145,7 +145,7 @@
       <p>One bug usually produces many findings: an ID generator that repeats itself drops a dozen events, and an outage leaves a block of hours unsent. Every finding records what produced it, and findings with the same cause form one group, with one title, one total and one piece of advice:</p>
 <pre class="code">Causes, largest first:
   1. [medium] 13 identifiers were each used by several events, so the extra
-     events were dropped (cus_a): potential +0.78 USD
+     events were dropped (cus_a): potential 0.78 USD not billed
      → Your ID generator repeated itself (a counter that was reset, not saved,
        or shared by two workers). Derive identifiers from the event itself.</pre>
       <p>In the hub, one decision applies to a whole cause. Resolving a finding records how it was settled (billed after all, credited, usage corrected, written off, not an issue) and the amount recovered, so the overview shows the revenue Kirbege brought back.</p>
@@ -263,7 +263,7 @@ $ npx kirbege assure --period last-month</span></pre>
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

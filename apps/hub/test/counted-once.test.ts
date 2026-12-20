@@ -5,6 +5,7 @@
  * (2026-12-16 review: 10.00 not billed on one invoice line read as 20.00 on Home, at the close and in charges.csv.)
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { cases, startAt } from '../../../vitest.generated.js';
 import { parseLedger, type NormalizedInvoice } from '@kirbege/core';
 import { reconcileRevenue } from '../../../packages/core/test/known.js';
 import { scanStripe, scanToReports, StripeClient, type FetchLike } from '@kirbege/stripe';
@@ -613,11 +614,11 @@ describe('countOnce', () => {
   });
 
   it('for any set of findings: together they are worth the larger of the two sides, confirmed and in all, whatever was decided and in any order', () => {
-    let seed = 7;
+    let seed = startAt(7);
     const rand = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return Math.floor((seed / 0x7fffffff) * n); };
     const sum = (xs: Countable[], by: (x: Countable) => bigint = (x) => x.size) => xs.reduce((t, x) => t + by(x), 0n);
     const most = (a: bigint, b: bigint) => (a > b ? a : b);
-    for (let n = 0; n < 4000; n++) {
+    for (let n = 0; n < cases(4000); n++) {
       // All about one line and in one direction, or spread over three lines and both.
       const one = rand(2) === 0;
       const set = Array.from({ length: 2 + rand(5) }, (_, i) => f(`d${i}`, rand(2) === 1, rand(5) * 100, one ? ['i/1'] : Array.from({ length: 1 + rand(2) }, () => `i/${rand(3)}`), { rank: rand(3), sign: one || rand(3) ? 1 : -1 }));

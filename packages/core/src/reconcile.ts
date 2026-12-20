@@ -413,6 +413,8 @@ export interface LedgerCheck {
   columns: { customer?: string; quantity?: string; timestamp?: string; id?: string; billable?: string; dimension?: string; other: string[] };
   customers: number;
   billableRows: number;
+  /** Rows your records mark as not billable (a false `billable`, or what `ledgerColumns.billable` maps to it): read, and left out of every count below. */
+  notBillableRows?: number;
   period?: { start: string; end: string; inside: number; before: number; after: number };
   ids?: { rowsWithId: number; distinct: number; shared: number };
   quantity: { total: string; negative: number; fractional: number };
@@ -660,7 +662,7 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
 
   return {
     ok: !problems.some((p) => p.level === 'error'),
-    format, rows: rows.length + uneven.length, columns, customers: customers.size, billableRows,
+    format, rows: rows.length + uneven.length, columns, customers: customers.size, billableRows, ...(rows.length > billableRows ? { notBillableRows: rows.length - billableRows } : {}),
     ...(opts.period && columns.timestamp ? { period: { ...opts.period, inside, before, after } } : {}),
     ...(columns.id ? { ids: { rowsWithId: [...idCount.values()].reduce((s, k) => s + k, 0), distinct: idCount.size, shared: shared.length } } : {}),
     quantity: { total: total.toString(), negative, fractional },
@@ -678,14 +680,14 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
 export function formatLedgerCheck(r: LedgerCheck, source: string): string {
   const pct = (a: number, b: number) => (b === 0 ? '0%' : `${Math.round((a / b) * 100)}%`);
   const out: string[] = [];
-  out.push(`${source}: ${r.totals ? `${n_(r.rows, 'total')} for ${n_(r.totals.usageRows, 'usage row')}, summed in the database` : n_(r.rows, 'row')} (${r.format.toUpperCase()}), ${r.billableRows} billable, ${n_(r.customers, 'customer')}, ${r.quantity.total} units`);
+  out.push(`${source}: ${r.totals ? `${n_(r.rows, 'total')} for ${n_(r.totals.usageRows, 'usage row')}, summed in the database` : n_(r.rows, 'row')} (${r.format.toUpperCase()}), ${r.billableRows} billable${r.notBillableRows ? ` (${r.notBillableRows} marked not billable)` : ''}, ${n_(r.customers, 'customer')}, ${r.quantity.total} units`);
   const c = r.columns;
   // A totals file's own columns are read, not ignored.
   const other = r.totals ? c.other.filter((k) => !k.toLowerCase().startsWith('kirbege_')) : c.other;
   if (r.mapped?.length) out.push(`Mapped in ledgerColumns: ${r.mapped.join(', ')}`);
   out.push(`Columns: customer ← ${c.customer ?? '—'}, quantity ← ${c.quantity ?? '—'}, timestamp ← ${c.timestamp ?? '—'}, id ← ${c.id ?? '—'}${c.billable ? `, billable ← ${c.billable}` : ''}${c.dimension ? `, ${c.dimension} (pricing dimension)` : ''}${other.length ? `; ignored: ${other.join(', ')}` : ''}`);
-  if (r.period) out.push(`Period ${r.period.start} – ${r.period.end}: ${r.period.inside} rows inside, ${r.period.before} before, ${r.period.after} after`);
-  if (r.ids && !r.totals) out.push(`IDs: ${r.ids.distinct} distinct on ${r.ids.rowsWithId} rows${r.ids.shared ? `, ${r.ids.shared} shared by several rows` : ''}`);
+  if (r.period) out.push(`Period ${r.period.start} – ${r.period.end}: ${r.period.inside} ${r.notBillableRows ? 'billable ' : ''}rows inside, ${r.period.before} before, ${r.period.after} after`);
+  if (r.ids && !r.totals) out.push(`IDs: ${r.ids.distinct} distinct on ${r.ids.rowsWithId} ${r.notBillableRows ? 'billable ' : ''}rows${r.ids.shared ? `, ${r.ids.shared} shared by several rows` : ''}`);
   if (r.idMatch) out.push(`Matched to the recording: ${pct(r.idMatch.ledgerIdsSent, r.idMatch.ledgerIds)} of ledger IDs were sent; ${pct(r.idMatch.sentIdsInLedger, r.idMatch.sentIds)} of sent IDs are in the ledger`);
   if (r.customerMap) out.push(`Customer map: ${r.customerMap.mapped} mapped, ${r.customerMap.unmapped} not`);
   if (r.dimension) out.push(`${r.dimension.key}: ${Object.entries(r.dimension.values).map(([v, n]) => `${v} (${n})`).join(', ')}`);

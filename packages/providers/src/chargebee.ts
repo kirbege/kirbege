@@ -17,7 +17,7 @@
  *     date_from/date_to (Unix seconds). Discounts are per line, and promotional credits are among them
  *     (`line_item_discounts`): those are read as credit.
  */
-import { Decimal } from '@kirbege/core';
+import { Decimal, isZero } from '@kirbege/core';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@kirbege/core';
 import { ReadOnlyClient, type ClientOptions, billsUnits, creditLine, heldInvoices, leftOutUsage, ms, subscriptionOf, type InvoiceRead, type Span, type UsageRead, refundedElsewhere, usageTally, meterKind, type MeterKind } from './http.js';
 import { LONGEST_BILLING_PERIOD_DAYS, addMinor, exactMinor, plansBilled } from '@kirbege/core';
@@ -152,7 +152,7 @@ export async function fetchChargebeeUsage(
         continue;
       }
       const billed = active ? all.filter((u) => u.usage_date === undefined || (u.usage_date * 1000 >= active.from && u.usage_date * 1000 < active.to)) : [];
-      const outside = all.filter((u) => !billed.includes(u) && Number(u.quantity) !== 0);
+      const outside = all.filter((u) => !billed.includes(u) && !isZero(u.quantity));
       for (const u of outside) tally.notBilled(customer, { units: new Decimal(u.quantity), at: { from: u.usage_date! * 1000, to: u.usage_date! * 1000 }, on: `subscription ${s.id}` });
       if (outside.length) tally.warn(`Chargebee holds ${outside.length === 1 ? 'a usage record' : `${outside.length} usage records`} for ${customer} (${outside.reduce((t, u) => t.plus(u.quantity), new Decimal(0)).toString()} units) dated when subscription ${s.id} was not active: it stores such records and does not bill them, so they are not counted.`);
       if (!active) continue;

@@ -50,6 +50,7 @@
 
       <h2 id="map">1. Map your customers</h2>
       <p>Each provider has its own customer IDs. Between Stripe and Metronome, Kirbege pairs them for you: it reads both customer lists (read-only), tries every field on one side against every field on the other, and pairs customers through the fields with the most exact one-to-one matches. A Stripe metadata key against a Metronome ingest alias is typical.</p>
+      <p>Every command here is <code>npx kirbege …</code>: the first one downloads the package (npm prints that it will be installed), and there is nothing else to install.</p>
 <pre class="code"><span class="c">$ npx kirbege customers --from stripe --to metronome --allow-live-read --include-unpaired</span>
 Stripe: 312 customers. Metronome: 313 customers.
 
@@ -59,15 +60,18 @@ Fields with matching values:
 
 ! Paired 310 customers through metadata.account_id = ingest_alias.
   2 only on Stripe: cus_Qr2Ka…, cus_X81mP…
+      why: 1 has a metadata.account_id that no Metronome customer has as ingest_alias; 1 has no metadata.account_id
   3 only on Metronome: 9a1c0f2e-…, …
+      why: 3 have an ingest_alias that no Stripe customer has as metadata.account_id
 Map written to migration-map.csv.</pre>
       <p class="muted">Illustrative output. Kirbege ran this against a Stripe test account and the Metronome sandbox on 3 December 2026.</p>
+      <p>With <code>--include-unpaired</code>, a customer found on one side only is written to the map with the other side empty, and the comparison in step 2 lists it as billed by one provider only. Without the option the map holds the pairs alone, and those customers are in no report. The <code>why</code> line says what kept them apart, in counts: the paired field is empty, holds a value nobody on the other side has, or holds a value several customers share.</p>
       <p>Matches are exact. A value that is on two customers on either side is never paired, and names are only used if you ask (<code>--by name=name</code>), because two customers can share one. The output shows field names and counts, never emails or names. With other providers, or to choose the fields yourself, write the CSV by hand, in your own IDs:</p>
 <pre class="code">customer,from,to,name
 acme,cus_PmX81…,6410b767-5e62-…,Acme
 bolt,cus_Qr2Ka…,bolt,Bolt
 newco,,9a1c0f2e-…,New Co        <span class="c"># only on the new provider yet</span></pre>
-      <p>The <code>to</code> column takes a Metronome customer ID or its ingest alias. A side left empty means the customer isn’t on that provider; the report lists them as billed by one side only.</p>
+      <p>The <code>to</code> column takes a Metronome customer ID or its ingest alias. A side left empty means the customer isn’t on that provider; the report lists them as billed by one side only. The map that <code>customers</code> writes holds IDs alone, because it never prints a name. Add a <code>name</code> column yourself and the report shows it beside each ID, which is how you tell who a customer found on one side only is.</p>
 
       <h2 id="run">2. Compare one period</h2>
 <pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...   METRONOME_API_TOKEN=...</span>
@@ -91,10 +95,16 @@ Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60.00 USD, gross d
       </ul>
 
       <h2 id="read">3. Read the differences</h2>
+<pre class="code">✗ ws_3004: MISMATCH, 169.00 USD → 184.00 USD (+15.00 USD, 8.88%)
+    usage charges 120.00 → 135.00 (+15.00): the same quantity on both, so the price or a tier differs
+✗ ws_3005: MISMATCH, 72.20 USD → 23.20 USD (-49.00 USD, -67.87%)
+    base fee 49.00 → 0.00 (-49.00): Metronome bills no base fee</pre>
+      <p>The command ends with exit code 1 when the comparison does not pass, and says so. The run completed and the report is written: the 1 is its result.</p>
       <p>Each customer that differs says where: usage quantity (the providers counted different usage), usage charges at the same quantity (a price or tier difference), base fee, minimum, discounts, credits, or tax. Draft invoices are flagged, because their amounts can still change. Differences in both directions are never netted: the report shows the net and the gross difference.</p>
       <p>Usage quantity differences are the ones to chase first. Run <a href="/guides/how-discrepancies-work/"><code>kirbege assure</code></a> against the new provider with your usage export, and Kirbege finds which events it counted differently and why.</p>
 
       <h2 id="signoff">4. Sign off</h2>
+      <p>The text summary is always printed. <code>-o</code> writes the full report to a file in the format <code>-f</code> names: <code>markdown</code>, <code>json</code> for a program, or <code>csv</code>.</p>
       <p>The Markdown report (<code>-f markdown</code>) is written for finance: the verdict, totals, every difference, the method, and a sign-off table. It also records a SHA-256 fingerprint of each side’s invoices; <code>--save-invoices</code> keeps the exact inputs behind them, so a reviewer can rerun the comparison from the files and get the same result:</p>
 <pre class="code"><span class="c">$ npx kirbege migrate compare --from parity-inputs/from-invoices.json \
     --to parity-inputs/to-invoices.json --map map.csv --period 2026-11</span></pre>
@@ -102,7 +112,7 @@ Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60.00 USD, gross d
       <p>To sign off the reporting as well as the invoices, run <code>kirbege drill --out</code> on your current reporting and on the reporting written for the new provider, and pass both folders with <code>--drill-from</code> and <code>--drill-to</code> (and <code>--drill-map</code> when the drills’ test customers are not in <code>--map</code>). The report gains a “Reporting under failure” section, and the command exits 1 unless the invoices match and the new reporting bills the same or better in every scenario. A drill is a test against each provider’s rules as Kirbege models them; the invoice comparison is still the sign-off.</p>
 
       <h2 id="providers">Which providers</h2>
-      <p>Any two of Stripe, Metronome, Lago, Orb, OpenMeter, Polar, Chargebee and 3scale, or saved invoice files. Two accounts of the same provider (for example two Stripe accounts) need one side saved to a file first, because keys come from one environment.</p>
+      <p>Any two of Stripe, Metronome, Lago, Orb, OpenMeter, Polar and Chargebee, or saved invoice files. Two accounts of the same provider (for example two Stripe accounts) need one side saved to a file first, because keys come from one environment.</p>
       <p>Without a <code>kirbege.yml</code>, Kirbege tells usage from base fees on Stripe by the price (metered or not) and on Metronome by the line type. On the others only a plan’s link in the config (<code>lago: { billableMetric: api_calls }</code>) says which lines bill usage. Without it the totals are still compared and still decide the result, but usage, base fees and other lines are compared as one amount, quantities are not compared, and the report says so. The <a href="/providers/">provider matrix</a> says what has been checked against a real account for each.</p>
 
       <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/how-discrepancies-work/">How discrepancies work →</a></nav>
@@ -149,7 +159,7 @@ Totals: Stripe 182,410.50 USD, Metronome 182,350.50 USD; net -60.00 USD, gross d
           <a href="/support/">Contact and support</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
+      <p class="foot-legal"><span>© 2026 The Kirbege authors</span><span>Kirbege is in <a href="/roadmap/#beta">beta</a></span><span>Open source under the <a href="https://github.com/Kirbege/kirbege/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/Kirbege/kirbege/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Kirbege does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

@@ -15,7 +15,7 @@
  * is on the fee and the usage together, as minimumCharge is here (Commitments::Minimum::CalculateTrueUpFeeService,
  * v1.57.0, read 2026-12-16), and a charge's own (`min_amount_cents`) is the same thing only where no fee is beside it.
  */
-import { compareUsage, minorToMajor, type DriftResult, type PlanDrift, type TestFile } from '@kirbege/core';
+import { compareUsage, fileQuantity, isZero, minorToMajor, sameAmount, type DriftResult, type PlanDrift, type TestFile } from '@kirbege/core';
 import type { PricingModel, Tier, UsagePrice } from '@kirbege/pricing-engine';
 import { lagoDigits, type ReadOnlyClient } from './http.js';
 
@@ -29,7 +29,7 @@ export interface LagoCharge {
 }
 export interface LagoPlan { code: string; name?: string; amount_cents: number; amount_currency: string; interval?: string; charges: LagoCharge[]; minimum_commitment?: { amount_cents: number } | null }
 
-const nonZero = (v: string | undefined) => v !== undefined && Number(v) !== 0;
+const nonZero = (v: string | undefined) => v !== undefined && !isZero(v);
 
 /** Translates a Lago charge into Kirbege's usage pricing (and free units), or says why it cannot. */
 export function lagoUsagePrice(charge: LagoCharge): { usage: UsagePrice; includedUnits?: string } | string {
@@ -91,13 +91,13 @@ export async function checkLagoDrift(client: ReadOnlyClient, file: TestFile, opt
     if (currency !== plan.currency.toLowerCase()) { r.findings.push({ level: 'error', message: `currency: file says ${plan.currency.toUpperCase()}, Lago plan ${link.plan} is in ${lp.amount_currency}` }); continue; }
     const digits = lagoDigits(currency);
     const fee = minorToMajor(String(lp.amount_cents), digits);
-    if (Number(fee) !== Number(plan.baseFee ?? 0)) r.findings.push({ level: 'error', message: `base fee: file says ${String(plan.baseFee ?? '0')} ${currency.toUpperCase()}, Lago plan ${link.plan} charges ${fee}` });
+    if (!sameAmount(fee, String(plan.baseFee ?? 0))) r.findings.push({ level: 'error', message: `base fee: file says ${String(plan.baseFee ?? '0')} ${currency.toUpperCase()}, Lago plan ${link.plan} charges ${fee}` });
     const charges = lp.charges.filter((c) => c.billable_metric_code === link.billableMetric);
     if (charges.length === 0) { r.findings.push({ level: 'error', message: `Lago plan ${link.plan} has no charge for ${link.billableMetric}: usage is counted and billed nothing` }); continue; }
     if (charges.length > 1) r.findings.push({ level: 'warning', message: `Lago plan ${link.plan} has ${charges.length} charges for ${link.billableMetric}; only the first is compared, and usage is billed by all of them` });
     const least = lagoMinimum(lp, charges[0]!);
     if (typeof least === 'string') r.findings.push({ level: 'error', message: least });
-    else if (Number(least.minimum) !== Number(plan.minimumCharge ?? 0)) r.findings.push({ level: 'error', message: `minimum charge: file says ${String(plan.minimumCharge ?? '0')} ${currency.toUpperCase()}, Lago plan ${link.plan} charges at least ${least.minimum}` });
+    else if (!sameAmount(least.minimum, String(plan.minimumCharge ?? 0))) r.findings.push({ level: 'error', message: `minimum charge: file says ${String(plan.minimumCharge ?? '0')} ${currency.toUpperCase()}, Lago plan ${link.plan} charges at least ${least.minimum}` });
     const usage = lagoUsagePrice(charges[0]!);
     if (typeof usage === 'string') { r.findings.push({ level: 'error', message: usage }); continue; }
     compareUsage(r, plan, { currency, minorUnitDigits: digits, ...usage });
@@ -120,9 +120,9 @@ export async function importLagoPlan(client: ReadOnlyClient, code: string, billa
   const fee = minorToMajor(String(lp.amount_cents), lagoDigits(currency));
   return {
     currency,
-    ...(Number(fee) !== 0 ? { baseFee: fee } : {}),
-    ...(Number(least.minimum) !== 0 ? { minimumCharge: least.minimum } : {}),
-    ...(usage.includedUnits ? { includedUnits: Number(usage.includedUnits) } : {}),
+    ...(isZero(fee) ? {} : { baseFee: fee }),
+    ...(isZero(least.minimum) ? {} : { minimumCharge: least.minimum }),
+    ...(usage.includedUnits ? { includedUnits: fileQuantity(usage.includedUnits) } : {}),
     usage: usage.usage,
     lago: { plan: code, billableMetric: charges[0]!.billable_metric_code },
   };

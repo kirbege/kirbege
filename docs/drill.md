@@ -203,7 +203,9 @@ billing-drill:
 simulated hours can take minutes of real ones. During the drill's outage windows the recorder therefore answers
 with `Stripe-Should-Retry: false`, which Stripe's SDKs obey: each failed call returns at once, and your own job's
 retrying, which is what the drill tests, is untouched. Single failed requests (`request-faults`) are answered as
-Stripe would, so the SDK's retry still recovers them. In the two "no answer arrives" scenarios the answer begins
+Stripe would, so the SDK's retry still recovers them. In the two "no answer arrives" scenarios a request from a
+client that is not a Stripe SDK (`fetch`, curl, an HTTP library) has its connection dropped with no answer at all.
+For a Stripe SDK the answer begins
 and the connection breaks before it is complete: your application gets the same connection error as from a
 connection that was dropped outright, and Stripe's SDKs do not send the request again by themselves (measured on
 stripe-python: five events took 5 to 6 seconds before, and under 20 milliseconds now). stripe-node is answered

@@ -170,7 +170,7 @@ export function createContext(input: AssuranceInput) {
   /** A ledger row's units: with count aggregation, how many rows of the export it stands for (summed while reading). */
   const rowUnits = (r: { quantity: string; count?: number }) => (aggregation === 'count' ? new D(r.count ?? 1) : new D(r.quantity));
   const fmt = (d: Decimal) => d.toString();
-  const toMajor = (minor: number) => new D(minor).div(new D(10).pow(digits)).toFixed(digits);
+  const toMajor = (minor: number | Decimal) => new D(minor).div(new D(10).pow(digits)).toFixed(digits);
   /** An amount on an invoice, in the invoice's own currency and its decimals: only one in the run's currency is written in the run's. */
   const amountOn = (inv: Pick<NormalizedInvoice, 'currency' | 'minorUnitDigits'>, minor: number) => {
     const own = inv.currency === currency ? digits : inv.minorUnitDigits ?? defaultMinorUnitDigits(inv.currency);

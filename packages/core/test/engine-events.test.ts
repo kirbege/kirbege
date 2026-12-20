@@ -627,15 +627,22 @@ describe('matchEvents: sweep of 2026-12-18', () => {
 
   it('what an answer that settles nothing is called: no answer, or the reason as given', () => {
     const answered = (reason: string, attempts = 1) => run([row('d')], Array.from({ length: attempts }, () => sent('d', { status: 'rejected', reason, reportedBy: 'send', refusedOnSend: true, outcomeUnknown: true, message: 'x' }))).drafts[0]!.title;
-    expect([answered('send:failed'), answered('resend:failed'), answered('send:failed:timeout'), answered('http:503', 2), answered('stripe:rate_limit')]).toMatchInlineSnapshot(`
+    expect([answered('send:failed'), answered('send:failed', 3), answered('resend:failed'), answered('send:failed:timeout'), answered('http:503', 2), answered('stripe:rate_limit')]).toMatchInlineSnapshot(`
       [
-        "Event d was sent, and the provider answered with an error (no answer)",
+        "Event d was sent, and no answer came",
+        "Event d was sent, and no answer came (3 attempts, none accepted)",
         "Event d was sent, and the provider answered with an error (resend:failed)",
         "Event d was sent, and the provider answered with an error (send:failed:timeout)",
         "Event d was sent, and the provider answered with an error (HTTP 503; 2 attempts, none accepted)",
         "Event d was sent, and the provider answered with an error (rate_limit)",
       ]
     `);
+  });
+
+  it('the evidence of a send with no answer does not say that the provider answered', () => {
+    const evidence = (reason: string) => run([row('d')], [sent('d', { status: 'rejected', reason, reportedBy: 'send (line 2)', refusedOnSend: true, outcomeUnknown: true, message: 'as logged' })]).drafts[0]!.evidence.filter((e) => e.kind === 'provider_rejected').map((e) => `${e.ref}: ${e.detail}`);
+    expect(evidence('send:failed')).toEqual(['send (line 2): the request got no answer, as the send log records']);
+    expect(evidence('http:503')).toEqual(['send (line 2): the provider answered the request with an error: as logged']);
   });
 
   it('sent with another value of the dimension: each value\'s run sees its side, priced or not, certain or not, for another customer', () => {

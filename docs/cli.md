@@ -14,7 +14,7 @@ Five groups, as `kirbege --help` lists them. Most of `assure`'s settings belong 
 | `kirbege scan [--days n] [--allow-live-read]` | No config: read Stripe (GET only), the past year by default, and find usage the meters counted but finalized invoices did not bill, and meters that went silent |
 | `kirbege scan --upload` | The same, and send the findings to the hub (one report per currency; never the key) |
 | `kirbege scan --drafts [--test-clock id]` | Stripe's draft invoices and the time left before Stripe finalizes each, from Stripe's own schedule (GET only) |
-| `kirbege assure [-c kirbege.yml] [--period last-month] [--ledger <file>] [--recording <file>] [--usage-from <provider>] [--invoices-from <provider>] [-o report.json] [--upload]` | Revenue assurance: reconcile ledger, sent usage, provider totals and invoices (see below). `--usage-from`/`--invoices-from` take stripe, metronome, lago, orb, openmeter, polar, chargebee or threescale (3scale) |
+| `kirbege assure [-c kirbege.yml] [--period last-month] [--ledger <file>] [--recording <file>] [--usage-from <provider>] [--invoices-from <provider>] [-o report.json] [--upload]` | Revenue assurance: reconcile ledger, sent usage, provider totals and invoices (see below). `--usage-from`/`--invoices-from` take stripe, metronome, lago, orb, openmeter, polar or chargebee |
 | `kirbege assure ... [--customer <ids...>] [--summary] [--limit n]` | What the terminal shows: only some customers' findings, totals and causes only, or how many findings per cause (default 20, `0` for all). Files, the upload and the exit code always cover every customer. When findings are open, the report ends with the next flags worth running (`Next:`) |
 | `kirbege explain [id] [-r report.json] [--json]` | One finding of a saved report (`assure -o`) in full: what happened, how sure, the amount and its calculation, the evidence, what to do. The ID can be shortened; without one, lists the findings |
 
@@ -51,7 +51,7 @@ Reads your usage export and your own price book: no provider is contacted and no
 
 | Command | Purpose |
 |---|---|
-| `kirbege init [--provider name] [--force]` | Set up `kirbege.yml` for revenue assurance with any of the eight providers (asks a few questions in a terminal) |
+| `kirbege init [--provider name] [--force]` | Set up `kirbege.yml` for revenue assurance with any of the seven providers (asks a few questions in a terminal) |
 | `kirbege init --tests` or `kirbege init <file>` | Write a starter scenario file |
 | `kirbege ledger export --table <name> [--dialect postgres\|bigquery\|snowflake] [--totals] [--customers-from report.json]` | Run the `ledger sql` query read-only and save the usage as CSV: Postgres in a read-only transaction, BigQuery after a dry run that refuses anything but one SELECT, Snowflake one statement. Credentials from the environment only ([which ones](revenue-assurance.md#getting-the-data-in)). `--totals` sums per customer in the database, so the rows never leave it; `--customers-from` exports only the rows of the customers with an open finding |
 | `kirbege ledger provider-sql --provider stripe\|metronome\|orb --dialect bigquery\|snowflake\|postgres --meter <id>` | Write the query that reads what the provider counted per customer from the provider's own warehouse export (Stripe Data Pipeline, Metronome or Orb data export), for `--provider-usage`. From the providers' documentation, not run against a real export. Prints the query; runs nothing |

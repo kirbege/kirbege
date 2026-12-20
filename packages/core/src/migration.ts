@@ -232,7 +232,13 @@ export function compareMigration(oldInput: NormalizedInvoice[], newInput: Normal
       for (const k of KINDS) {
         if (o.byKind[k] === n.byKind[k] || !o.invoices.length || !n.invoices.length || (together && CHARGES.includes(k))) continue;
         const d = n.byKind[k] - o.byKind[k];
-        notes.push(`${KIND_LABEL[k]} ${money(o.byKind[k])} → ${money(n.byKind[k])} (${d > 0 ? '+' : ''}${money(d)})${k === 'tax' && !includeTax ? ', not compared' : ''}`);
+        // What the two sides' own numbers say about why, where they say it: the same quantity at another amount is
+        // the price or a tier, and a fee one side does not bill is a fee missing from its plan.
+        const sameQuantity = k === 'usage' && o.usage === 'quantities' && n.usage === 'quantities' && new Decimal(o.usageQuantity).eq(n.usageQuantity);
+        const why = sameQuantity ? ': the same quantity on both, so the price or a tier differs'
+          : k === 'base_fee' && (o.byKind[k] === 0 || n.byKind[k] === 0) ? `: ${o.byKind[k] === 0 ? opts.from : opts.to} bills no base fee`
+          : '';
+        notes.push(`${KIND_LABEL[k]} ${money(o.byKind[k])} → ${money(n.byKind[k])} (${d > 0 ? '+' : ''}${money(d)})${k === 'tax' && !includeTax ? ', not compared' : ''}${why}`);
       }
       if (o.drafts || n.drafts) notes.push(`draft invoices: ${[o.drafts ? `${o.drafts} on ${opts.from}` : '', n.drafts ? `${n.drafts} on ${opts.to}` : ''].filter(Boolean).join(', ')}; their amounts may still change`);
     }
@@ -352,6 +358,8 @@ export function formatMigrationText(p: MigrationParity): string {
       : c.status === 'currency_differs' ? '' : `${m(c.old.amountMinor)} → ${m(c.new.amountMinor)} (${c.diffMinor > 0 ? '+' : ''}${m(c.diffMinor)}${c.diffPercent !== null ? `, ${c.diffPercent}%` : ''})`;
     out.push(`${mark} ${c.customer}${c.name ? ` (${c.name})` : ''}: ${STATUS_TEXT[c.status]}${amounts ? `, ${amounts}` : ''}`);
     for (const n of c.notes) out.push(`    ${n}`);
+    // A customer one side alone bills is often named by nothing but a provider's ID: who it is, is the next question.
+    if ((c.status === 'only_old' || c.status === 'only_new') && !c.name) out.push('    no name for it: a name column in the customer map (name) shows who it is here');
   }
   for (const w of p.warnings) out.push(`! ${w}`);
   return `${out.join('\n')}\n`;

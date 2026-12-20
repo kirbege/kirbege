@@ -116,7 +116,7 @@ describe('a usage charge, and the fees beside it', () => {
         "found": [
           {
             "potential usage_price a": [
-              "The invoice charges 12.00 for 100 units; plan std prices them at 10.00",
+              "The invoice charges 12.00 for 100 units; plan std prices them at 10.00 (100 units × 0.1)",
               -200,
               "plan std applied to the invoice's own quantity (100): 100 units × 0.1 = 10.00; minus the invoiced usage amount; potential: the invoice is still a draft, and can be corrected before it is final",
               "invoice in_1/u: usage: quantity 100, 12.00 USD",
@@ -432,7 +432,7 @@ describe('more of what an invoice is compared with, and what it is not', () => {
         "found": [
           {
             "confirmed usage_price a": [
-              "The invoice charges 16.00 for 100 units; plan std prices them at 10.00",
+              "The invoice charges 16.00 for 100 units; plan std prices them at 10.00 (100 units × 0.1)",
               -100,
               "plan std applied to the invoice's own quantity (100): 100 units × 0.1 = 10.00; minus the invoiced usage amount (-6.00), less the part the plan's minimum charge of 15.00 covers either way",
               "invoice in_1/u: usage: quantity 100, 16.00 USD",
@@ -810,7 +810,7 @@ describe('a usage charge off, while the period\'s invoices are still to come', (
         "found": [
           {
             "potential usage_price a": [
-              "The invoice charges 11.00 for 100 units; plan std prices them at 10.00",
+              "The invoice charges 11.00 for 100 units; plan std prices them at 10.00 (100 units × 0.1)",
               -100,
               "plan std applied to the invoice's own quantity (100): 100 units × 0.1 = 10.00; minus the invoiced usage amount; potential: the plan's minimum charge of 15.00 is worked out when the rest of the period is billed, and may cover this either way; potential: the invoice is still a draft, and can be corrected before it is final",
               "invoice in_1/u: usage: quantity 100, 11.00 USD",

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { checkRecording, formatSendCheck, type SendCheckName } from '../src/index.js';
 
 const unix = (isoTime: string) => String(Date.parse(isoTime) / 1000);
-interface Line { at: string; id?: string; customer?: string; value?: number; ts?: string | null; status?: number; outcome?: string; session?: string; name?: string }
-/** A recorder line for a Stripe meter event. `ts: null` sends no timestamp. */
+interface Line { at: string; id?: string; customer?: string; value?: number; ts?: string | null; status?: number | null; outcome?: string; session?: string; name?: string; fault?: string }
+/** A recorder line for a Stripe meter event. `ts: null` sends no timestamp; `status: null` writes none, as for a request that got no answer. */
 const line = (l: Line) => JSON.stringify({
-  provider: 'stripe', sentAt: l.at, ...(l.session ? { session: l.session } : {}), ...(l.outcome ? { outcome: l.outcome } : {}), status: l.status ?? 200,
+  provider: 'stripe', sentAt: l.at, ...(l.session ? { session: l.session } : {}), ...(l.outcome ? { outcome: l.outcome } : {}), ...(l.fault ? { fault: l.fault } : {}), ...(l.status === null ? {} : { status: l.status ?? 200 }),
   body: { event_name: l.name ?? 'api', ...(l.id ? { identifier: l.id } : {}), ...(l.ts === null ? {} : { timestamp: unix(l.ts ?? l.at) }), payload: { stripe_customer_id: l.customer ?? 'cus_a', value: String(l.value ?? 1) } },
 });
 const check = (lines: Line[], opts: Parameters<typeof checkRecording>[2] = {}) => checkRecording(lines.map(line).join('\n'), 'send.jsonl', opts);
@@ -27,7 +27,8 @@ describe('checkRecording: a send log read on its own', () => {
     });
     const r = checkRecording(event(503, 'failed'), 'send.jsonl');
     expect(r.provider).toBe('openmeter');
-    expect(found(r).never_resent?.title).toContain('never reached OpenMeter afterwards');
+    expect(found(r).failed_not_resent?.title).toContain('no answer from OpenMeter, and no later send of it was accepted: 1 unit, counted only if OpenMeter took it before failing');
+    expect(found(checkRecording(event(400, 'rejected'), 'send.jsonl')).never_resent?.title).toContain('never reached OpenMeter afterwards');
   });
 
   it('a request Orb refuses in part: only the events its rules refuse are counted as refused', () => {
@@ -158,11 +159,47 @@ describe('checkRecording: a send log read on its own', () => {
       { at: '2026-01-10T12:02:00Z', id: 'refused', value: 2, status: 400 },
       { at: '2026-01-10T12:03:00Z', value: 6, outcome: 'failed', status: 503 },
     ]);
-    expect(found(r).never_resent).toMatchObject({ level: 'problem', events: 2, units: '10', title: '2 events failed or were refused and never reached Stripe afterwards: 10 units' });
+    // Refused is known: it never arrived. A 503 is not: Stripe may have taken the event before it failed, whatever a later 429 said.
+    expect(found(r).never_resent).toMatchObject({ level: 'problem', events: 1, units: '2', title: '1 event failed or was refused and never reached Stripe afterwards: 2 units', examples: ['line 5: refused · cus_a · 2 units · sent 2026-01-10T12:02:00Z · refused'] });
+    expect(found(r).failed_not_resent).toMatchObject({
+      level: 'problem', events: 1, units: '8',
+      title: '1 event got a server error or no answer from Stripe, and no later send of it was accepted: 8 units, counted only if Stripe took it before failing',
+      examples: ['line 3: dropped · cus_a · 8 units · sent 2026-01-10T12:01:00Z · HTTP 503'],
+    });
+    expect(found(r).failed_not_resent!.advice).toContain('the log does not say whether it was counted');
     expect(found(r).failed_without_identifier).toMatchObject({ level: 'note', events: 1 });
     expect(r.delivered).toBe(1);
     expect(r.notChecked.join(' ')).not.toContain('holds no failed requests');
     expect(check([{ at: '2026-01-10T12:00:00Z', id: 'a' }]).notChecked.join(' ')).toContain('the log holds no failed requests');
+  });
+
+  it('a send that got no answer is a failed send, not an accepted one: "unknown" in a send log', () => {
+    const r = check([
+      { at: '2026-01-10T12:00:00Z', id: 'a', value: 3 },
+      { at: '2026-01-10T12:01:00Z', id: 'lost', value: 8, outcome: 'unknown', status: null },
+      { at: '2026-01-10T12:02:00Z', id: 'lost-too', value: 4, outcome: 'failed', status: null },
+      { at: '2026-01-10T12:03:00Z', id: 'retried', value: 5, outcome: 'unknown', status: null },
+      { at: '2026-01-10T12:03:30Z', id: 'retried', value: 5 },
+    ]);
+    expect(r).toMatchObject({ events: 5, delivered: 2 });
+    expect(r.findings.map((f) => f.check)).toEqual(['failed_not_resent']);
+    expect(found(r).failed_not_resent).toMatchObject({
+      level: 'problem', events: 2, units: '12',
+      title: '2 events got a server error or no answer from Stripe, and no later send of them was accepted: 12 units, counted only if Stripe took them before failing',
+      examples: ['line 2: lost · cus_a · 8 units · sent 2026-01-10T12:01:00Z · no answer', 'line 3: lost-too · cus_a · 4 units · sent 2026-01-10T12:02:00Z · no answer'],
+    });
+    expect(r.notChecked.join(' ')).not.toContain('holds no failed requests');
+  });
+
+  it('which answers leave it open: a 5xx, a 408, a 409 or none; never a fault the recorder names, and never a 429 alone', () => {
+    const one = (over: Partial<Line>) => check([{ at: '2026-01-10T12:00:00Z', id: 'x', value: 2, outcome: 'failed', ...over }]).findings.map((f) => f.check);
+    for (const status of [500, 503, 599, 408, 409, null]) expect(one({ status }), String(status)).toEqual(['failed_not_resent']);
+    for (const status of [429, 400, 499]) expect(one({ status }), String(status)).toEqual(['never_resent']);
+    // In a recording the recorder is the provider: a request its fault kept out was not counted, and it says so.
+    for (const status of [503, null]) expect(one({ status, fault: 'outage' }), `fault, ${status}`).toEqual(['never_resent']);
+    // The open attempt stays open when a later one is refused outright, and is the one shown.
+    const both = check([{ at: '2026-01-10T12:00:00Z', id: 'x', value: 2, outcome: 'failed', status: 429 }, { at: '2026-01-10T12:00:05Z', id: 'x', value: 2, outcome: 'unknown', status: null }, { at: '2026-01-10T12:00:09Z', id: 'x', value: 2, outcome: 'failed', status: 429 }]);
+    expect(both.findings.map((f) => [f.check, f.events, f.units, f.examples])).toEqual([['failed_not_resent', 1, '2', ['line 2: x · cus_a · 2 units · sent 2026-01-10T12:00:05Z · no answer']]]);
   });
 
   it('events with no identifier and no time of their own are risks, counted once each', () => {
@@ -326,7 +363,7 @@ describe('checkRecording: a send log read on its own', () => {
 
   it('prints problems first, each with what to do and its examples, and says what it could not check', () => {
     const text = formatSendCheck(check([{ at: '2026-01-10T12:00:00Z', ts: null }, { at: '2026-01-10T14:15:00Z', id: 'o', value: 1 }, { at: '2026-01-10T14:45:00Z', id: 'o', value: 3, status: 400 }]));
-    expect(text).toContain('1 problem, 2 risks, 0 notes. Problems are usage the provider did not count, or counted twice, by its answer in the log or by its rules as Kirbege models them; nothing here is a measured loss.');
+    expect(text).toContain('1 problem, 2 risks, 0 notes. Problems are usage the provider did not count, or counted twice, by its answer in the log or by its rules as Kirbege models them, and usage whose send failed and was not repeated; nothing here is a measured loss.');
     expect(text.indexOf('✗ 1 send repeated')).toBeLessThan(text.indexOf('! 1 of 2 events were sent with no identifier'));
     expect(text).toContain('    line 3: o · cus_a · 3 units · sent 2026-01-10T14:45:00Z · 1 were counted under it (line 2)');
     expect(text).toContain('Not checked:\n  - Whether all usage was sent');

@@ -108,7 +108,7 @@ export const PROVIDER_MATRIX: readonly ProviderMatrix[] = [
     id: 'stripe', label: 'Stripe', modelled: true,
     facts: {
       dedupeKey: { value: 'The identifier, whichever customer or meter sends it; the first value is kept and a repeat gets HTTP 400', basis: 'verified', checked: '2026-12-09', doc: 'docs/stripe-verification.md', note: STRIPE_PROBE_2 },
-      identifierScope: { value: 'Unique across the account: an identifier already used on another meter, by the same customer, gets HTTP 400 and is not counted there', basis: 'verified', checked: '2026-12-09', doc: 'docs/stripe-verification.md', note: `${STRIPE_PROBE_2}. Stripe's docs give no scope.`, ref: 'https://docs.stripe.com/api/billing/meter-event/create', model: true },
+      identifierScope: { value: 'Unique across the account: an identifier already used on another meter, by the same customer, gets HTTP 400 and is not counted there', basis: 'verified', checked: '2026-12-09', doc: 'docs/stripe-verification.md', note: `${STRIPE_PROBE_2}. Stripe's docs give no scope. The v1 and v2 endpoints share identifiers: one sent through either is refused as a repeat by the other (test mode, 20 December 2026).`, ref: 'https://docs.stripe.com/api/billing/meter-event/create', model: true },
       dedupeWindow: { value: 'At least 24 hours (rolling)', basis: 'docs', checked: '2026-12-09', note: 'The window\'s length is not measured: it needs two runs a day apart.', ref: 'https://docs.stripe.com/api/billing/meter-event/create', model: 24 },
       maxAge: { value: '35 days before the send time, exactly', basis: 'verified', checked: '2026-11-30', doc: 'docs/stripe-verification.md', note: STRIPE_PROBE, model: 35 },
       futureSkew: { value: '5 minutes after the send time, exactly', basis: 'verified', checked: '2026-11-30', doc: 'docs/stripe-verification.md', note: STRIPE_PROBE, model: 5 },
@@ -212,15 +212,6 @@ export const PROVIDER_MATRIX: readonly ProviderMatrix[] = [
       dedupeKey: { value: 'Not modelled: Chargebee\'s ingest rules cannot be checked against its source', basis: 'unknown' },
       lateEvents: { value: 'Usage dated in a period already invoiced is stored but never invoiced, unless the invoice is regenerated', basis: 'docs', ref: 'https://apidocs.chargebee.com/docs/api/usages' },
       reads: { value: 'Usages and invoices for an item price; GET only, live needs --allow-live-read', basis: 'docs', note: 'Built from Chargebee\'s published OpenAPI specification; not run against Chargebee.' },
-    },
-  },
-  {
-    id: 'threescale', label: '3scale', modelled: false,
-    facts: {
-      dedupeKey: { value: 'Not modelled: 3scale counts reported hits in its own backend (apisonator), not read here', basis: 'unknown' },
-      invoiceClose: { value: 'Monthly: usage is billed as one variable-cost line per application and metric; lines that cost nothing are not written', basis: 'source', ref: 'https://github.com/3scale/porta (app/lib/finance/variable_cost.rb @ 0fb2ef9)' },
-      lateEvents: { value: 'Variable costs are billed once per period (variable_cost_paid_until); usage counted after that is never billed. Applications in a trial are not billed for usage', basis: 'source', ref: 'https://github.com/3scale/porta (app/lib/finance/variable_cost.rb @ 0fb2ef9)' },
-      reads: { value: 'Application usage stats and invoices with line items; GET only, live needs --allow-live-read', basis: 'source', note: 'Built from 3scale/porta @ 0fb2ef9 (API docs and representers); not run against 3scale. 3scale reaches end of life in 2027.' },
     },
   },
 ];

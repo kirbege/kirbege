@@ -7,8 +7,8 @@
  * `kirbege drift --from stripe` then reports any later edit made in Stripe. Settings a Stripe price cannot express
  * (rounding, minimumCharge, maxBillableUnits) are kept from the existing plan.
  */
-import { isMap, isScalar, parseDocument, type Document, type YAMLMap } from 'yaml';
-import { parseTestFileText } from '@kirbege/core';
+import { isMap, isScalar, parseDocument, stringify, type Document, type YAMLMap } from 'yaml';
+import { dropPlaceholderPlans, droppedPlaceholderText, fileQuantity, isZero, parseTestFileText, sameAmount } from '@kirbege/core';
 import type { UsagePrice } from '@kirbege/pricing-engine';
 import type { StripeClient } from './client.js';
 import { fetchPrice, minorToMajor, stripeMinorDigits, stripeUsagePrice, type StripeMeter } from './drift.js';
@@ -49,7 +49,7 @@ export function parseImportArg(arg: string, flag: string): { plan: string; ref: 
 function simplify(usage: UsagePrice): { includedUnits?: string; usage: UsagePrice } {
   if (usage.type === 'graduated' && usage.tiers.length === 2) {
     const [free, rest] = usage.tiers as [NonNullable<typeof usage.tiers[0]>, NonNullable<typeof usage.tiers[1]>];
-    if (free.upTo !== 'inf' && Number(free.unitPrice ?? 0) === 0 && !free.flatFee && rest.upTo === 'inf' && !rest.flatFee) {
+    if (free.upTo !== 'inf' && isZero(free.unitPrice ?? 0) && !free.flatFee && rest.upTo === 'inf' && !rest.flatFee) {
       return { includedUnits: String(free.upTo), usage: { type: 'per_unit', unitPrice: String(rest.unitPrice ?? '0') } };
     }
   }
@@ -62,7 +62,7 @@ function yamlUsage(usage: UsagePrice): Record<string, unknown> {
   return {
     type: usage.type,
     tiers: usage.tiers.map((t) => ({
-      upTo: t.upTo === 'inf' ? 'inf' : Number(t.upTo),
+      upTo: t.upTo === 'inf' ? 'inf' : fileQuantity(String(t.upTo)),
       unitPrice: String(t.unitPrice ?? '0'),
       ...(t.flatFee !== undefined ? { flatFee: String(t.flatFee) } : {}),
     })),
@@ -107,7 +107,7 @@ export async function importStripePlans(client: StripeClient, specs: ImportSpec[
       plan.baseFee = minorToMajor(base.unit_amount_decimal, digits);
     }
     const simple = simplify(usage);
-    if (simple.includedUnits !== undefined) plan.includedUnits = Number(simple.includedUnits);
+    if (simple.includedUnits !== undefined) plan.includedUnits = fileQuantity(simple.includedUnits);
     plan.usage = yamlUsage(simple.usage);
     plan.stripe = {
       ...(spec.price ? { price: price.id } : { lookupKey: spec.lookupKey }),
@@ -128,7 +128,9 @@ const KEPT = ['rounding', 'minimumCharge', 'maxBillableUnits'] as const;
 const sameValue = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
   if ((typeof a === 'string' || typeof a === 'number') && (typeof b === 'string' || typeof b === 'number')) {
-    return a !== '' && b !== '' && !Number.isNaN(Number(a)) && Number(a) === Number(b);
+    // As exact decimals: 0.10 and "0.1" are one price, and two that differ past a float's sixteen digits are two.
+    // What is no number (a currency, a lookup key) is the same only when it is written the same, which the line above took.
+    try { return sameAmount(String(a), String(b)); } catch { return false; }
   }
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
   if (a && b && typeof a === 'object' && typeof b === 'object') {
@@ -225,7 +227,13 @@ export function mergeImport(existing: string | undefined, result: ImportResult, 
     const diff = before ? Object.keys(ordered).filter((k) => !sameValue(before[k], ordered[k])) : [];
     changes.push(before ? `plan ${p.name}: updated ${diff.join(', ')} from ${p.priceId}` : `plan ${p.name}: added from ${p.priceId}`);
     if (kept.length) changes.push(`  kept from the file (not part of a Stripe price): ${kept.join(', ')}`);
+    // The plan as the file now has it: the price that was read is on the screen, with no need to open the file.
+    changes.push(...stringify(ordered, { lineWidth: 0 }).trimEnd().split('\n').map((l) => `    ${l}`));
   }
+
+  const names = result.plans.map((p) => p.name);
+  const dropped = dropPlaceholderPlans(doc, names);
+  if (dropped.length) changes.push(droppedPlaceholderText(dropped, names));
 
   const text = doc.toString({ lineWidth: 0 });
   let scenarios: number;

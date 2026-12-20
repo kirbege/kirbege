@@ -21,7 +21,7 @@ _Date: 2026-11-29. Scope: the Kirbege codebase in this repository._
 >
 > **Since then (15 December 2026):** Stripe price changes and prorations of metered prices are compared, and prepaid credit is checked against balances you give or that are read from Stripe credit grants and Metronome contracts, each measured in test mode or a sandbox. Metronome commitments are checked when their term ends. The hub has browser tests (`npm run test:e2e`).
 >
-> Still open: Orb, OpenMeter, Polar, Chargebee and 3scale have never been run against a real account; Stripe prorations of prices that are not metered; tax.
+> Still open: Orb, OpenMeter, Polar and Chargebee have never been run against a real account; Stripe prorations of prices that are not metered; tax.
 
 ## What the framework is (and isn't)
 

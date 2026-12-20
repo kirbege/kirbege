@@ -164,7 +164,7 @@ describe('sums of invoice amounts', () => {
 describe('duplicate invoices: what a match rests on, stated in full', () => {
   const fee = (over: Partial<NormalizedInvoiceLine> = {}) => line({ id: 'f', kind: 'base_fee', quantity: undefined, amountMinor: 4900, ...over });
 
-  it('the finding names both invoices, with each one\'s usage lines', () => {
+  it('the finding names both invoices, with each one\'s usage lines and its other lines as one amount', () => {
     const lines = [line({ id: 'u1' }), line({ id: 'u2', quantity: undefined, amountMinor: 50 }), fee()];
     const r = check([inv({ id: 'in_1', status: undefined, subscription: 's', lines }), inv({ id: 'in_2', subscription: 's', lines })], { ledger: { a: 10 } });
     expect(r.dups).toEqual([{
@@ -172,7 +172,7 @@ describe('duplicate invoices: what a match rests on, stated in full', () => {
       title: 'Invoice in_2 repeats invoice in_1 for a: the same lines for the same period, 50.50 USD',
       expected: '0', actual: '5050', measure: 'amount_minor', amountMinor: -5050,
       method: "the duplicate invoice's lines in the period (50.50); matched on subscription, prices, quantities, amounts and periods; potential until the provider shows both invoices stand (not voided, not two subscriptions billed on purpose)",
-      evidence: [{ kind: 'invoice', ref: 'in_1', detail: 'finalized: quantity 10, 1.00; quantity ?, 0.50' }, { kind: 'invoice', ref: 'in_2', detail: 'paid: quantity 10, 1.00; quantity ?, 0.50' }],
+      evidence: [{ kind: 'invoice', ref: 'in_1', detail: 'finalized: quantity 10, 1.00; quantity ?, 0.50; other lines 49.00' }, { kind: 'invoice', ref: 'in_2', detail: 'paid: quantity 10, 1.00; quantity ?, 0.50; other lines 49.00' }],
     }]);
   });
 

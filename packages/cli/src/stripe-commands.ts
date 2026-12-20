@@ -1,4 +1,5 @@
 
+import { writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import { ConfigError, } from '@kirbege/core';
 import { formatDrafts, formatProbe, formatScan, formatWebhookChecks, listStripeDrafts, runStripeProbe, runWebhookChecks, scanStripe, scanToReports, StripeClient, WebhookTargetError, } from '@kirbege/stripe';
@@ -11,16 +12,17 @@ export function registerScanCommands(program: Command, io: Io, setCode: (c: numb
   program
     .command('scan')
     .helpGroup('Start here:')
-    .description('One command, no config: read a Stripe account (GET only) and find usage the meters counted but the invoices did not bill. Reads STRIPE_SECRET_KEY (test key, or a restricted rk_live_ key with --allow-live-read).')
+    .description('One command, no config: read a Stripe account (GET only) and find usage the meters counted but the invoices did not bill. Reads STRIPE_SECRET_KEY (test key, or a restricted rk_live_ key with --allow-live-read). Ends with exit code 1 when it finds a confirmed gap: that is its result, not an error.')
     .option('--days <n>', 'scan invoices finalized in the last n days (default 365: a first scan covers the past year; use --days 35 for a daily or monthly run)', '365')
     .option('--max-invoices <n>', 'stop after this many invoices (default: no limit; every invoice in the window is read)')
     .option('--test-clock <id>', "test mode: scan the customers on this test clock, at the clock's time (Stripe leaves test-clock invoices out of its invoice list)")
     .option('--drafts', "instead of scanning, list Stripe's draft invoices and the time left before Stripe finalizes each, from Stripe's own schedule: until then, usage for the period can still be billed the normal way")
     .option('--json', 'print the result as JSON')
+    .option('-o, --output <scan.json>', 'also write the result as JSON to this file, as assure -o does')
     .option('--allow-live-read', 'allow a restricted LIVE key (rk_live_) for read-only access; nothing is ever written to a live account')
     .option('--upload', 'upload the findings to the Kirbege hub (KIRBEGE_HUB_TOKEN), one report per currency. Never your keys')
     .option('--hub-url <url>', 'the hub (default: KIRBEGE_HUB_URL)')
-    .action(async (opts: { days: string; maxInvoices?: string; testClock?: string; drafts?: boolean; json?: boolean; allowLiveRead?: boolean; upload?: boolean; hubUrl?: string }) => {
+    .action(async (opts: { days: string; maxInvoices?: string; testClock?: string; drafts?: boolean; json?: boolean; output?: string; allowLiveRead?: boolean; upload?: boolean; hubUrl?: string }) => {
       const days = Number(opts.days), maxInvoices = opts.maxInvoices === undefined ? undefined : Number(opts.maxInvoices);
       if (!Number.isInteger(days) || days < 1 || days > 400) throw new ConfigError('--days must be a whole number from 1 to 400');
       if (maxInvoices !== undefined && (!Number.isInteger(maxInvoices) || maxInvoices < 1)) throw new ConfigError('--max-invoices must be a positive whole number');
@@ -28,10 +30,12 @@ export function registerScanCommands(program: Command, io: Io, setCode: (c: numb
       if (opts.drafts) {
         if (opts.upload) throw new ConfigError('--drafts lists draft invoices and has no findings to upload');
         const drafts = await listStripeDrafts(client, { now: nowOf(io), maxInvoices: maxInvoices ?? 1000, ...(opts.testClock ? { testClock: opts.testClock } : {}) });
+        if (opts.output) writeFileSync(opts.output, `${JSON.stringify(drafts, null, 2)}\n`);
         io.stdout(opts.json ? `${JSON.stringify(drafts, null, 2)}\n` : formatDrafts(drafts));
         return;
       }
       const result = await scanStripe(client, { now: nowOf(io), days, ...(maxInvoices !== undefined ? { maxInvoices } : {}), ...(opts.testClock ? { testClock: opts.testClock } : {}) });
+      if (opts.output) writeFileSync(opts.output, `${JSON.stringify(result, null, 2)}\n`);
       io.stdout(opts.json ? `${JSON.stringify(result, null, 2)}\n` : formatScan(result));
       if (opts.upload) {
         const target = hubTarget(opts.hubUrl, io.env ?? process.env);
@@ -40,7 +44,11 @@ export function registerScanCommands(program: Command, io: Io, setCode: (c: numb
           io.stderr(`Uploaded the ${String(report.currency).toUpperCase()} findings${up.url ? `: ${up.url}` : ''}\n`);
         }
       }
-      setCode(result.findings.some((f) => f.confidence === 'confirmed') ? EXIT.failed : EXIT.ok);
+      const confirmed = result.findings.filter((f) => f.confidence === 'confirmed').length;
+      // Said in words, on standard error, as assure does: a first scan that ends with 1 otherwise reads as a crash, and
+      // with --json nothing else on the screen says what happened.
+      if (confirmed) io.stderr(`Exit code 1: ${confirmed} confirmed ${confirmed === 1 ? 'finding' : 'findings'}. The scan itself completed: the 1 is its result, so that a scheduled job can fail on it.\n`);
+      setCode(confirmed ? EXIT.failed : EXIT.ok);
     });
 }
 

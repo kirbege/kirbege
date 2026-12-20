@@ -9,6 +9,7 @@
  * rows of the export, and send usage after the invoice was closed.
  */
 import { describe, expect, it } from 'vitest';
+import { again, cases, startAt } from '../../../vitest.generated.js';
 import { calculateInvoice, type PricingModel } from '@kirbege/pricing-engine';
 import { parseTestFile, submittedFromRecording, type AppUsageRecord, type AssuranceReport, type NormalizedInvoice, type RecordedEvent } from '../src/index.js';
 import { rng } from './accuracy/benchmark.js';
@@ -39,10 +40,10 @@ function invoiceFor(model: PricingModel, units: number, quantities: boolean, sta
 
 describe('what is confirmed never goes past what is owed', () => {
   it('over 4,000 generated runs', () => {
-    const r = rng(2026);
+    const r = rng(startAt(2026));
     const pick = <X>(xs: X[]): X => xs[Math.floor(r() * xs.length)]!;
     let confirmed = 0;
-    for (let n = 0; n < 4000; n++) {
+    for (let n = 0; n < cases(4000); n++) {
       const model = pick(PLANS);
       const recorded = pick([40, 100, 130, 200]);
       const counted = Math.max(0, recorded + pick([-60, -30, 0, 30, 60, 200]));
@@ -66,7 +67,7 @@ describe('what is confirmed never goes past what is owed', () => {
         invoices: [invoiceFor(model, invoiced, quantities, status)],
       });
       const owed = totalFor(model, recorded) - totalFor(model, invoiced);
-      const where = `plan ${PLANS.indexOf(model)}: ${recorded} recorded, ${read ? counted : 'no count'} counted, ${invoiced} on a ${status} invoice ${quantities ? 'with' : 'without'} quantities; log ${log?.map((e) => `${e.id}=${e.quantity}`).join(' ') ?? 'none'}`;
+      const where = `case ${n} (${again}), plan ${PLANS.indexOf(model)}: ${recorded} recorded, ${read ? counted : 'no count'} counted, ${invoiced} on a ${status} invoice ${quantities ? 'with' : 'without'} quantities; log ${log?.map((e) => `${e.id}=${e.quantity}`).join(' ') ?? 'none'}`;
       expect(summary.confirmedUnderBilledMinor, where).toBeLessThanOrEqual(Math.max(0, owed));
       expect(summary.confirmedOverBilledMinor, where).toBeLessThanOrEqual(Math.max(0, -owed));
       if (summary.confirmedUnderBilledMinor || summary.confirmedOverBilledMinor) confirmed++;
@@ -85,14 +86,14 @@ describe('what is confirmed never goes past what is owed', () => {
     ['usage alone', {}],
     ['a base fee and a minimum charge over both', { baseFee: '5', minimumCharge: '20' }],
   ])('over 4,000 runs priced by model: %s', (_, fixed: { baseFee?: string; minimumCharge?: string }) => {
-    const r = rng(2027);
+    const r = rng(startAt(2027));
     const pick = <X>(xs: X[]): X => xs[Math.floor(r() * xs.length)]!;
     const fee = fixed.baseFee ? 500 : 0;
     const minimum = fixed.minimumCharge ? 2000 : 0;
     type Units = { x: number; y: number };
     const names = ['x', 'y'] as const;
     let confirmed = 0;
-    for (let n = 0; n < 4000; n++) {
+    for (let n = 0; n < cases(4000); n++) {
       const price = { x: pick([FLAT, TIERS]), y: OTHER };
       const recorded: Units = { x: pick([40, 100, 130]), y: pick([0, 50, 100]) };
       const counted: Units = { x: Math.max(0, recorded.x + pick([-30, 0, 0, 30, 60])), y: Math.max(0, recorded.y + pick([-30, 0, 0, 30])) };
@@ -126,7 +127,7 @@ describe('what is confirmed never goes past what is owed', () => {
       const owed = Math.max(minimum, fee + sum(names.map((v) => totalFor(price[v], recorded[v])))) - sum(invoices.map((i) => i.totalMinor));
       const under = sum(short.map((d) => Math.max(0, d)));
       const over = sum(short.map((d) => Math.max(0, -d)));
-      const where = `${price.x === TIERS ? 'tiers' : 'flat'}: recorded ${JSON.stringify(recorded)}, counted ${read ? JSON.stringify(counted) : 'not read'}, billed ${JSON.stringify(billed)} on ${parts}, models ${named ? 'named' : 'not named'}, ${quantities ? 'with' : 'without'} quantities → ${kinds(report)}`;
+      const where = `case ${n} (${again}), ${price.x === TIERS ? 'tiers' : 'flat'}: recorded ${JSON.stringify(recorded)}, counted ${read ? JSON.stringify(counted) : 'not read'}, billed ${JSON.stringify(billed)} on ${parts}, models ${named ? 'named' : 'not named'}, ${quantities ? 'with' : 'without'} quantities → ${kinds(report)}`;
       expect(summary.confirmedUnderBilledMinor, where).toBeLessThanOrEqual(under);
       expect(summary.confirmedOverBilledMinor, where).toBeLessThanOrEqual(over);
       if (over === 0) expect(summary.confirmedUnderBilledMinor, where).toBeLessThanOrEqual(Math.max(0, owed));
@@ -137,10 +138,10 @@ describe('what is confirmed never goes past what is owed', () => {
   });
 
   it.each([['one invoice', 1], ['two invoices', 2]])('over 6,000 runs with repeated rows and late usage, on %s', (_, parts) => {
-    const r = rng(2028);
+    const r = rng(startAt(2028));
     const pick = <X>(xs: X[]): X => xs[Math.floor(r() * xs.length)]!;
     let confirmed = 0;
-    for (let n = 0; n < 6000; n++) {
+    for (let n = 0; n < cases(6000); n++) {
       const model = pick([FLAT, TIERS]);
       const each = pick([20, 50]);
       const rows: AppUsageRecord[] = ['e1', 'e2', 'e3'].map((id) => ({ id, customer: 'a', quantity: String(each), timestamp: T }));
@@ -174,7 +175,7 @@ describe('what is confirmed never goes past what is owed', () => {
       // invoices or start again on each, so either price of what was billed will do.
       const under = Math.max(0, totalFor(model, most) - charged, totalFor(model, most) - totalFor(model, billed));
       const over = Math.max(0, charged - totalFor(model, least), totalFor(model, billed) - totalFor(model, least));
-      const where = `${model === TIERS ? 'tiers' : 'flat'}: ${least} to ${most} recorded, ${read ? counted : 'no count'} counted, ${units.join(' + ')} billed for ${charged} ${quantities ? 'with' : 'without'} quantities${late ? ', the last event late' : ''} → ${kinds(report)}`;
+      const where = `case ${n} (${again}), ${model === TIERS ? 'tiers' : 'flat'}: ${least} to ${most} recorded, ${read ? counted : 'no count'} counted, ${units.join(' + ')} billed for ${charged} ${quantities ? 'with' : 'without'} quantities${late ? ', the last event late' : ''} → ${kinds(report)}`;
       expect(summary.confirmedUnderBilledMinor, where).toBeLessThanOrEqual(under);
       expect(summary.confirmedOverBilledMinor, where).toBeLessThanOrEqual(over);
       if (summary.confirmedUnderBilledMinor || summary.confirmedOverBilledMinor) confirmed++;

@@ -204,7 +204,7 @@ export function formatClose(r: AssuranceReport, m: (minor: number) => string): s
       for (const f of c.fixable.slice(0, 8)) {
         const d = byId.get(f.id);
         const who = d?.customerName ? `${d.customerName} (${f.customer})` : f.customer;
-        const amount = f.amountMinor ? ` (${f.amountMinor > 0 ? '' : '−'}${m(Math.abs(f.amountMinor))}${f.confidence === 'potential' ? ', potential' : ''})` : '';
+        const amount = f.amountMinor ? ` (${m(Math.abs(f.amountMinor))} ${f.amountMinor > 0 ? 'not billed' : 'over-billed'}${f.confidence === 'potential' ? ', potential' : ''})` : '';
         out.push(`    ${day(f.deadline)} · ${who} · ${f.action === 'cancel' ? 'cancel the duplicate' : 'send the usage'}${amount}`);
       }
       if (c.fixable.length > 8) out.push(`    …and ${c.fixable.length - 8} more`);

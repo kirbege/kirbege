@@ -108,6 +108,14 @@ describe('Lago: importing and checking a plan with a minimum', () => {
     await expect(imported({ ...charge(10000), minimum_commitment: { amount_cents: 20000 } })).rejects.toThrow(/minimum of its own/);
   });
 
+  it('drift: a fee and a minimum are compared as the amounts they are, not as floats', async () => {
+    const fee = { ...charge(), amount_cents: 4900 };
+    for (const baseFee of ['49', '49.00', 49]) expect(await drift(fee, { baseFee }), String(baseFee)).toEqual([]);
+    // One float, two amounts: 49.0000000000000001 reads as 49 once it is a JavaScript number.
+    expect((await drift(fee, { baseFee: '49.0000000000000001' })).map((f) => f[1])).toEqual(['base fee: file says 49.0000000000000001 USD, Lago plan pro charges 49']);
+    expect((await drift(charge(10000), { minimumCharge: '100.0000000000000001' })).map((f) => f[1])).toEqual(['minimum charge: file says 100.0000000000000001 USD, Lago plan pro charges at least 100']);
+  });
+
   it('drift: compared with minimumCharge, or said to be something this plan cannot hold', async () => {
     expect(await drift(charge(10000), { minimumCharge: '100.00' })).toEqual([]);
     expect(await drift(charge(10000), {})).toEqual([['error', 'minimum charge: file says 0 USD, Lago plan pro charges at least 100']]);

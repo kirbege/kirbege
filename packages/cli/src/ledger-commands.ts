@@ -1,6 +1,6 @@
 /** `kirbege ledger`: check a usage export, write the query that exports it, or run that query read-only. */
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { checkLedger, ConfigError, formatLedgerCheck, EXPORT_DIALECTS, EXPORT_PROVIDERS, ledgerSql, loadTestFile, parseCustomerMap, providerExportSql, resolveMeter, resolvePeriod, SQL_DIALECTS, type ExportProvider, type SqlDialect } from '@kirbege/core';
 import { exportLedger, exportWarehouse, type ExportResult } from './ledger-export.js';
@@ -60,8 +60,10 @@ export function registerLedgerCommands(program: Command, io: Io, defaultConfig: 
       const dir = dirname(opts.config);
       const rel = (p: string | undefined) => (p === undefined ? undefined : isAbsolute(p) ? p : join(dir, p));
       const spec = opts.period ?? a.period;
+      // As assure and ledger export resolve it: `closing` is last month until the meter's grace after its end has passed.
+      const period = spec ? resolvePeriod(spec, nowOf(io), file ? { graceSeconds: resolveMeter(file).lateArrivalGraceSeconds } : {}) : undefined;
       const given = rel(a.ledger);
-      const paths = fileArg ? [fileArg] : !given ? [] : spec ? monthlyFiles(given, resolvePeriod(spec, nowOf(io)), nowOf(io), { option: 'the file argument' }) : [given];
+      const paths = fileArg ? [fileArg] : !given ? [] : period ? monthlyFiles(given, period, nowOf(io), { option: 'the file argument' }) : [given];
       // One file is checked at a time: its columns, its rows. The first of several would pass for the whole period.
       if (paths.length > 1) throw new ConfigError(`The period is in ${paths.length} monthly files: ${paths.join(' and ')}. Check each on its own: kirbege ledger check <file>`);
       const path = paths[0];
@@ -71,7 +73,7 @@ export function registerLedgerCommands(program: Command, io: Io, defaultConfig: 
       const provider = a.usage === 'stripe' || a.invoices === 'stripe' || (a.customers && 'stripeMetadata' in a.customers) ? 'stripe'
         : a.usage === 'metronome' || a.invoices === 'metronome' ? 'metronome' : undefined;
       const result = checkLedger(readText(path), basename(path), {
-        ...(spec ? { period: resolvePeriod(spec, nowOf(io)) } : {}),
+        ...(period ? { period } : {}),
         ...(recording ? { sentIds: readRecording(recording, opts.recordingSession ?? a.recordingSession ? { session: (opts.recordingSession ?? a.recordingSession)! } : {}).filter((e) => !e.cancels).map((e) => e.idempotencyKey ?? e.id) } : {}),
         ...(mapPath ? { mappedCustomers: new Set(parseCustomerMap(readText(mapPath), basename(mapPath)).toProvider.keys()) } : {}),
         ...(provider && !mapPath && !(a.customers && 'stripeMetadata' in a.customers) ? { provider } : {}),
@@ -153,7 +155,7 @@ export function registerLedgerCommands(program: Command, io: Io, defaultConfig: 
     .option('-c, --config <file>', 'config with ledgerColumns', defaultConfig)
     .option('--period <period>', 'closing, last-month, 2026-01, 2026-01-01..2026-02-01, ... (default: assure.period, else last-month)')
     .option('--where <condition>', 'your own extra condition in SQL, e.g. "not internal": one condition, with no semicolon or comment. It is your SQL and is run as written: never build it from text someone else supplies')
-    .option('--database-url-env <name>', 'the environment variable holding the connection string', 'KIRBEGE_DATABASE_URL')
+    .option('--database-url-env <name>', 'the environment variable holding the connection string, e.g. DATABASE_URL', 'KIRBEGE_DATABASE_URL')
     .option('-o, --output <file>', 'where to save the CSV (default: assure.ledger in the config, else usage.csv)')
     .option('--totals', 'sum per customer in the database, so the usage rows never leave it: one line per customer (and pricing dimension value)')
     .option('--customers <ids...>', 'only these customers\' usage (values of the customer column)')
@@ -166,7 +168,11 @@ export function registerLedgerCommands(program: Command, io: Io, defaultConfig: 
       const warehouse = opts.dialect === 'bigquery' || opts.dialect === 'snowflake';
       if (opts.dialect === 'mysql') throw new ConfigError('ledger export does not run MySQL queries yet: run `kirbege ledger sql --dialect mysql` and the command it prints');
       const url = warehouse ? '' : env[opts.databaseUrlEnv];
-      if (!warehouse && !url) throw new ConfigError(`Set ${opts.databaseUrlEnv} to the connection string of a read-only database user (SELECT on ${opts.table} only).`);
+      if (!warehouse && !url) {
+        // The variable most projects already hold the string in: named when it is set, so the next try is the right one.
+        const other = opts.databaseUrlEnv !== 'DATABASE_URL' && env.DATABASE_URL ? ' DATABASE_URL is set here: to read it, add --database-url-env DATABASE_URL.' : ` The string in another variable? Name it: --database-url-env <NAME>.`;
+        throw new ConfigError(`Set ${opts.databaseUrlEnv} to the connection string of a read-only database user (SELECT on ${opts.table} only).${other}`);
+      }
       const spec = opts.period ?? file.assure?.period ?? 'last-month';
       const period = resolvePeriod(spec, nowOf(io), { graceSeconds: resolveMeter(file).lateArrivalGraceSeconds });
       if (opts.totals) assertTotalsFit(file.meter.aggregation);
@@ -196,9 +202,16 @@ export function registerLedgerCommands(program: Command, io: Io, defaultConfig: 
         throw err;
       }
       renameSync(partial, out);
+      // When the config already names this file and this period, the check needs no arguments, and it reads the
+      // customer map from there too: one form to run, and the one the guides show.
+      const named = file.assure?.ledger;
+      const fromConfig = named !== undefined && resolve(dirname(opts.config), named) === resolve(out) && file.assure?.period === spec;
+      const mapped = Boolean(file.assure?.customers && 'file' in file.assure.customers);
       const how = opts.dialect === 'bigquery' ? 'checked by a dry run to be a single SELECT' : opts.dialect === 'snowflake' ? 'one SELECT statement' : 'read-only transaction, rolled back';
-      const what = opts.totals ? `${r.rows} customer ${r.rows === 1 ? 'total' : 'totals'}` : `${r.rows} ${r.rows === 1 ? 'row' : 'rows'}${customers ? ` of ${customers.length} ${customers.length === 1 ? 'customer' : 'customers'}` : ''}`;
-      const then = opts.totals ? `kirbege assure --ledger ${out} --period ${spec} -o report.json\nThe usage rows stayed in the database. For the rows behind the findings: kirbege ledger export --table ${opts.table} --customers-from report.json -o detail.csv` : `kirbege ledger check ${out} --period ${spec}`;
+      // With a billable column, a customer's billable and not billable usage are summed apart: two lines, one customer.
+      const apart = [file.ledgerColumns?.billable ? 'billable and not billable' : '', file.dimension ? file.dimension.key : ''].filter(Boolean).join(', ');
+      const what = opts.totals ? `${r.rows} ${r.rows === 1 ? 'line' : 'lines'} of totals (one per customer${apart ? `, with ${apart} apart` : ''})` : `${r.rows} ${r.rows === 1 ? 'row' : 'rows'}${customers ? ` of ${customers.length} ${customers.length === 1 ? 'customer' : 'customers'}` : ''}`;
+      const then = opts.totals ? `kirbege assure --ledger ${out} --period ${spec} -o report.json\nThe usage rows stayed in the database. For the rows behind the findings: kirbege ledger export --table ${opts.table} --customers-from report.json -o detail.csv` : fromConfig ? `kirbege ledger check     (reads ${out}, the period${mapped ? ' and the customer map' : ''} from ${basename(opts.config)})` : `kirbege ledger check ${out} --period ${spec}`;
       io.stderr(`Exported ${what} for ${period.start} – ${period.end} to ${out} (${how}).\nThen: ${then}\n`);
     });
 }
